@@ -1409,7 +1409,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="shell" :class="{ figured: figure !== null }">
+  <!-- the information view draws no figure, so it keeps the reading width whichever page is
+       current underneath it -->
+  <div class="shell" :class="{ figured: figure !== null && !information }">
     <p v-if="failure !== null" class="error" role="alert">{{ FAILURE_MESSAGES[failure] }}</p>
     <p v-else-if="app === null" class="pending">Loading the app</p>
     <template v-else-if="current !== null">
@@ -1446,7 +1448,7 @@ onBeforeUnmount(() => {
         <div v-if="variants.length > 0" class="variant">
           <label class="variant-pick">
             <span class="variant-label">Variant</span>
-            <select v-model="chosen" class="variant-select">
+            <select v-model="chosen" name="variant" class="variant-select">
               <option v-for="one in variants" :key="one.id" :value="one.id">{{ one.label }}</option>
             </select>
           </label>
@@ -1523,7 +1525,7 @@ onBeforeUnmount(() => {
         <p v-if="app.citation !== ''" class="citation" part="information-citation">
           {{ app.citation }}
         </p>
-        <p v-if="doiLink !== null" class="facts" part="information-doi">
+        <p v-if="doiLink !== null" class="information-doi" part="information-doi">
           DOI <a :href="doiLink" target="_blank" rel="noopener">{{ doiText }}</a>
         </p>
         <p v-if="app.licenses.length > 0" class="facts" part="information-licenses">
@@ -1578,6 +1580,7 @@ onBeforeUnmount(() => {
               <input
                 ref="drawsField"
                 type="number"
+                name="draws"
                 min="0"
                 step="1"
                 inputmode="numeric"
@@ -1722,6 +1725,11 @@ onBeforeUnmount(() => {
         </p>
       </footer>
     </template>
+    <!-- what the page which hosts the element adds below the app, on every page, the
+         information view and a failure included: a note of the page on how it is built or a
+         disclaimer, which belongs to the column of the app and not to the width of the window.
+         The slot draws its content as items of the column, so an empty slot adds no gap -->
+    <slot name="footer"></slot>
   </div>
 </template>
 
@@ -2383,6 +2391,18 @@ onBeforeUnmount(() => {
 
 .information-run {
   color: var(--_fg-soft);
+}
+
+.information a {
+  color: var(--_accent);
+}
+
+/* what the page slots in below the app: the soft text of the provenance footer, as items of the
+   column; a rule of the page which sets the same wins, as on any slotted content */
+::slotted([slot='footer']) {
+  margin: 0;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size);
 }
 
 /* the block the page fills: it keeps the spacing of the view and leaves everything else to the

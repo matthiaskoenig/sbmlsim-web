@@ -89,15 +89,6 @@ const stopShown = computed<string>(() => {
 })
 
 /**
- * Get the id of the visible label, which the select of the stops is named by.
- *
- * @returns an id which is unique inside the shadow root it is drawn in
- */
-function labelId(): string {
-  return `knob-${props.axis.id}-label`
-}
-
-/**
  * Get the id of the select of the stops.
  *
  * @returns an id which is unique inside the shadow root it is drawn in
@@ -107,12 +98,17 @@ function stopsId(): string {
 }
 
 /**
- * Get the id of the words which name the select of the stops after the label.
+ * Get the name of the select of the stops: the label of the knob and the words
+ * `named value`. It is given as text (`aria-label`) and not by reference to the
+ * label (`aria-labelledby`): a browser checks a reference of a form field
+ * against the ids of the document, never of the shadow root the field and the
+ * label are drawn in, and reports every such field as one whose name points
+ * nowhere (Chrome, "An aria-labelledby attribute doesn't match any element id").
  *
- * @returns an id which is unique inside the shadow root it is drawn in
+ * @returns the accessible name of the select
  */
-function stopsNameId(): string {
-  return `knob-${props.axis.id}-stops-name`
+function stopsName(): string {
+  return `${knobLabel(props.axis)} named value`
 }
 
 /**
@@ -136,19 +132,16 @@ function say(kind: 'input' | 'change', event: Event): void {
 
 <template>
   <div class="knob" :class="{ stopped: stops.length > 0 }">
-    <label :id="labelId()" class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
+    <label class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
     <!-- the controls of the knob, under the line of its label -->
     <div class="knob-body">
       <template v-if="props.axis.kind === 'range'">
         <template v-if="stops.length > 0">
-          <!-- the words which name the select after the label; hidden, since the
-               label is the one visible name of the two controls -->
-          <span :id="stopsNameId()" hidden>named value</span>
           <select
             :id="stopsId()"
             class="knob-select"
             :value="stopShown"
-            :aria-labelledby="`${labelId()} ${stopsNameId()}`"
+            :aria-label="stopsName()"
             :aria-describedby="props.describedBy"
             :disabled="props.disabled"
             @change="say('change', $event)"
