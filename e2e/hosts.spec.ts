@@ -2040,13 +2040,8 @@ test.describe('the page of a patient', () => {
     // both are reached with the keyboard and named for a screen reader
     const names = await app.evaluate((element) => {
       const root = element.shadowRoot
-      const name = (id: string): string =>
-        (root?.getElementById(id)?.getAttribute('aria-labelledby') ?? '')
-          .split(' ')
-          .map((one) => root?.getElementById(one)?.textContent.trim() ?? '')
-          .join(' ')
       return {
-        stops: name('knob-crcl-stops'),
+        stops: root?.getElementById('knob-crcl-stops')?.getAttribute('aria-label') ?? '',
         slider: root?.querySelector('label[for="knob-crcl"]')?.textContent.trim() ?? '',
       }
     })

@@ -2355,6 +2355,65 @@ describe('the settings and the information of an app', () => {
     expect(slot.assignedNodes()).toEqual([notices])
   })
 
+  it('draws what the page slots below it in its column, on every page and the information', async () => {
+    declared = figured()
+    const element = await shell()
+    const note = document.createElement('footer')
+    note.setAttribute('slot', 'footer')
+    note.textContent = 'A research tool'
+    element.append(note)
+    await settled()
+    const slot = part(element, 'slot[name="footer"]') as HTMLSlotElement
+    // the last item of the column of the shell, after the provenance footer
+    expect(slot.parentElement?.classList.contains('shell')).toBe(true)
+    expect(slot.parentElement?.lastElementChild).toBe(slot)
+    expect(slot.assignedNodes()).toEqual([note])
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    expect((part(element, 'slot[name="footer"]') as HTMLSlotElement).assignedNodes()).toEqual([
+      note,
+    ])
+  })
+
+  it('keeps the reading width in the information, whichever page draws a figure underneath', async () => {
+    declared = figured()
+    const element = await shell()
+    const shellOf = (): Element => part(element, '.shell')
+    expect(shellOf().classList.contains('figured')).toBe(true)
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    expect(shellOf().classList.contains('figured')).toBe(false)
+    tabs(element)[0]?.click()
+    await settled()
+    expect(shellOf().classList.contains('figured')).toBe(true)
+  })
+
+  it('links the DOI of the information in the accent, with one space after its word', async () => {
+    declared = figured()
+    const element = await shell()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    const doi = part(element, '[part="information-doi"]')
+    // a paragraph of text, not a row of flex items which spaces the word from its link
+    expect(doi.classList.contains('facts')).toBe(false)
+    expect(doi.textContent.replace(/\s+/g, ' ').trim()).toBe('DOI 10.5281/zenodo.0000000')
+  })
+
+  it('names every form field it draws, by an id or a name, and by no reference into its root', async () => {
+    declared = figured()
+    const element = await shell({ variant: 'variantA' })
+    const fields = [
+      ...element.shadowRoot.querySelectorAll<HTMLElement>('input, select, textarea'),
+    ].filter((one) => one.getAttribute('type') !== 'checkbox')
+    expect(fields.length).toBeGreaterThan(0)
+    // a browser autofills by the id or the name of a field and resolves aria-labelledby in the
+    // document, so a field in a shadow root needs the first and must not use the second
+    for (const field of fields) {
+      expect(field.id !== '' || field.getAttribute('name') !== null, field.outerHTML).toBe(true)
+      expect(field.getAttribute('aria-labelledby'), field.outerHTML).toBeNull()
+    }
+  })
+
   it('clears the panels a reader picked from the drawing', async () => {
     declared = figured()
     const element = await shell()

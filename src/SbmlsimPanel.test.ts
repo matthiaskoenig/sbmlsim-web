@@ -3205,11 +3205,14 @@ describe('the named stops of a range knob', () => {
     expect(knob?.querySelectorAll('label')).toHaveLength(1)
     const label = knob?.querySelector('label')
     // the visible label names the slider, and the select by the label and the
-    // words after it, so a screen reader names both and tells them apart
+    // words after it, so a screen reader names both and tells them apart; the
+    // name of the select is text, since a browser resolves a reference of a form
+    // field in the document and not in the shadow root it is drawn in
     expect(label?.getAttribute('for')).toBe('knob-knobB')
-    const named = stops(element).getAttribute('aria-labelledby')?.split(' ') ?? []
-    expect(named[0]).toBe(label?.id)
-    expect(shadow(element).getElementById(named[1] ?? '')?.textContent).toBe('named value')
+    expect(stops(element).getAttribute('aria-labelledby')).toBeNull()
+    expect(stops(element).getAttribute('aria-label')).toBe(
+      `${label?.textContent.trim() ?? ''} named value`,
+    )
     // the select comes before the slider, which is above it in the column of the knob
     const order = [...(knob?.querySelectorAll('select, input') ?? [])].map((one) => one.id)
     expect(order).toEqual(['knob-knobB-stops', 'knob-knobB'])
