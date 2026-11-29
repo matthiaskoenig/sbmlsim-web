@@ -1590,6 +1590,63 @@ test.describe('the app shell', () => {
     ).toBe('reset')
   })
 
+  test('keeps the room of the unread draws on a wide page and gives it up on a phone', async ({
+    page,
+  }) => {
+    // no panel runs, so the draws control stays unread and drawn without its text
+    let release: (() => void) | null = null
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    await page.route('**/simulate', async (route) => {
+      await held
+      await route.continue()
+    })
+    // the cells of the card, from the shadow root of the app
+    const cells = (app: Locator) =>
+      app.evaluate((element) => {
+        const box = (selector: string) => {
+          const one = element.shadowRoot?.querySelector(selector)
+          if (one === null || one === undefined) return null
+          const { x, y, width } = one.getBoundingClientRect()
+          return { x, y, width, display: getComputedStyle(one).display }
+        }
+        return {
+          log: box('.setting'),
+          unread: box('.setting.unread'),
+          reset: box('.setting-reset'),
+        }
+      })
+    for (const [width, wide] of [
+      [1280, true],
+      [390, false],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await page.goto('/demo/app.html')
+      const app = page.locator('sbmlsim-app')
+      await expect(app.locator('.settings')).toBeVisible()
+      const found = await cells(app)
+      expect(found.log).not.toBeNull()
+      expect(found.unread).not.toBeNull()
+      expect(found.reset).not.toBeNull()
+      if (wide) {
+        // the placeholder keeps its room between the checkbox and the Reset, so the card does
+        // not change its height when the first answer arrives
+        expect(found.unread?.display).not.toBe('none')
+        expect(found.unread?.width ?? 0).toBeGreaterThan(40)
+        expect(found.reset?.x ?? 0).toBeGreaterThan(
+          (found.unread?.x ?? 0) + (found.unread?.width ?? 0) - 1,
+        )
+      } else {
+        // on a phone it takes no room: the Reset follows the checkbox on its line
+        expect(found.unread?.display).toBe('none')
+        expect(found.reset?.y).toBeCloseTo(found.log?.y ?? 0, -1)
+        expect(found.reset?.x ?? 0).toBeLessThan((found.log?.x ?? 0) + (found.log?.width ?? 0) + 40)
+      }
+    }
+    ;(release as unknown as () => void)()
+  })
+
   test('draws no figure of the variant before when the run of a switch fails', async ({ page }) => {
     const reads = await twoVariants(page)
     // the service knows one variant: the plasma panel cannot run the other,

@@ -2599,5 +2599,12 @@ onBeforeUnmount(() => {
   .grid {
     --_card-pad: 12px;
   }
+
+  /* on a phone the unread draws field takes no room: its invisible placeholder would leave
+     the Reset in the middle of a row, and the small reflow when the field appears is the
+     lesser evil; wide layouts keep the placeholder so the card never changes height */
+  .setting.unread {
+    display: none;
+  }
 }
 </style>
