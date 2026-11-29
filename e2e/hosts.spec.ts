@@ -110,10 +110,12 @@ test.describe('the slides', () => {
     await open(page, 'slides.html')
     const knob = page.locator('sbmlsim-panel input[type=range]').first()
     await knob.focus()
-    // the knob takes the arrow keys, and the deck stays on its slide
-    const before = await knob.inputValue()
+    // the knob takes the arrow keys, and the deck stays on its slide; the key
+    // moves the dose of 12.5 to 50 mg by one step of its ladder, 0.5 mg, and
+    // not by the hundredth of its span a browser moves a free slider by
+    expect(await knob.inputValue()).toBe('25')
     await page.keyboard.press('ArrowLeft')
-    expect(await knob.inputValue()).not.toBe(before)
+    expect(await knob.inputValue()).toBe('24.5')
     expect(await slideIndex(page)).toBe(1)
     // a key the knob has no use for still turns the page
     await page.keyboard.press('n')
@@ -187,7 +189,7 @@ test.describe('the slides', () => {
     expect(colours.swatch).toBe(colours.curve)
   })
 
-  test('a mouse drag moves the knob and leaves the slide', async ({ page }) => {
+  test('a mouse drag moves the knob onto its ladder and leaves the slide', async ({ page }) => {
     await open(page, 'slides.html')
     const knob = page.locator('sbmlsim-panel input[type=range]').first()
     const before = await knob.inputValue()
@@ -201,7 +203,12 @@ test.describe('the slides', () => {
     await page.mouse.move(box.x + box.width * 0.1, y, { steps: 8 })
     await page.mouse.up()
     expect(await slideIndex(page)).toBe(1)
-    expect(await knob.inputValue()).not.toBe(before)
+    const after = await knob.inputValue()
+    expect(after).not.toBe(before)
+    // the slider moves freely and the knob puts it onto its ladder of 0.5 mg,
+    // where its thumb is and which its value shows
+    expect(Number(after) * 2).toBe(Math.round(Number(after) * 2))
+    await expect(knob.locator('xpath=following-sibling::output')).toHaveText(after)
   })
 
   test('the panel is readable on a dark reveal theme', async ({ page }) => {

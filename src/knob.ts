@@ -159,71 +159,141 @@ function niceStep(wanted: number): number {
   return (share <= 1.5 ? 1 : share <= 3 ? 2 : share <= 7 ? 5 : 10) * magnitude
 }
 
-/** The finer steps of the ladder 1, 2, 5 a range knob tries for its stops, as shares of the nice step. */
-const FINER = [1, 2, 5, 10, 20, 50, 100]
-
-/**
- * Get whether values lie on the ladder a step builds from a start.
- *
- * @param start the smallest value of the knob, where the ladder starts
- * @param step the step of the ladder
- * @param values the values which have to lie on it
- * @returns whether each is a whole number of steps from the start
- */
-function onLadder(start: number, step: number, values: number[]): boolean {
-  return values.every((value) => {
-    const steps = (value - start) / step
-    return Math.abs(steps - Math.round(steps)) <= ON_LADDER
-  })
-}
+/** The steps of its ladder a range knob moves by on Page Up and Page Down. */
+const PAGE_STEPS = 10
 
 /**
  * Get the step a range knob moves in.
  *
  * It is finer than the grid the knob is read from on purpose: the grid is
  * where the simulations are, the knob is where the reader is, and the
- * interpolation between them is what makes a movement cost nothing.
+ * interpolation between them is what makes a movement cost nothing. It is a
+ * nice step of the ladder 1, 2, 5 near a hundredth of the span, and the ladder
+ * starts at the smallest value of the knob.
  *
- * The value a knob starts at has to lie on the ladder the step builds, or the
- * browser snaps the control to the nearest value which does and the reader is
- * shown, and told by a screen reader, a number the panel is not simulating. A
- * nice step near a hundredth of the span usually lands on it; where it does
- * not, the distance from the smallest value to the declared one is divided
- * into a whole number of steps of about that size instead. The named stops of
- * a knob have to lie on the ladder as well, or a slider moved onto a stop
- * would pass it and never show it in the select of the stops: a finer step of
- * the ladder 1, 2, 5 which reaches the default and every stop is taken where
- * the nice one does not, down to a hundredth of it.
+ * The values a knob is declared at, its default and its named stops, need not
+ * lie on the ladder: they are points of the knob of their own, which a drag and
+ * the arrow keys reach exactly (`nearestValue`, `keyedValue`). A stop of
+ * 63.125 ml/min therefore does not make a knob of 150 ml/min move in steps of a
+ * thousandth, and the slider is no ladder of the browser (`step="any"`), so its
+ * thumb sits where the value is: at 19.5 for the stop of 19.5 ml/min, and not
+ * at the 20 a ladder of 1 would round it to.
  *
  * @param axis the knob, of the kind `range`
  * @returns the step, 1 for a knob whose bounds are no span
  */
 export function rangeStep(axis: PanelAxis): number {
+  const span = (axis.max ?? 0) - (axis.min ?? 0)
+  return span > 0 ? niceStep(span / RANGE_STEPS) : 1
+}
+
+/**
+ * Write a value of the ladder of a knob without the last bits of its arithmetic.
+ *
+ * @param value the value, the smallest value of the knob and a number of steps
+ * @returns it to twelve significant digits, `0.3` for `0.30000000000000004`
+ */
+function tidy(value: number): number {
+  return Number(value.toPrecision(12))
+}
+
+/**
+ * Get the values a range knob is declared at.
+ *
+ * @param axis the knob
+ * @returns its bounds, its default and its named stops which lie within its
+ *   bounds: the values a reader reaches exactly whatever the ladder is
+ */
+function declaredPoints(axis: PanelAxis): number[] {
   const low = axis.min ?? 0
   const high = axis.max ?? 0
-  const span = high - low
-  if (!(span > 0)) {
-    return 1
-  }
-  const nice = niceStep(span / RANGE_STEPS)
   const stops = stopsOf(axis).map((one) => one.value)
-  if (stops.length > 0) {
-    const reached = FINER.map((share) => nice / share).find((step) =>
-      onLadder(low, step, [axis.default, ...stops]),
-    )
-    if (reached !== undefined) {
-      return reached
+  return [low, high, axis.default, ...stops].filter((value) => value >= low && value <= high)
+}
+
+/**
+ * Get the value of a range knob nearest a value of its slider.
+ *
+ * The slider moves freely, so a drag is put onto the knob here: onto the value
+ * of its ladder or the declared value (a bound, the default, a named stop)
+ * which is nearest, a declared value where the two are as near.
+ *
+ * @param axis the knob, of the kind `range`
+ * @param value the value of the slider
+ * @returns the value the knob takes, within its bounds
+ */
+export function nearestValue(axis: PanelAxis, value: number): number {
+  const low = axis.min ?? 0
+  const high = axis.max ?? 0
+  if (!(high > low)) {
+    return low
+  }
+  const step = rangeStep(axis)
+  const within = Math.min(high, Math.max(low, value))
+  const rung = Math.min(high, tidy(low + Math.round((within - low) / step) * step))
+  let nearest = rung
+  for (const point of declaredPoints(axis)) {
+    if (Math.abs(point - within) <= Math.abs(nearest - within)) {
+      nearest = point
     }
   }
-  const offset = axis.default - low
-  if (!(offset > 0)) {
-    return nice
+  return nearest
+}
+
+/**
+ * Get the value a key moves a range knob to.
+ *
+ * The arrow keys move to the next value of the ladder or the next declared
+ * value, whichever comes first, so they stop at every named stop; Page Up and
+ * Page Down move by ten steps onto the ladder, Home and End to the bounds. The
+ * slider moves freely, which leaves the keys to the knob: a browser moves a
+ * slider of no step by a hundredth of its span, which is no value of the
+ * ladder.
+ *
+ * @param axis the knob, of the kind `range`
+ * @param value the value the knob is at
+ * @param key the `key` of the `keydown` event
+ * @returns the value, the value it is at where it can go no further that way,
+ *   and `null` for a key the knob does not act on
+ */
+export function keyedValue(axis: PanelAxis, value: number, key: string): number | null {
+  const low = axis.min ?? 0
+  const high = axis.max ?? 0
+  const step = rangeStep(axis)
+  const steps = (value - low) / step
+  const rung = (index: number): number => Math.min(high, Math.max(low, tidy(low + index * step)))
+  const above = (): number =>
+    Math.min(
+      high,
+      ...[rung(Math.floor(steps + ON_LADDER) + 1), ...declaredPoints(axis)].filter(
+        (one) => one > value && !sameValue(one, value),
+      ),
+    )
+  const below = (): number =>
+    Math.max(
+      low,
+      ...[rung(Math.ceil(steps - ON_LADDER) - 1), ...declaredPoints(axis)].filter(
+        (one) => one < value && !sameValue(one, value),
+      ),
+    )
+  switch (key) {
+    case 'ArrowRight':
+    case 'ArrowUp':
+      return value >= high ? value : above()
+    case 'ArrowLeft':
+    case 'ArrowDown':
+      return value <= low ? value : below()
+    case 'PageUp':
+      return value >= high ? value : rung(Math.floor(steps + ON_LADDER) + PAGE_STEPS)
+    case 'PageDown':
+      return value <= low ? value : rung(Math.ceil(steps - ON_LADDER) - PAGE_STEPS)
+    case 'Home':
+      return low
+    case 'End':
+      return high
+    default:
+      return null
   }
-  const steps = offset / nice
-  if (Math.abs(steps - Math.round(steps)) <= ON_LADDER) {
-    return nice
-  }
-  return offset / Math.max(1, Math.round(steps))
 }
 
 /**
