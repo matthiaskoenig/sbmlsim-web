@@ -471,7 +471,8 @@
       "y_label": "amount excreted",
       "y_min": null,
       "y_max": null,
-      "x_max": null
+      "x_max": null,
+      "pk": false
     },
     "axes": [
       {
@@ -610,7 +611,7 @@
   },
   "run": {
     "contract": "panel/1",
-    "spec_hash": "0472915abf8917cd6748abfe60db60fb578fa5605cabd6420de7a71e0b7d4726",
+    "spec_hash": "48feb8bb469f6e71a8b9e300fe0e89eff6fc96d930fcf22a9cd16a62733738cb",
     "x": [
       0,
       28.8,
@@ -656,7 +657,7 @@
       "panel": "renal_urine",
       "model_sha256": "e47e40b60ff28f8d3a12b0b99d09482ed3cba8e239dcb5cd9cc14cadae48f82c",
       "variant": "default",
-      "engine": "roadrunner",
+      "engine": "core",
       "sbmlsim": "0.0.0",
       "seconds": 0,
       "created": "2026-01-01T00:00:00+00:00"

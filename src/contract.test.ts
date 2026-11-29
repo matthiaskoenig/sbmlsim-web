@@ -33,6 +33,7 @@ const declaration: PanelDeclaration = {
     y_min: null,
     y_max: null,
     x_max: null,
+    pk: false,
   },
   axes: [
     {

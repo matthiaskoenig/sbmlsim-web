@@ -354,6 +354,79 @@ watch(
   { immediate: true },
 )
 
+/**
+ * The row of the tabs, one line which scrolls sideways where its tabs are wider than the app.
+ *
+ * A tab never breaks or wraps: a second line of tabs reads as a second row of pages under the
+ * first, and on a phone the last tab of an app of three already does not fit. The row scrolls
+ * instead, an edge with tabs beyond it fades out (`navMore`), so a reader sees that the row
+ * goes on, and the current tab is scrolled clear of the fades whenever the page changes.
+ */
+const nav = useTemplateRef<HTMLElement>('nav')
+/** Whether tabs lie beyond the start and beyond the end of the row of the tabs. */
+const navMore = ref({ start: false, end: false })
+/** The width of the fade at an edge of the row with more tabs, in px, which the style takes. */
+const NAV_FADE = 24
+/** The px of a scroll within which an edge counts as reached, the fraction of a scaled screen. */
+const NAV_EDGE = 1
+
+/** Read whether the row of the tabs goes on beyond either of its edges. */
+function measureNav(): void {
+  const row = nav.value
+  const start = row !== null && row.scrollLeft > NAV_EDGE
+  const end = row !== null && row.scrollLeft + row.clientWidth < row.scrollWidth - NAV_EDGE
+  if (start !== navMore.value.start || end !== navMore.value.end) {
+    navMore.value = { start, end }
+  }
+}
+
+/** Scroll the current tab clear of the fades of the row, where it lies under one or beyond it. */
+function revealTab(): void {
+  const row = nav.value
+  const tab = row?.querySelector<HTMLElement>('.tab[aria-current=page]') ?? null
+  if (row === null || tab === null) {
+    return
+  }
+  const box = row.getBoundingClientRect()
+  const one = tab.getBoundingClientRect()
+  if (one.left < box.left + NAV_FADE) {
+    row.scrollLeft += one.left - box.left - NAV_FADE
+  } else if (one.right > box.right - NAV_FADE) {
+    row.scrollLeft += one.right - box.right + NAV_FADE
+  }
+}
+
+// the row and its tabs are observed, so a resize of the app and a font which arrives late,
+// which widens the tabs and not the row, both measure it again
+watch(
+  [nav, () => app.value?.pages],
+  ([row], _, onCleanup) => {
+    if (row === null || !('ResizeObserver' in globalThis)) {
+      return
+    }
+    const observer = new ResizeObserver(() => {
+      measureNav()
+    })
+    observer.observe(row)
+    for (const tab of row.querySelectorAll('.tab')) {
+      observer.observe(tab)
+    }
+    onCleanup(() => {
+      observer.disconnect()
+    })
+  },
+  { flush: 'post' },
+)
+
+watch(
+  [nav, () => current.value?.id, information],
+  () => {
+    revealTab()
+    measureNav()
+  },
+  { flush: 'post' },
+)
+
 /** The variants the reader switches between, empty for an app which has fewer than two. */
 const variants = computed(() => {
   const all = app.value?.variants ?? []
@@ -1420,31 +1493,41 @@ onBeforeUnmount(() => {
         <p v-if="app.subtitle !== ''" class="subtitle">{{ app.subtitle }}</p>
       </header>
       <div class="bar">
-        <nav class="nav" part="nav" aria-label="Pages">
-          <button
-            v-for="one in app.pages"
-            :key="one.id"
-            type="button"
-            class="tab"
-            :data-label="one.title"
-            :aria-current="one.id === current.id && !information ? 'page' : undefined"
-            :disabled="switching"
-            @click="show(one.id)"
+        <div class="tabs">
+          <nav
+            ref="nav"
+            class="nav"
+            :class="{ 'more-start': navMore.start, 'more-end': navMore.end }"
+            :style="{ '--_nav-fade': `${NAV_FADE}px` }"
+            part="nav"
+            aria-label="Pages"
+            @scroll.passive="measureNav()"
           >
-            {{ one.title }}
-          </button>
-          <button
-            type="button"
-            class="tab information-tab"
-            part="information-tab"
-            :data-label="INFORMATION_LABEL"
-            :aria-current="information ? 'page' : undefined"
-            :disabled="switching"
-            @click="show(INFORMATION_PAGE)"
-          >
-            {{ INFORMATION_LABEL }}
-          </button>
-        </nav>
+            <button
+              v-for="one in app.pages"
+              :key="one.id"
+              type="button"
+              class="tab"
+              :data-label="one.title"
+              :aria-current="one.id === current.id && !information ? 'page' : undefined"
+              :disabled="switching"
+              @click="show(one.id)"
+            >
+              {{ one.title }}
+            </button>
+            <button
+              type="button"
+              class="tab information-tab"
+              part="information-tab"
+              :data-label="INFORMATION_LABEL"
+              :aria-current="information ? 'page' : undefined"
+              :disabled="switching"
+              @click="show(INFORMATION_PAGE)"
+            >
+              {{ INFORMATION_LABEL }}
+            </button>
+          </nav>
+        </div>
         <div v-if="variants.length > 0" class="variant">
           <label class="variant-pick">
             <span class="variant-label">Variant</span>
@@ -1816,20 +1899,67 @@ onBeforeUnmount(() => {
   border-bottom: 1px solid var(--_line);
 }
 
+/* the line under the tabs, on which the current tab is marked: the bar draws it under all of
+ * its line, and the tabs draw it under their own, which is the same line where the variant
+ * stands beside them and the line the current tab stands on where the variant wraps under them
+ * on a narrow app. It is no border of the row of the tabs, whose edges fade out. */
+.tabs {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-bottom: -1px;
+  box-shadow: inset 0 -1px var(--_line);
+}
+
+/* one line of tabs, which scrolls sideways where it is wider than the bar (`nav` in the
+ * script): it has no scroll bar, which would draw under the line of the current tab, and an
+ * edge beyond which tabs lie fades out instead, a mask and no colour (a mask reads only the
+ * alpha of its `black`), so it fades into any background in either scheme */
 .nav {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 1 auto;
   gap: 0 4px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .nav {
+    scroll-behavior: smooth;
+  }
+}
+
+.nav.more-start {
+  mask-image: linear-gradient(to right, transparent, black var(--_nav-fade));
+}
+
+.nav.more-end {
+  mask-image: linear-gradient(to left, transparent, black var(--_nav-fade));
+}
+
+.nav.more-start.more-end {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    black var(--_nav-fade),
+    black calc(100% - var(--_nav-fade)),
+    transparent
+  );
 }
 
 .tab {
-  margin: 0 0 -1px;
+  flex: 0 0 auto;
+  margin: 0;
   padding: 8px 12px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
   color: var(--_fg-soft);
   font: inherit;
+  white-space: nowrap;
   cursor: pointer;
 }
 

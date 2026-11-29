@@ -7,21 +7,32 @@ on:
     branches: ['**']
   pull_request:
   workflow_call:
+  # the drift check: every day, and on demand, the suite runs against the head of
+  # the develop branch of sbmlsim instead of the pin (`SBMLSIM_REF` below)
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
 
 # the jobs read the repositories and write nothing
 permissions:
   contents: read
 
 env:
-  # The release of sbmlsim the end to end tests run against: its service
-  # (`python -m sbmlsim.serve`) serves the contracts this library speaks and the
-  # example `examples.panels`, which is no part of its package, so the tests
-  # need a checkout of its repository and not an install from PyPI. The pin
-  # moves with every release of sbmlsim the library is tested against. It is a
-  # commit of develop and not a tag while the declaration of a figure, which
-  # this library speaks, is merged but not released; it returns to a tag with
-  # the next release of sbmlsim.
-  SBMLSIM_REF: '69afb7ebb6bfa5109ed92f928ab6f904ba89b19e'
+  # The commit of sbmlsim the end to end tests of a push, a pull request and a
+  # release run against: its service (`python -m sbmlsim.serve`) serves the
+  # contracts this library speaks and the example `examples.panels`, which is no
+  # part of its package, so the tests need a checkout of its repository and not
+  # an install from PyPI. It is a commit of the develop branch of sbmlsim, the
+  # service the next release of sbmlsim ships and which vendors this library,
+  # and it is pinned, so a change of sbmlsim which has nothing to do with this
+  # library never fails a pull request here. A drift of the service away from
+  # the pin - a field of a contract, the name of an engine, a layout the example
+  # declares - is caught by the run of the schedule above, which checks out the
+  # head of develop instead: a failure of it is a change of sbmlsim to follow
+  # here, in the pull request which moves the pin to that head. The pin moves to
+  # the head of develop with every release of this library as well. GitHub turns
+  # the schedule of a repository off after 60 days without a commit, and says so.
+  SBMLSIM_REF: '52bcfaea8a34faa0d8c10280b4e6f9d5eaa23cd8'
 
 jobs:
   build:
@@ -48,7 +59,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: matthiaskoenig/sbmlsim
-          ref: ${{ env.SBMLSIM_REF }}
+          # the head of develop for the drift check, the pin for everything else
+          # (a release calls this workflow from a push, so it runs on the pin)
+          ref: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'develop' || env.SBMLSIM_REF }}
           path: sbmlsim
       - uses: actions/setup-node@v7
         with:
