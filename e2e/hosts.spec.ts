@@ -685,6 +685,19 @@ test.describe('the app shell', () => {
   test('draws the navigation, the panels of a page and the footer from the declaration', async ({
     page,
   }) => {
+    // the engine the service integrated with, as its runs name it: the line
+    // under the panels names that engine, whichever one the service runs on
+    const engines = new Set<string>()
+    page.on('response', async (response) => {
+      if (response.request().method() === 'POST' && response.url().endsWith('/simulate')) {
+        const body = (await response.json().catch(() => null)) as {
+          provenance?: { engine?: string }
+        } | null
+        if (typeof body?.provenance?.engine === 'string') {
+          engines.add(body.provenance.engine)
+        }
+      }
+    })
     const app = await openApp(page)
     await expect(app.locator('h1')).toHaveText('Hydrochlorothiazide')
     // the four pages of the demo: the renal function, the dose, a patient and
@@ -706,7 +719,58 @@ test.describe('the app shell', () => {
       'href',
       'https://doi.org/10.5281/zenodo.0000000',
     )
-    await expect(app.locator('.simulated')).toContainText('roadrunner')
+    await expect.poll(() => [...engines]).toHaveLength(1)
+    const [engine] = [...engines]
+    await expect(app.locator('.simulated')).toContainText(` · ${engine ?? ''} · model `)
+  })
+
+  test('keeps its tabs on one line on a phone, which scrolls to the tab of the page shown', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const app = await openApp(page)
+    const nav = app.locator('.nav')
+    const tabs = app.locator('.nav .tab')
+    // one line of tabs, each label on one line of its own
+    const boxes = await tabs.evaluateAll((all) =>
+      all.map((one) => {
+        const box = one.getBoundingClientRect()
+        return { top: box.top, height: box.height }
+      }),
+    )
+    expect(new Set(boxes.map((one) => one.top)).size).toBe(1)
+    expect(new Set(boxes.map((one) => one.height)).size).toBe(1)
+    // the row goes on beyond its end, which fades, and the page does not scroll sideways
+    await expect(nav).toHaveClass(/more-end/)
+    await expect(nav).not.toHaveClass(/more-start/)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+    /**
+     * Whether the tab of the information lies inside the row, the last one at its end: a row
+     * scrolls by whole pixels, so its end may leave a fraction of one of its last tab.
+     */
+    const shown = (): Promise<boolean> =>
+      nav.evaluate((row) => {
+        const box = row.getBoundingClientRect()
+        const one = row.querySelector('.information-tab')?.getBoundingClientRect()
+        return one !== undefined && one.left >= box.left && one.right < box.right + 1
+      })
+    expect(await shown()).toBe(false)
+    // a click of the program and not of playwright, which would scroll the tab into view itself
+    await app.locator('.information-tab').evaluate((one: HTMLElement) => {
+      one.click()
+    })
+    await expect.poll(shown).toBe(true)
+    // the row is at its end, which fades no more, and its start fades
+    await expect(nav).toHaveClass(/more-start/)
+    await expect(nav).not.toHaveClass(/more-end/)
+    // the current tab stands on the line of the bar, as on a wide screen
+    const line = await app.evaluate((element) => {
+      const root = element.shadowRoot
+      const tab = root?.querySelector('.tab[aria-current=page]')?.getBoundingClientRect()
+      const bar = root?.querySelector('.bar')?.getBoundingClientRect()
+      return { tab: tab?.bottom, bar: bar?.bottom }
+    })
+    expect(line.tab).toBe(line.bar)
   })
 
   test('switches the page without reading the app again', async ({ page }) => {
@@ -2159,6 +2223,9 @@ test.describe('the page of a patient', () => {
       'Plasma concentration of a patient (reference 90 ml/min)',
       'Urinary excretion of a patient (reference 90 ml/min)',
     ])
+    // the table of the parameters under the plasma is held with its figure, so
+    // the cards keep their height
+    await expect(app.locator('sbmlsim-panel').nth(0).locator('table.pk.held')).toBeAttached()
     expect(await boxes()).toBe(before)
     gates.declarations?.()
     // the panels read their declarations of the variant and hold the figures

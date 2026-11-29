@@ -708,6 +708,13 @@ const heldDeclaration = shallowRef<PanelDeclaration | null>(null)
 /** The provenance line of the figure the panel holds, dimmed with it, empty while it holds none. */
 const heldFoot = ref('')
 /**
+ * The table of the pharmacokinetic parameters of the figure the panel holds,
+ * dimmed with it; it is drawn only while that figure is (`held`), so a switch
+ * of the variant keeps the height of a panel with a table as it keeps the
+ * height of its figure.
+ */
+const heldPk = shallowRef<PkRow[]>([])
+/**
  * The study data of the panel, `null` until it arrived.
  *
  * It is read once per declaration: it is the data of a study and depends on
@@ -1737,6 +1744,12 @@ const pkRows = computed<PkRow[]>(() => {
   })
   return rows
 })
+
+/** Whether the table drawn is the one of the figure the panel holds. */
+const pkHeld = computed<boolean>(() => pkRows.value.length === 0 && held.value !== '')
+
+/** The rows of the table drawn: those of the figure, or those of the figure the panel holds. */
+const shownPk = computed<PkRow[]>(() => (pkHeld.value ? heldPk.value : pkRows.value))
 
 const footer = computed<string>(() => {
   const answer = grid.value
@@ -2973,6 +2986,7 @@ function restart(variant = false): void {
   const shown = current ? svg.value : held.value
   held.value = variant ? shown : ''
   heldFoot.value = variant ? (current ? footer.value : heldFoot.value) : ''
+  heldPk.value = variant ? (current ? pkRows.value : heldPk.value) : []
   heldDeclaration.value = variant ? (declaration.value ?? heldDeclaration.value) : null
   dropped.value = variant && (dropped.value || (grid.value !== null && !fromStore.value))
   stopWork()
@@ -3349,7 +3363,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
       <div
         part="figure"
         class="figure"
-        :class="{ 'with-pk': pkRows.length > 0 }"
+        :class="{ 'with-pk': shownPk.length > 0 }"
         :style="{ minHeight: `${figureHeight}px` }"
         :aria-busy="pending ? 'true' : 'false'"
       >
@@ -3437,7 +3451,16 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
         <p v-if="svg !== '' && !stale" :id="SUMMARY_ID" hidden>
           {{ figureSummary }}
         </p>
-        <table v-if="pkRows.length > 0" part="pk" class="pk">
+        <!-- the table of the figure, or of the figure of the variant before a
+             switch, dimmed, inert and hidden from a reader as that figure is -->
+        <table
+          v-if="shownPk.length > 0"
+          part="pk"
+          class="pk"
+          :class="{ held: pkHeld }"
+          :inert="pkHeld"
+          :aria-hidden="pkHeld ? 'true' : undefined"
+        >
           <caption>
             Pharmacokinetic parameters of the curves shown
           </caption>
@@ -3451,7 +3474,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
             </tr>
           </thead>
           <tbody>
-            <tr v-for="row of pkRows" :key="row.id">
+            <tr v-for="row of shownPk" :key="row.id">
               <th scope="row">
                 <span class="pk-swatch" :style="{ background: row.colour }"></span>
                 <span>{{ row.label }}</span>

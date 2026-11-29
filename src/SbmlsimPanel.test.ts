@@ -3690,6 +3690,39 @@ describe('the pharmacokinetic parameters of a panel', () => {
     expect(Number.parseFloat(first?.[4] ?? '')).toBeCloseTo(Math.LN2 / 0.2, 1)
   })
 
+  it('holds its table, dimmed with the figure, while it reads the variant it is switched to', async () => {
+    let release: (() => void) | null = null
+    served.panel = (variant) =>
+      variant === 'variantB'
+        ? new Promise((resolve) => {
+            release = () => {
+              resolve(withPk())
+            }
+          })
+        : Promise.resolve(withPk())
+    served.simulate = () => Promise.resolve(decaying())
+    const element = await started({ variant: 'variantA' })
+    await settled()
+    const rows = table(element)
+    expect(rows.length).toBe(2)
+    expect(shadow(element).querySelector('table.pk.held')).toBeNull()
+    element.setAttribute('variant', 'variantB')
+    await settled()
+    // the table of variant A stays under its figure, so the panel keeps its
+    // height, and is dimmed, inert and hidden from a reader as the figure is
+    const holding = part(element, 'table.pk.held')
+    expect(holding.hasAttribute('inert')).toBe(true)
+    expect(holding.getAttribute('aria-hidden')).toBe('true')
+    expect(table(element)).toEqual(rows)
+    ;(release as unknown as () => void)()
+    await settled()
+    expect(shadow(element).querySelector('table.pk.held')).toBeNull()
+    const current = part(element, 'table.pk')
+    expect(current.hasAttribute('inert')).toBe(false)
+    expect(current.hasAttribute('aria-hidden')).toBe(false)
+    expect(table(element).length).toBe(2)
+  })
+
   it('states none for a panel which declares none', async () => {
     served.panel = () => Promise.resolve(declaration())
     served.simulate = () => Promise.resolve(decaying())
