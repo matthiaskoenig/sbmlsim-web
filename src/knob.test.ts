@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest'
 import type { PanelAxis } from './contract'
 import {
   choiceAt,
+  keyedValue,
   knobLabel,
   knobValueText,
+  nearestValue,
   rangeStep,
   snapValue,
   stopsOf,
@@ -32,10 +34,19 @@ function clearance(more: Partial<PanelAxis> = {}): PanelAxis {
   }
 }
 
-/** Get whether a value lies on the ladder of a step from a start. */
-function onLadder(start: number, step: number, value: number): boolean {
-  const steps = (value - start) / step
-  return Math.abs(steps - Math.round(steps)) < 1e-6
+/** A range knob of a GFR as the hctz panels have it: 0 to 150 ml/min, stops off a ladder of 1. */
+function gfr(more: Partial<PanelAxis> = {}): PanelAxis {
+  return clearance({
+    min: 0,
+    max: 150,
+    default: 125,
+    choices: [
+      { label: 'reference, 125 ml/min', value: 125 },
+      { label: 'Beermann 1976 II, 63.1 ml/min', value: 63.125 },
+      { label: 'severe, 19.5 ml/min', value: 19.5 },
+    ],
+    ...more,
+  })
 }
 
 describe('the stops of a range knob', () => {
@@ -45,25 +56,65 @@ describe('the stops of a range knob', () => {
     expect(stopsOf(clearance({ kind: 'choice' }))).toEqual([])
   })
 
-  it('lie on the ladder of the slider, so a slider moved onto a stop lands on it', () => {
-    // 0.2..1 moves in steps of 0.01, which 0.333 does not lie on: a finer step
-    // of the ladder 1, 2, 5 reaches it
-    const axis = clearance({
-      min: 0.2,
-      max: 1,
-      default: 1,
-      choices: [
-        { label: 'a', value: 0.333 },
-        { label: 'b', value: 0.6 },
-      ],
-    })
-    const step = rangeStep(axis)
-    for (const value of [1, 0.333, 0.6]) {
-      expect(onLadder(0.2, step, value)).toBe(true)
-    }
-    expect(step).toBeCloseTo(0.001, 12)
-    // the stops of the demo lie on the step of a knob without them
-    expect(rangeStep(clearance())).toBe(rangeStep(clearance({ choices: [] })))
+  it('leave the step of the slider a nice step of its span, whatever their decimals', () => {
+    // a stop of 63.125 does not make a knob of 150 ml/min move in thousandths
+    expect(rangeStep(gfr())).toBe(1)
+    expect(rangeStep(gfr())).toBe(rangeStep(gfr({ choices: [] })))
+    expect(rangeStep(clearance({ min: 0.2, max: 1 }))).toBeCloseTo(0.01, 12)
+    expect(rangeStep(clearance({ min: 5, max: 5 }))).toBe(1)
+  })
+
+  it('are reached exactly by a drag, as the default and the bounds are', () => {
+    const axis = gfr()
+    // the nearest of the ladder and the declared values
+    expect(nearestValue(axis, 19.4)).toBe(19.5)
+    expect(nearestValue(axis, 19.8)).toBe(20)
+    expect(nearestValue(axis, 63.1)).toBe(63.125)
+    expect(nearestValue(axis, 63.05)).toBe(63)
+    expect(nearestValue(axis, 63.6)).toBe(64)
+    expect(nearestValue(axis, 47.3)).toBe(47)
+    expect(nearestValue(axis, -3)).toBe(0)
+    expect(nearestValue(axis, 151)).toBe(150)
+    // a default which lies on no ladder is a value of its own
+    const third = clearance({ min: 0, max: 1, default: 1 / 3, choices: [] })
+    expect(nearestValue(third, 0.333)).toBe(1 / 3)
+    expect(nearestValue(third, 0.3)).toBe(0.3)
+    // the ladder is written without the bits of its arithmetic
+    expect(nearestValue(clearance({ min: 0.1, max: 0.9, choices: [] }), 0.3)).toBe(0.3)
+  })
+
+  it('are stopped at by the arrow keys, which move along the ladder in between', () => {
+    const axis = gfr()
+    expect(keyedValue(axis, 20, 'ArrowLeft')).toBe(19.5)
+    expect(keyedValue(axis, 19.5, 'ArrowLeft')).toBe(19)
+    expect(keyedValue(axis, 19.5, 'ArrowRight')).toBe(20)
+    expect(keyedValue(axis, 19, 'ArrowUp')).toBe(19.5)
+    expect(keyedValue(axis, 63, 'ArrowRight')).toBe(63.125)
+    expect(keyedValue(axis, 63.125, 'ArrowDown')).toBe(63)
+    expect(keyedValue(axis, 63.125, 'ArrowUp')).toBe(64)
+    expect(keyedValue(axis, 125, 'ArrowRight')).toBe(126)
+    // the ends stay where they are
+    expect(keyedValue(axis, 150, 'ArrowRight')).toBe(150)
+    expect(keyedValue(axis, 0, 'ArrowLeft')).toBe(0)
+  })
+
+  it('move by ten steps onto the ladder on Page Up and Page Down, and to the bounds on Home and End', () => {
+    const axis = gfr()
+    expect(keyedValue(axis, 19.5, 'PageUp')).toBe(29)
+    expect(keyedValue(axis, 19.5, 'PageDown')).toBe(10)
+    expect(keyedValue(axis, 145, 'PageUp')).toBe(150)
+    expect(keyedValue(axis, 4, 'PageDown')).toBe(0)
+    expect(keyedValue(axis, 63.125, 'Home')).toBe(0)
+    expect(keyedValue(axis, 63.125, 'End')).toBe(150)
+    // a key the knob does not act on is the browser's and the page's
+    expect(keyedValue(axis, 63.125, 'Tab')).toBeNull()
+    expect(keyedValue(axis, 63.125, 'n')).toBeNull()
+  })
+
+  it('end on the bound of a span which is no whole number of steps', () => {
+    const axis = clearance({ min: 0, max: 1.234, default: 1, choices: [] })
+    expect(keyedValue(axis, 1.23, 'ArrowRight')).toBe(1.234)
+    expect(nearestValue(axis, 1.233)).toBe(1.234)
   })
 
   it('finds the stop a value is at to the last bits of a slider', () => {

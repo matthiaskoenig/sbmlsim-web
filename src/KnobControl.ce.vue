@@ -10,6 +10,12 @@
  * stop shows the entry `custom`, which is drawn only then and cannot be
  * picked. A range knob without stops is drawn as it always was.
  *
+ * The slider moves freely (`step="any"`), so its thumb sits exactly at the
+ * value of the knob, a stop or a default which lies on no ladder of steps
+ * included, and the control puts a drag onto the knob itself: onto the nearest
+ * value of the ladder of its step or a declared value (`nearestValue`), and the
+ * keys onto the next one (`keyedValue`).
+ *
  * It is the one control of a knob wherever the knob is drawn, inside a panel
  * and above the grid of an app (`SbmlsimApp.ce.vue`), so a reader cannot tell
  * from the control which element drew it. It is a component of the element
@@ -31,8 +37,10 @@ import {
   KNOB_DIGITS,
   choiceAt,
   controlValue,
+  keyedValue,
   knobLabel,
-  rangeStep,
+  nearestValue,
+  sameValue,
   shortNumber,
   stopsOf,
 } from './knob'
@@ -128,6 +136,55 @@ function say(kind: 'input' | 'change', event: Event): void {
     emit('change', value)
   }
 }
+
+/**
+ * Say what a reader did with the slider, at the value of the knob it was moved to.
+ *
+ * The slider moves freely, so the value it reports is put onto the knob and
+ * the slider is put there as well: its thumb is where the value is which the
+ * panel is drawn at and its line shows.
+ *
+ * @param kind `input` for a movement, `change` for a release
+ * @param event the event of the slider
+ */
+function slide(kind: 'input' | 'change', event: Event): void {
+  const value = controlValue(event)
+  if (value === null) {
+    return
+  }
+  const taken = nearestValue(props.axis, value)
+  const slider = event.target as HTMLInputElement
+  if (Number(slider.value) !== taken) {
+    slider.value = String(taken)
+  }
+  if (kind === 'input') {
+    emit('input', taken)
+  } else {
+    emit('change', taken)
+  }
+}
+
+/**
+ * Move the slider by a key, onto the ladder of its step and the declared values.
+ *
+ * A key the knob acts on moves it as the browser moves a slider, with an
+ * `input` and a `change`; every other key is left to the browser and the page.
+ *
+ * @param event the `keydown` event of the slider
+ */
+function key(event: KeyboardEvent): void {
+  const value = keyedValue(props.axis, props.value, event.key)
+  if (value === null) {
+    return
+  }
+  event.preventDefault()
+  if (sameValue(value, props.value)) {
+    return
+  }
+  ;(event.target as HTMLInputElement).value = String(value)
+  emit('input', value)
+  emit('change', value)
+}
 </script>
 
 <template>
@@ -158,13 +215,14 @@ function say(kind: 'input' | 'change', event: Event): void {
             type="range"
             :min="props.axis.min ?? 0"
             :max="props.axis.max ?? 1"
-            :step="rangeStep(props.axis)"
+            step="any"
             :value="props.value"
             :aria-valuetext="valueText"
             :aria-describedby="props.describedBy"
             :disabled="props.disabled"
-            @input="say('input', $event)"
-            @change="say('change', $event)"
+            @input="slide('input', $event)"
+            @change="slide('change', $event)"
+            @keydown="key($event)"
           />
           <output class="knob-value" :for="controlId()" aria-live="off">{{
             shortNumber(props.value, KNOB_DIGITS)

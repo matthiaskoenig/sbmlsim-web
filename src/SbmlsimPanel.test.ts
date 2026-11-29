@@ -743,10 +743,10 @@ describe('the declaration and the controls', () => {
     expect(seen).toEqual(['n'])
   })
 
-  it('puts the value a knob starts at on the ladder of its step', async () => {
-    // a browser snaps a control to the nearest value of the ladder its step
-    // builds, so a default which is not on it is a figure of one value next
-    // to a control and a screen reader of another
+  it('draws the thumb of a slider at the value a knob starts at, on a ladder or not', async () => {
+    // a browser snaps a control of a step to the nearest value of the ladder
+    // it builds, so the slider moves freely and a default which is on no
+    // ladder is the value of the control, of the figure and of a screen reader
     for (const bounds of [
       { min: 0.2, max: 2, default: 1 },
       { min: 0, max: 1, default: 1 / 3 },
@@ -759,11 +759,48 @@ describe('the declaration and the controls', () => {
         })
       }
       const slider = control(await started(), 'knobB')
-      const step = Number(slider.getAttribute('step'))
-      const steps = (bounds.default - bounds.min) / step
-      expect(step).toBeGreaterThan(0)
-      expect(Math.abs(steps - Math.round(steps))).toBeLessThan(1e-6)
+      expect(slider.getAttribute('step')).toBe('any')
+      expect(Number(slider.value)).toBe(bounds.default)
     }
+  })
+
+  it('puts a drag of a slider onto the ladder of its step', async () => {
+    const element = await started()
+    const slider = control(element, 'knobB')
+    move(slider, '0.4137', 'input')
+    await nextTick()
+    // the knob moves in hundredths over 0.2 to 1
+    expect(slider.value).toBe('0.41')
+    expect(textOf(element, '.knob-value')).toBe('0.41')
+    move(slider, '0.6052', 'change')
+    await nextTick()
+    expect(slider.value).toBe('0.61')
+  })
+
+  it('moves a slider by the keys along the ladder of its step', async () => {
+    const element = await started()
+    const slider = control(element, 'knobB') as HTMLInputElement
+    /** Press a key on the slider, and get whether the browser may still act on it. */
+    const press = async (key: string): Promise<boolean> => {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      const kept = slider.dispatchEvent(event)
+      await nextTick()
+      return kept
+    }
+    expect(await press('ArrowLeft')).toBe(false)
+    expect(slider.value).toBe('0.99')
+    expect(textOf(element, '.knob-value')).toBe('0.99')
+    expect(await press('PageDown')).toBe(false)
+    expect(slider.value).toBe('0.89')
+    expect(await press('Home')).toBe(false)
+    expect(slider.value).toBe('0.2')
+    expect(await press('End')).toBe(false)
+    expect(slider.value).toBe('1')
+    // a key the knob does not act on is left to the browser
+    expect(await press('Tab')).toBe(true)
+    // a release of a key is a release of the knob: the next run grids over it
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(simulations().length).toBeGreaterThanOrEqual(1)
   })
 
   it('resets the knobs to the declared defaults', async () => {
@@ -3237,6 +3274,38 @@ describe('the named stops of a range knob', () => {
     // the grid of the run covers the knob, so the stop is read out of it
     await new Promise((resolve) => setTimeout(resolve, 300))
     expect(simulations()).toHaveLength(1)
+  })
+
+  it('puts the slider exactly at a stop which lies on no ladder of its step', async () => {
+    // a stop of 0.6125 on a knob of hundredths: the thumb is where the value
+    // is which the panel is drawn at, and the arrow keys stop at the stop
+    const odd = [{ label: 'odd', value: 0.6125 }, ...STOPS]
+    served.panel = () => {
+      const declared = stopped()
+      return Promise.resolve({
+        ...declared,
+        axes: declared.axes.map((one) => (one.id === 'knobB' ? { ...one, choices: odd } : one)),
+      })
+    }
+    const element = await started()
+    move(stops(element), '0.6125', 'change')
+    await nextTick()
+    const slider = control(element, 'knobB')
+    expect(slider.value).toBe('0.6125')
+    expect(textOf(element, '.knob-value')).toBe('0.6125')
+    expect(slider.getAttribute('aria-valuetext')).toBe('0.6125, odd')
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', cancelable: true }))
+    await nextTick()
+    expect(slider.value).toBe('0.62')
+    expect(stops(element).value).toBe('custom')
+    slider.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', cancelable: true }))
+    await nextTick()
+    expect(slider.value).toBe('0.6125')
+    expect(stops(element).value).toBe('0.6125')
+    // a drag near the stop lands on it
+    move(slider, '0.614', 'input')
+    await nextTick()
+    expect(slider.value).toBe('0.6125')
   })
 
   it('shows the stop a slider is moved onto, and an entry which cannot be picked off them', async () => {

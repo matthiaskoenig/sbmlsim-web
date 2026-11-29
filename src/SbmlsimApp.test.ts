@@ -747,7 +747,7 @@ describe('the knobs the panels of a page share', () => {
     expect(part(element, '.knobs .knob-label').textContent.trim()).toBe('knob A [mg]')
     expect(part(element, '.knobs .knob-value').textContent.trim()).toBe('1')
     const slider = part(element, '#knob-knobA') as HTMLInputElement
-    expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['0', '1', '0.01', '1'])
+    expect([slider.min, slider.max, slider.step, slider.value]).toEqual(['0', '1', 'any', '1'])
     // the page of one panel keeps its knob in its panel
     tabs(element)[0]?.click()
     await settled()
