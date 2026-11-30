@@ -182,6 +182,7 @@ import type {
 } from './contract'
 import KnobControl from './KnobControl.ce.vue'
 import { cardLevels } from './columns'
+import { tabStep } from './geometry'
 import ResetButton from './ResetButton.ce.vue'
 import ScenarioControl from './ScenarioControl.ce.vue'
 import {
@@ -305,6 +306,11 @@ const drawsAll = ref<number | undefined>(undefined)
 /** The scale of the y axis of every panel, by the id of the panel, as the panels announce it. */
 const scales = ref<Record<string, boolean>>({})
 /**
+ * Whether every panel draws what its declaration states, by the id of the panel, as the panels
+ * announce it (`pristine` of `sbmlsim-resettable`): what the reset of the page puts back.
+ */
+const pristines = ref<Record<string, boolean>>({})
+/**
  * The draws the latest run of every panel was asked for (`ran`) and the most its endpoint holds
  * (`max`, `0` for a model without uncertainty, absent from a panel which does not say), by the id
  * of the panel.
@@ -365,17 +371,21 @@ watch(
  * Where their titles on one line are wider than the app, a title breaks onto a second line of
  * its tab instead (`navWrap`), so a phone shows every tab of an app of a few pages and cuts off
  * none, the last one included. Only where even that is wider than the app, many pages on a
- * phone, do the titles keep one line and the row scrolls sideways: an edge with tabs beyond it
- * fades out (`navMore`), so a reader sees that the row goes on, and the current tab is scrolled
- * clear of the fades whenever the page changes.
+ * phone, do the titles keep one line and the row scrolls sideways (`navScroll`): a button at
+ * either end of it steps it by whole tabs, drawn as one with nothing to do where no tab lies
+ * beyond its end, and an edge with tabs beyond it fades out (`navMore`), so a reader sees that
+ * the row goes on and how to get there. The current tab is scrolled clear of the fades whenever
+ * the page changes, and so is a tab the keyboard moves to.
  */
 const nav = useTemplateRef<HTMLElement>('nav')
 /** Whether tabs lie beyond the start and beyond the end of the row of the tabs. */
 const navMore = ref({ start: false, end: false })
 /** Whether the titles of the tabs break onto a second line, which fits the row into the app. */
 const navWrap = ref(false)
+/** Whether the row of the tabs scrolls, with a button at either end which steps it. */
+const navScroll = ref(false)
 /** The width of the fade at an edge of the row with more tabs, in px, which the style takes. */
-const NAV_FADE = 24
+const NAV_FADE = 32
 /** The px of a scroll within which an edge counts as reached, the fraction of a scaled screen. */
 const NAV_EDGE = 1
 
@@ -391,41 +401,83 @@ function measureNav(): void {
 
 /**
  * Lay the row of the tabs out: the titles on one line where they fit, else broken where that
- * fits, else on one line in a row which scrolls.
+ * fits, else on one line in a row which scrolls between its two buttons.
  *
- * The three are tried in one pass of layout, before anything is painted, and the class is
- * left as the binding of the template says, so a render of Vue keeps it.
+ * The three are tried in one pass of layout, before anything is painted, and the classes are
+ * left as the bindings of the template say, so a render of Vue keeps them. The buttons are
+ * drawn only where the row scrolls, so the first two are measured without them.
  */
 function fitNav(): void {
+  const row = nav.value
+  const bar = row?.parentElement ?? null
+  if (row === null || bar === null) {
+    return
+  }
+  const over = (): boolean => row.scrollWidth > row.clientWidth + NAV_EDGE
+  bar.classList.remove('scrolls')
+  row.classList.remove('wrap')
+  let wrap = false
+  let scroll = false
+  if (over()) {
+    row.classList.add('wrap')
+    wrap = !over()
+    scroll = !wrap
+  }
+  row.classList.toggle('wrap', wrap)
+  bar.classList.toggle('scrolls', scroll)
+  navWrap.value = wrap
+  navScroll.value = scroll
+  measureNav()
+}
+
+/**
+ * Scroll a tab clear of the fades of the row, where it lies under one or beyond it.
+ *
+ * @param tab the tab, the current one where none is given
+ */
+function revealTab(tab?: HTMLElement): void {
+  const row = nav.value
+  const one = tab ?? row?.querySelector<HTMLElement>('.tab[aria-current=page]') ?? null
+  if (row === null || one === null) {
+    return
+  }
+  const box = row.getBoundingClientRect()
+  const edges = one.getBoundingClientRect()
+  if (edges.left < box.left + NAV_FADE) {
+    row.scrollLeft += edges.left - box.left - NAV_FADE
+  } else if (edges.right > box.right - NAV_FADE) {
+    row.scrollLeft += edges.right - box.right + NAV_FADE
+  }
+}
+
+/**
+ * Take a tab the keyboard moved to, which the browser scrolls into the row but may leave under a
+ * fade.
+ *
+ * @param event the `focusin` of the row
+ */
+function onNavFocus(event: FocusEvent): void {
+  if (event.target instanceof HTMLElement && event.target.classList.contains('tab')) {
+    revealTab(event.target)
+  }
+}
+
+/**
+ * Step the row of the tabs by whole tabs (`tabStep`), towards its end or its start.
+ *
+ * @param forward whether the step goes towards the end of the row
+ */
+function stepNav(forward: boolean): void {
   const row = nav.value
   if (row === null) {
     return
   }
-  const over = (): boolean => row.scrollWidth > row.clientWidth + NAV_EDGE
-  row.classList.remove('wrap')
-  let wrap = false
-  if (over()) {
-    row.classList.add('wrap')
-    wrap = !over()
-  }
-  row.classList.toggle('wrap', wrap)
-  navWrap.value = wrap
-  measureNav()
-}
-
-/** Scroll the current tab clear of the fades of the row, where it lies under one or beyond it. */
-function revealTab(): void {
-  const row = nav.value
-  const tab = row?.querySelector<HTMLElement>('.tab[aria-current=page]') ?? null
-  if (row === null || tab === null) {
-    return
-  }
-  const box = row.getBoundingClientRect()
-  const one = tab.getBoundingClientRect()
-  if (one.left < box.left + NAV_FADE) {
-    row.scrollLeft += one.left - box.left - NAV_FADE
-  } else if (one.right > box.right - NAV_FADE) {
-    row.scrollLeft += one.right - box.right + NAV_FADE
+  const tabs = [...row.querySelectorAll<HTMLElement>('.tab')].map((one) =>
+    one.getBoundingClientRect(),
+  )
+  const by = tabStep(tabs, row.getBoundingClientRect(), NAV_FADE, forward)
+  if (by !== 0) {
+    row.scrollBy({ left: by })
   }
 }
 
@@ -902,6 +954,71 @@ const drawsKnown = computed<boolean>(() => {
 
 const drawsField = useTemplateRef<HTMLInputElement>('drawsField')
 
+/**
+ * The card of the settings, which lays its controls out on one line where they fit and wraps
+ * them where they do not, and the group of the comparison controls in it.
+ *
+ * The group follows the Reset on its line where it fits there, and takes a line of its own where
+ * it does not (`compareLine`). Whether it fits is measured with the room of the draws control
+ * counted on every page which shows a panel, whether the field is drawn, waits for the first run
+ * (`unread`, which takes no room on a phone) or is hidden for a model without uncertainty: which
+ * of these it is is known only once the panels answer, and the lines of the card, and the page
+ * below it, must not change when they do.
+ */
+const settingsCard = useTemplateRef<HTMLElement>('settingsCard')
+const compareGroup = useTemplateRef<HTMLElement>('compareGroup')
+/** Whether the comparison controls take a line of their own below the other settings. */
+const compareLine = ref(false)
+
+/** Lay the card of the settings out, in one pass of layout before anything is painted. */
+function fitSettings(): void {
+  const card = settingsCard.value
+  const group = compareGroup.value
+  const first = card?.firstElementChild ?? null
+  if (card === null || group === null || first === null) {
+    return
+  }
+  card.classList.remove('compare-line')
+  card.classList.toggle('measure', placed.value.length > 0)
+  // the group is on the first line where its top is above the foot of the first control
+  const fits = group.getBoundingClientRect().top < first.getBoundingClientRect().bottom
+  card.classList.remove('measure')
+  card.classList.toggle('compare-line', !fits)
+  compareLine.value = !fits
+}
+
+// what the card counts changes with the panels it shows
+watch([() => placed.value.length > 0, drawsKnown], fitSettings, { flush: 'post' })
+
+// the card and the controls in it are observed, so a resize of the app, a font which arrives
+// late, a control which appears and a frozen run which is added all lay it out again
+watch(
+  settingsCard,
+  (card, _, onCleanup) => {
+    if (card === null) {
+      return
+    }
+    fitSettings()
+    if (!('ResizeObserver' in globalThis)) {
+      return
+    }
+    let frame = 0
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fitSettings)
+    })
+    observer.observe(card)
+    for (const one of card.children) {
+      observer.observe(one)
+    }
+    onCleanup(() => {
+      cancelAnimationFrame(frame)
+      observer.disconnect()
+    })
+  },
+  { flush: 'post' },
+)
+
 /** Show the draws in effect in the field, which Vue leaves alone where the value it computes did not change. */
 function syncDraws(): void {
   if (drawsField.value !== null && drawsField.value.value !== String(drawsShown.value)) {
@@ -960,8 +1077,13 @@ const frozenRuns = ref<FrozenState[]>([])
 /** The id of the next run, which never repeats, so a chip and the runs of the panels agree. */
 let nextRun = 1
 
-/** Whether another run can be frozen: the dashes of the renderer are what bounds them. */
-const canFreeze = computed<boolean>(() => frozenRuns.value.length < FROZEN_RUNS)
+/**
+ * Whether another run can be frozen: not on a page which shows no panel, a figure before a click
+ * on it, which has no curve to keep, and no more than the dashes of the renderer tell apart.
+ */
+const canFreeze = computed<boolean>(
+  () => placed.value.length > 0 && frozenRuns.value.length < FROZEN_RUNS,
+)
 
 /**
  * The state of the shared knobs as a reader reads it, the text of the chip of a frozen run.
@@ -1050,6 +1172,22 @@ async function resetPage(): Promise<void> {
     ;(one as HTMLElement & { reset?: () => void }).reset?.()
   }
 }
+
+/**
+ * Whether the reset of the page has nothing to put back, so it is drawn as one which does
+ * nothing, as the own Reset of a panel is: every shared knob at its default, no draws of the page
+ * other than the attribute's, and every placed panel drawn as its declaration states, its own
+ * knobs and the scale of its axis, which the switch of the page sets as well. The selection, the
+ * variant and the frozen runs are no part of what it resets.
+ */
+const pageIdle = computed<boolean>(() => {
+  const knobs = sharedKnobs.value.every(({ knob }) =>
+    sameValue(ownValue(shared.value, knob.id) ?? knob.default, knob.default),
+  )
+  const draws = drawsAll.value === undefined || drawsAll.value === props.draws
+  const panels = placed.value.every((id) => pristines.value[id] !== false)
+  return knobs && draws && panels
+})
 
 /**
  * The line of the last run: its seconds and its engine, from the provenance the shell collects of
@@ -1350,6 +1488,19 @@ function collectScale(event: Event): void {
 }
 
 /**
+ * Take whether a panel draws what its declaration states, as the panel announced it.
+ *
+ * @param event the `sbmlsim-resettable` event of a panel
+ */
+function collectPristine(event: Event): void {
+  const pristine = (event as CustomEvent<{ pristine?: boolean }>).detail.pristine
+  const id = event.target instanceof Element ? event.target.getAttribute('panel') : null
+  if (id !== null && typeof pristine === 'boolean' && pristines.value[id] !== pristine) {
+    pristines.value = { ...pristines.value, [id]: pristine }
+  }
+}
+
+/**
  * Take a panel whose switch of the variant failed off the switch, and drop the
  * answer of the variant before it held from the provenance line, as the panel
  * dropped its figure.
@@ -1462,6 +1613,7 @@ watch(
     freezeShown()
     answers.value = {}
     scales.value = {}
+    pristines.value = {}
     used.value = {}
     awaiting.value = new Set()
     logAll.value = undefined
@@ -1505,6 +1657,11 @@ watch(placed, (now) => {
   }
   if (Object.keys(scales.value).some((id) => !on.has(id))) {
     scales.value = Object.fromEntries(Object.entries(scales.value).filter(([id]) => on.has(id)))
+  }
+  if (Object.keys(pristines.value).some((id) => !on.has(id))) {
+    pristines.value = Object.fromEntries(
+      Object.entries(pristines.value).filter(([id]) => on.has(id)),
+    )
   }
   if (Object.keys(used.value).some((id) => !on.has(id))) {
     used.value = Object.fromEntries(Object.entries(used.value).filter(([id]) => on.has(id)))
@@ -1552,7 +1709,21 @@ onBeforeUnmount(() => {
         <p v-if="app.subtitle !== ''" class="subtitle">{{ app.subtitle }}</p>
       </header>
       <div class="bar">
-        <div class="tabs">
+        <div class="tabs" :class="{ scrolls: navScroll }">
+          <!-- the buttons which step a row of tabs which scrolls, for a pointer: the keyboard
+               moves through the tabs themselves, which scroll into view -->
+          <button
+            type="button"
+            class="nav-step"
+            part="nav-step"
+            tabindex="-1"
+            aria-hidden="true"
+            title="Earlier pages"
+            :aria-disabled="navMore.start ? undefined : 'true'"
+            @click="stepNav(false)"
+          >
+            <svg viewBox="0 0 16 16" focusable="false"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>
+          </button>
           <nav
             ref="nav"
             class="nav"
@@ -1561,6 +1732,7 @@ onBeforeUnmount(() => {
             part="nav"
             aria-label="Pages"
             @scroll.passive="measureNav()"
+            @focusin="onNavFocus($event)"
           >
             <button
               v-for="one in app.pages"
@@ -1586,6 +1758,18 @@ onBeforeUnmount(() => {
               {{ INFORMATION_LABEL }}
             </button>
           </nav>
+          <button
+            type="button"
+            class="nav-step"
+            part="nav-step"
+            tabindex="-1"
+            aria-hidden="true"
+            title="Later pages"
+            :aria-disabled="navMore.end ? undefined : 'true'"
+            @click="stepNav(true)"
+          >
+            <svg viewBox="0 0 16 16" focusable="false"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
+          </button>
         </div>
         <div v-if="variants.length > 0" class="variant">
           <label class="variant-pick">
@@ -1702,7 +1886,14 @@ onBeforeUnmount(() => {
           @sbmlsim-figure-select="pick"
         ></component>
         <div class="main">
-          <div class="settings" part="settings" role="group" aria-label="Settings of every plot">
+          <div
+            ref="settingsCard"
+            class="settings"
+            :class="{ 'compare-line': compareLine }"
+            part="settings"
+            role="group"
+            aria-label="Settings of every plot"
+          >
             <label class="setting" part="settings-log">
               <input
                 type="checkbox"
@@ -1714,7 +1905,7 @@ onBeforeUnmount(() => {
             </label>
             <label
               v-show="drawsKnown"
-              class="setting"
+              class="setting draws-setting"
               part="settings-draws"
               :class="{ unread: drawsShown === '' }"
             >
@@ -1736,9 +1927,9 @@ onBeforeUnmount(() => {
               />
             </label>
             <span class="setting-reset" part="settings-reset">
-              <ResetButton :disabled="switching" :idle="false" @reset="resetPage()" />
+              <ResetButton :disabled="switching" :idle="pageIdle" @reset="resetPage()" />
             </span>
-            <div class="compare" part="settings-compare">
+            <div ref="compareGroup" class="compare" part="settings-compare">
               <button
                 v-if="figure !== null"
                 type="button"
@@ -1815,6 +2006,7 @@ onBeforeUnmount(() => {
             :aria-label="current.title"
             @sbmlsim-result="collect"
             @sbmlsim-scale="collectScale"
+            @sbmlsim-resettable="collectPristine"
             @sbmlsim-error="dropFailed"
           >
             <div v-for="one in placed" :key="one" class="cell">
@@ -1990,22 +2182,76 @@ onBeforeUnmount(() => {
   }
 }
 
+/* an edge with tabs beyond it hides what lies under it and fades in only at its inner end: the
+ * buttons step the row by whole tabs to that end (`tabStep`), so a title is shown whole or not at
+ * all and never as cut text, and a title a finger scrolled under it fades out beside the button
+ * which steps there */
 .nav.more-start {
-  mask-image: linear-gradient(to right, transparent, black var(--_nav-fade));
+  mask-image: linear-gradient(
+    to right,
+    transparent calc(var(--_nav-fade) - 12px),
+    black var(--_nav-fade)
+  );
 }
 
 .nav.more-end {
-  mask-image: linear-gradient(to left, transparent, black var(--_nav-fade));
+  mask-image: linear-gradient(
+    to left,
+    transparent calc(var(--_nav-fade) - 12px),
+    black var(--_nav-fade)
+  );
 }
 
 .nav.more-start.more-end {
   mask-image: linear-gradient(
     to right,
-    transparent,
+    transparent calc(var(--_nav-fade) - 12px),
     black var(--_nav-fade),
     black calc(100% - var(--_nav-fade)),
-    transparent
+    transparent calc(100% - var(--_nav-fade) + 12px)
   );
+}
+
+/* the buttons which step a row of tabs which scrolls (`navScroll` in the script), one at either
+ * end of the row and none where it fits, as tall as the tabs and standing on their line */
+.nav-step {
+  display: none;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--_fg);
+  cursor: pointer;
+}
+
+.tabs.scrolls .nav-step {
+  display: flex;
+}
+
+.nav-step svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.nav-step:hover:not([aria-disabled='true']) {
+  color: var(--_accent);
+}
+
+/* an end with no tab beyond it: the button stays, so the row does not move, and does nothing */
+.nav-step[aria-disabled='true'] {
+  color: var(--_fg-soft);
+  cursor: default;
+  opacity: 0.35;
 }
 
 .tab {
@@ -2460,6 +2706,12 @@ onBeforeUnmount(() => {
   visibility: hidden;
 }
 
+/* the draws control is counted where the card measures whether its comparison controls fit its
+   line (`fitSettings` in the script), drawn or not: it overrides the `display` of `v-show` */
+.settings.measure .draws-setting {
+  display: inline-flex !important;
+}
+
 /* a button of the settings card which is no reset, drawn as the reset is */
 .action {
   padding: 3px 10px;
@@ -2489,15 +2741,18 @@ onBeforeUnmount(() => {
 /* the runs which are kept, each the dash its curves are drawn with and the state of the knobs it
    was frozen at, which is cut where it is longer than the room of the card: the whole state is
    the title of the chip */
-/* the comparison controls of the page: a line of its own at every width, as the line of the run
-   is, so the draws control which a model without uncertainty hides adds no line to the card and
-   nothing of the page moves while its panels load */
+/* the comparison controls of the page: on the line of the other settings where they fit there,
+   else on a line of their own (`compareLine` in the script), which the frozen runs fill */
 .compare {
   display: flex;
-  flex: 1 0 100%;
+  flex: 1 1 auto;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.settings.compare-line .compare {
+  flex-basis: 100%;
 }
 
 .frozen {

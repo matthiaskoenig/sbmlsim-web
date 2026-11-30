@@ -943,21 +943,22 @@ describe('the knobs the panels of a page share', () => {
 
   it('resets the shared knobs of the page, and only where they moved', async () => {
     const element = await shell({ page: 'pageB' })
-    // the one Reset of the page is the card's, which is never gated: the card cannot see
-    // the own controls of the panels
+    // the one Reset of the page is the card's, which has nothing to do at the defaults, as the
+    // own Reset of a panel there
     const button = part(element, '.settings button.reset') as HTMLButtonElement
     expect(element.shadowRoot.querySelectorAll('.knobs .reset')).toHaveLength(0)
-    expect(button.getAttribute('aria-disabled')).toBeNull()
+    expect(button.getAttribute('aria-disabled')).toBe('true')
     const slider = part(element, '#knob-knobA') as HTMLInputElement
     slider.value = '0.5'
     slider.dispatchEvent(new Event('input'))
     await settled()
+    expect(button.getAttribute('aria-disabled')).toBeNull()
     button.click()
     await settled()
     expect((part(element, '#knob-knobA') as HTMLInputElement).value).toBe('1')
     expect(placed(element, 'panelB').getAttribute('values')).toBe('{"knobA":1}')
     expect(placed(element, 'panelC').getAttribute('values')).toBe('{"knobA":1}')
-    expect(button.getAttribute('aria-disabled')).toBeNull()
+    expect(button.getAttribute('aria-disabled')).toBe('true')
   })
 
   it('tells a screen reader which panels a shared control sets', async () => {
@@ -2288,6 +2289,130 @@ describe('the settings and the information of an app', () => {
     ;(part(element, '.settings button.reset') as HTMLButtonElement).click()
     await settled()
     expect(logarithmic(element, 'li_gli')).toBe(false)
+  })
+
+  it('draws its Reset as one with nothing to do exactly where nothing differs from the defaults', async () => {
+    declared = figured()
+    const element = await shell()
+    const button = part(element, '.settings button.reset') as HTMLButtonElement
+    const idle = (): boolean => button.getAttribute('aria-disabled') === 'true'
+    // every panel at its declaration and the card at the attributes: nothing to put back
+    expect(placed(element)).toHaveLength(2)
+    expect(idle()).toBe(true)
+    // the switch of the page draws every axis logarithmic, which the Reset puts back
+    const box = await clickSwitch(element)
+    expect(idle()).toBe(false)
+    button.click()
+    await settled()
+    expect(box.checked).toBe(false)
+    expect(idle()).toBe(true)
+    // the switch turned on and off again leaves every axis as declared, so nothing differs
+    await clickSwitch(element)
+    await clickSwitch(element)
+    expect(idle()).toBe(true)
+    // the own switch of one panel differs as well, and the own Reset of a panel puts it back
+    await ownLog(placed(element)[1], true)
+    expect(idle()).toBe(false)
+    await ownLog(placed(element)[1], false)
+    expect(idle()).toBe(true)
+    // the draws of the page differ from the attribute until they are the attribute's again
+    const draws = part(element, '.settings input[type=number]') as HTMLInputElement
+    draws.value = '3'
+    draws.dispatchEvent(new Event('change'))
+    await settled()
+    expect(idle()).toBe(false)
+    button.click()
+    await settled()
+    expect(idle()).toBe(true)
+    // a panel which leaves the page takes what differs in it along
+    await ownLog(placed(element)[1], true)
+    expect(idle()).toBe(false)
+    element.setAttribute('selection', 'glimepiride')
+    await settled()
+    expect(idle()).toBe(true)
+  })
+
+  it('draws the Freeze of a page which shows no panel as one with nothing to do', async () => {
+    declared = figured()
+    const element = await shell({ selection: '' })
+    const freeze = part(element, '.settings [part=settings-freeze]') as HTMLButtonElement
+    expect(placed(element)).toHaveLength(0)
+    expect(freeze.getAttribute('aria-disabled')).toBe('true')
+    freeze.click()
+    await settled()
+    expect(element.shadowRoot.querySelectorAll('.chip')).toHaveLength(0)
+    element.setAttribute('selection', 'glimepiride')
+    await settled()
+    expect(freeze.getAttribute('aria-disabled')).toBeNull()
+  })
+
+  it('measures its comparison controls on the line of the settings with the room of the draws counted', async () => {
+    declared = figured()
+    const element = await shell({ selection: '' })
+    const card = part(element, '.settings') as HTMLElement
+    const group = part(element, '.compare') as HTMLElement
+    const first = card.firstElementChild as HTMLElement
+    // a layout of the card as a browser makes it: the group is on the first line where the room
+    // the line has left fits it, with the 104 px of the draws control where they are counted
+    let room = 400
+    const counted = (): boolean => card.classList.contains('measure')
+    first.getBoundingClientRect = () => new DOMRect(0, 0, 100, 24)
+    group.getBoundingClientRect = () =>
+      new DOMRect(0, (counted() ? 104 : 0) + 120 > room ? 32 : 0, 100, 24)
+    const show = async (selection: string): Promise<void> => {
+      element.setAttribute('selection', selection)
+      await settled()
+    }
+    // a card which fits the group with the room of the draws keeps it on its line
+    await show('glimepiride')
+    expect(card.classList.contains('compare-line')).toBe(false)
+    // one which fits it without the draws and not with them gives it a line of its own, which a
+    // model without uncertainty, whose answers hide the draws, keeps
+    await show('')
+    room = 200
+    await show('glimepiride')
+    expect(card.classList.contains('compare-line')).toBe(true)
+    // the measure leaves no mark on the card
+    expect(counted()).toBe(false)
+    // a page which shows no panel has no draws to count
+    await show('')
+    expect(card.classList.contains('compare-line')).toBe(false)
+  })
+
+  it('steps a row of tabs which scrolls by whole tabs, with buttons the keyboard skips', async () => {
+    declared = app({
+      pages: ['A', 'B', 'C', 'D', 'E'].map((one) => ({
+        id: `page${one}`,
+        title: `Page ${one}`,
+        panels: ['panelA'],
+        scenarios: [],
+      })),
+    })
+    const element = await shell()
+    const steps = [...element.shadowRoot.querySelectorAll<HTMLButtonElement>('.nav-step')]
+    expect(steps).toHaveLength(2)
+    for (const one of steps) {
+      expect(one.getAttribute('tabindex')).toBe('-1')
+      expect(one.getAttribute('aria-hidden')).toBe('true')
+    }
+    // the row of 300 px of six tabs of 100 px, at its start, as a browser lays it out
+    const nav = part(element, '.nav') as HTMLElement
+    let scrolled = 0
+    nav.getBoundingClientRect = () => new DOMRect(0, 0, 300, 40)
+    tabs(element).forEach((tab, index) => {
+      tab.getBoundingClientRect = () => new DOMRect(index * 100 - scrolled, 0, 100, 40)
+    })
+    const by: number[] = []
+    nav.scrollBy = ((options: ScrollToOptions) => {
+      by.push(options.left ?? 0)
+      scrolled += options.left ?? 0
+    }) as typeof nav.scrollBy
+    // forward: the third tab, cut by the end, to the start just clear of its fade
+    steps[1]?.click()
+    expect(by).toEqual([200 - 32])
+    // back: the second tab, now cut by the start, to the end just clear of its fade
+    steps[0]?.click()
+    expect(by).toEqual([200 - 32, 200 - 168 - (300 - 32)])
   })
 
   it('draws the panels of a page which shows a figure as a wall of readouts', async () => {

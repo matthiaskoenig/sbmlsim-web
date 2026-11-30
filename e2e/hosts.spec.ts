@@ -1714,6 +1714,10 @@ test.describe('the app shell', () => {
       })
       expect(row.inside).toBe(true)
       expect(row.scrolls).toBe(false)
+      // a row which fits has no buttons to step it, as in 0.7.5
+      for (const one of await app.locator('.nav-step').all()) {
+        await expect(one).toBeHidden()
+      }
       await expect(nav).not.toHaveClass(/more-end/)
       await expect(nav).not.toHaveClass(/more-start/)
       // one row of tabs, each as tall as the others
@@ -1800,6 +1804,26 @@ test.describe('the app shell', () => {
     expect(actual.scroll).toBe(1460)
     expect(actual.stage).toBeLessThan(390)
     expect(actual.label).toBeGreaterThan(10)
+    // it opens centred on what it draws, the label and the organ without the backdrop, and not
+    // at the empty corner of the backdrop
+    const centred = (): Promise<{ middle: number; half: number; scrolled: number }> =>
+      dialog.evaluate((one) => {
+        const stage = one.querySelector<HTMLElement>('.stage')
+        const parts = ['[data-k=organ]', '.drawing text'].map((selector) =>
+          one.querySelector(selector)?.getBoundingClientRect(),
+        )
+        const box = stage?.getBoundingClientRect()
+        const left = Math.min(...parts.map((part) => part?.left ?? 0))
+        const right = Math.max(...parts.map((part) => part?.right ?? 0))
+        return {
+          middle: (left + right) / 2 - (box?.left ?? 0),
+          half: (stage?.clientWidth ?? 0) / 2,
+          scrolled: stage?.scrollLeft ?? 0,
+        }
+      })
+    const opened = await centred()
+    expect(opened.scrolled).toBeGreaterThan(100)
+    expect(Math.abs(opened.middle - opened.half)).toBeLessThan(2)
     // the stage pans and the buttons stay in the head of the dialog
     await dialog.locator('.stage').evaluate((stage) => {
       stage.scrollLeft = 600
@@ -1812,8 +1836,10 @@ test.describe('the app shell', () => {
     // the client width of the stage is rounded to a whole pixel
     expect(fitted.drawing).toBeLessThanOrEqual(fitted.stage + 1)
     expect(fitted.scroll).toBe(fitted.stage)
-    // a part of the drawing at its own size opens its panel and closes the dialog
+    // a part of the drawing at its own size opens its panel and closes the dialog; drawn at its
+    // own size again, it is centred again
     await dialog.locator('.scale').click()
+    await expect.poll(async () => Math.abs((await centred()).middle - opened.half)).toBeLessThan(2)
     await dialog.locator('[data-k=organ] rect').click()
     await expect(dialog).toBeHidden()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
@@ -1835,6 +1861,244 @@ test.describe('the app shell', () => {
     for (const one of middles) {
       expect(one).toBeCloseTo(middles[0] ?? 0, 0)
     }
+  })
+
+  /** The tops and the bottoms of the controls of the settings card, by their part. */
+  async function settingsLines(app: Locator): Promise<Record<string, [number, number]>> {
+    return app.evaluate((element) => {
+      const root = element.shadowRoot
+      const found: Record<string, [number, number]> = {}
+      for (const part of ['settings-log', 'settings-reset', 'settings-clear', 'settings-freeze']) {
+        const box = root?.querySelector(`[part=${part}]`)?.getBoundingClientRect()
+        if (box !== undefined && box.height > 0) {
+          found[part] = [box.top, box.bottom]
+        }
+      }
+      return found
+    })
+  }
+
+  test('keeps the controls of the settings card on one line where they fit, at 1440 px', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const app = await openApp(page)
+    /** Whether every control of the card overlaps the line of its switch. */
+    const oneLine = async (expected: string[]): Promise<void> => {
+      const lines = await settingsLines(app)
+      expect(Object.keys(lines).sort()).toEqual([...expected].sort())
+      const [top, bottom] = lines['settings-log'] ?? [0, 0]
+      for (const [part, [itsTop, itsBottom]] of Object.entries(lines)) {
+        expect(itsTop, part).toBeLessThan(bottom)
+        expect(itsBottom, part).toBeGreaterThan(top)
+      }
+    }
+    // the Freeze follows the Reset on its line, with about 900 px free on it
+    await oneLine(['settings-log', 'settings-reset', 'settings-freeze'])
+    // and so do the Clear selection and the Freeze of the page of the figure
+    await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+    await expect(app.locator('[part=settings-clear]')).toBeVisible()
+    await oneLine(['settings-log', 'settings-reset', 'settings-clear', 'settings-freeze'])
+  })
+
+  test('wraps the comparison controls of the settings card where they do not fit, and moves nothing for them', async ({
+    page,
+  }) => {
+    // a page of the demo on a phone, where the controls with the draws counted are wider than the
+    // card: the comparison controls take a line of their own before and after the first answer,
+    // which hides the draws of a model without uncertainty
+    await page.route('**/simulate', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      await route.continue()
+    })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/demo/app.html')
+    const app = page.locator('sbmlsim-app')
+    await expect(app.locator('.settings')).toBeVisible()
+    const before = await settingsLines(app)
+    await expect(app.locator('sbmlsim-panel svg path').first()).toBeVisible()
+    await expect(app.locator('[part=settings-draws]')).toBeHidden()
+    const after = await settingsLines(app)
+    expect(after['settings-freeze']).toEqual(before['settings-freeze'])
+    expect(after['settings-freeze']?.[0] ?? 0).toBeGreaterThanOrEqual(
+      after['settings-log']?.[1] ?? 0,
+    )
+    // the card does not scroll sideways
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  })
+
+  test('draws the Reset of the page as one with nothing to do at the defaults, as the panels do', async ({
+    page,
+  }) => {
+    const app = await openApp(page)
+    const reset = app.locator('.settings button.reset')
+    const ownResets = app.locator('sbmlsim-panel button.reset')
+    await expect(ownResets).toHaveCount(2)
+    for (const one of await ownResets.all()) {
+      await expect(one).toHaveAttribute('aria-disabled', 'true')
+    }
+    await expect(reset).toHaveAttribute('aria-disabled', 'true')
+    // a shared knob away from its default
+    const select = app.locator('.knobs select').first()
+    const options = await select.locator('option').allTextContents()
+    const shown = await select.evaluate((one) => (one as HTMLSelectElement).selectedIndex)
+    await select.selectOption({ index: shown === 0 ? 1 : 0 })
+    expect(options.length).toBeGreaterThan(1)
+    await expect(reset).not.toHaveAttribute('aria-disabled')
+    await reset.click()
+    await expect(reset).toHaveAttribute('aria-disabled', 'true')
+    // the own switch of a panel
+    await app.locator('sbmlsim-panel').first().locator('.toggle input').click()
+    await expect(reset).not.toHaveAttribute('aria-disabled')
+    await reset.click()
+    await expect(reset).toHaveAttribute('aria-disabled', 'true')
+    await expect(app.locator('sbmlsim-panel').first().locator('.toggle input')).not.toBeChecked()
+    // the switch of the page, and once more back, which leaves every axis as declared
+    const pageLog = app.locator('.settings input[type=checkbox]')
+    await pageLog.click()
+    await expect(reset).not.toHaveAttribute('aria-disabled')
+    await pageLog.click()
+    await expect(reset).toHaveAttribute('aria-disabled', 'true')
+  })
+
+  /** Give the app of the demo six tabs: its four pages, a copy of the second and Information. */
+  async function sixTabs(page: Page): Promise<void> {
+    await page.route(
+      (url) => url.pathname === '/api/models/hctz/app',
+      async (route) => {
+        const response = await route.fetch()
+        const body = (await response.json()) as {
+          pages: { id: string; title: string }[]
+          heads: Record<string, unknown>
+          shared: Record<string, unknown>
+        }
+        const dose = body.pages[1]
+        if (body.pages.length !== 4 || dose === undefined) {
+          throw new Error('the demo has no four pages')
+        }
+        body.pages.push({ ...dose, id: 'body', title: 'Whole body' })
+        body.heads.body = body.heads[dose.id]
+        body.shared.body = body.shared[dose.id]
+        await route.fulfill({ response, json: body })
+      },
+    )
+  }
+
+  /** The row of the tabs as it is drawn: where each tab is and what the row shows of them. */
+  async function tabRow(app: Locator): Promise<{
+    tabs: { title: string; left: number; right: number }[]
+    left: number
+    right: number
+    start: boolean
+    end: boolean
+    steps: string[]
+  }> {
+    return app.evaluate((element) => {
+      const root = element.shadowRoot
+      const nav = root?.querySelector('.nav')
+      const box = nav?.getBoundingClientRect()
+      return {
+        tabs: [...(nav?.querySelectorAll('.tab') ?? [])].map((tab) => {
+          const it = tab.getBoundingClientRect()
+          return { title: tab.textContent.trim(), left: it.left, right: it.right }
+        }),
+        left: box?.left ?? 0,
+        right: box?.right ?? 0,
+        start: nav?.classList.contains('more-start') ?? false,
+        end: nav?.classList.contains('more-end') ?? false,
+        steps: [...(root?.querySelectorAll('.nav-step') ?? [])].map(
+          (one) => getComputedStyle(one).display,
+        ),
+      }
+    })
+  }
+
+  test('steps a row of six tabs on a phone by whole tabs, between two buttons', async ({
+    page,
+  }) => {
+    await sixTabs(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    const app = await openApp(page)
+    await expect(app.locator('.nav .tab')).toHaveCount(6)
+    const [back, forward] = await app.locator('.nav-step').all()
+    if (back === undefined || forward === undefined) {
+      throw new Error('the row has no buttons')
+    }
+    await expect(back).toBeVisible()
+    await expect(forward).toBeVisible()
+    await expect(back).toHaveAttribute('aria-disabled', 'true')
+    await expect(forward).not.toHaveAttribute('aria-disabled')
+    /** The px of an edge a fade covers, as the style draws it. */
+    const FADE = 32
+    // every step brings a tab to the edge it came from just clear of the fade, until the end
+    let row = await tabRow(app)
+    expect(row.end).toBe(true)
+    const titles: string[] = []
+    for (let step = 0; step < 6 && row.end; step += 1) {
+      await forward.click()
+      await expect.poll(async () => (await tabRow(app)).start).toBe(true)
+      // the smooth scroll of the row settles
+      await page.waitForTimeout(600)
+      row = await tabRow(app)
+      const first = row.tabs.find((one) => one.right > row.left + FADE + 1)
+      if (row.end) {
+        // no title is cut by the fade of the start: the first one in view begins clear of it
+        expect(first?.left ?? 0).toBeGreaterThanOrEqual(row.left + FADE - 1)
+      }
+      titles.push(first?.title ?? '')
+    }
+    // the last tab is reached, and the button of the end has nothing left to do
+    expect(row.end).toBe(false)
+    expect(row.tabs.at(-1)?.right ?? 0).toBeLessThanOrEqual(row.right + 1)
+    await expect(forward).toHaveAttribute('aria-disabled', 'true')
+    await expect(back).not.toHaveAttribute('aria-disabled')
+    expect(titles.length).toBeGreaterThan(0)
+    // and back to the start, where the first tab is whole again
+    for (let step = 0; step < 6 && row.start; step += 1) {
+      await back.click()
+      await page.waitForTimeout(600)
+      row = await tabRow(app)
+    }
+    expect(row.start).toBe(false)
+    expect(row.tabs[0]?.left ?? 0).toBeGreaterThanOrEqual(row.left - 1)
+    // the buttons are no stop of the keyboard, which moves through the tabs and shows each one
+    // whole, clear of the fades
+    await app.locator('.nav .tab').first().focus()
+    for (let tab = 1; tab < 6; tab += 1) {
+      await page.keyboard.press('Tab')
+      await page.waitForTimeout(600)
+      const focused = await app.evaluate((element) => {
+        const root = element.shadowRoot
+        const one = root?.activeElement
+        const nav = root?.querySelector('.nav')
+        const box = nav?.getBoundingClientRect()
+        const it = one?.getBoundingClientRect()
+        const start = nav?.classList.contains('more-start') === true ? 32 : 0
+        const end = nav?.classList.contains('more-end') === true ? 32 : 0
+        return {
+          title: one?.textContent.trim() ?? '',
+          inside:
+            box !== undefined &&
+            it !== undefined &&
+            it.left >= box.left + start - 1 &&
+            it.right <= box.right - end + 1,
+        }
+      })
+      expect(focused.title).toBe(row.tabs[tab]?.title)
+      expect(focused.inside, focused.title).toBe(true)
+    }
+    // the page does not scroll sideways
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  })
+
+  test('draws no buttons of the row where every tab fits', async ({ page }) => {
+    await sixTabs(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const app = await openApp(page)
+    const row = await tabRow(app)
+    expect(row.steps).toEqual(['none', 'none'])
+    expect(row.start || row.end).toBe(false)
   })
 
   test('draws no figure of the variant before when the run of a switch fails', async ({ page }) => {

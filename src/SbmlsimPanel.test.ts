@@ -2983,6 +2983,36 @@ describe('the knobs the host owns', () => {
     await nextTick()
     expect(ownButton.disabled).toBe(true)
   })
+
+  it('tells its host whether its reset changes something and whether it draws its declaration', async () => {
+    const seen: { panel: string; resettable: boolean; pristine: boolean }[] = []
+    const note = (event: Event): void => {
+      seen.push((event as CustomEvent<(typeof seen)[number]>).detail)
+    }
+    document.addEventListener('sbmlsim-resettable', note)
+    try {
+      const element = await started({ values: '{"knobA": 12.5}' })
+      await nextTick()
+      // the declaration is read: nothing to reset, drawn as declared
+      expect(seen.at(-1)).toEqual({ panel: 'panelA', resettable: false, pristine: true })
+      move(control(element, 'knobB'), '0.4', 'input')
+      await nextTick()
+      await nextTick()
+      expect(seen.at(-1)).toEqual({ panel: 'panelA', resettable: true, pristine: false })
+      ;(part(element, 'button.reset') as HTMLButtonElement).click()
+      await nextTick()
+      await nextTick()
+      expect(seen.at(-1)).toEqual({ panel: 'panelA', resettable: false, pristine: true })
+      // a scale the host asks for is no change its own reset puts back, but it is no scale its
+      // curves declare either
+      element.setAttribute('log', 'true')
+      await nextTick()
+      await nextTick()
+      expect(seen.at(-1)).toEqual({ panel: 'panelA', resettable: false, pristine: false })
+    } finally {
+      document.removeEventListener('sbmlsim-resettable', note)
+    }
+  })
 })
 
 describe('the measure of the text', () => {
