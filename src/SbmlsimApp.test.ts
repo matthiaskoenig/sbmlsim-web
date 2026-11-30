@@ -2632,6 +2632,41 @@ describe('the settings and the information of an app', () => {
     expect(told.at(-1)).toEqual(['glimepiride', 'm1'])
   })
 
+  it('says what the controls of the card wait for while the figure shows no panel', async () => {
+    declared = figured()
+    const element = await shell({ selection: '' })
+    expect(panels(element)).toEqual([])
+    const hint = part(element, '.settings [part="settings-hint"]')
+    expect(hint.textContent.trim()).toBe('Select a part of the figure to see its curves.')
+    // in the line of the run, which a page of no panel does not show
+    expect((part(element, '.settings [part="settings-run"]') as HTMLElement).style.display).toBe(
+      'none',
+    )
+    // a part picked from the drawing shows its panel, and its run replaces the hint
+    figureIn(element).dispatchEvent(
+      new CustomEvent('sbmlsim-figure-select', {
+        detail: { key: 'li/sub:gli' },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    await settled()
+    expect(panels(element)).toEqual(['li_gli'])
+    expect(element.shadowRoot.querySelector('[part="settings-hint"]')).toBeNull()
+    expect((part(element, '.settings [part="settings-run"]') as HTMLElement).style.display).toBe('')
+    // a page without the figure shows every panel it lists and has no hint
+    tabs(element)[1]?.click()
+    await settled()
+    expect(element.shadowRoot.querySelector('[part="settings-hint"]')).toBeNull()
+  })
+
+  it('has no hint on a page of the figure which shows panels', async () => {
+    declared = figured()
+    const element = await shell()
+    expect(panels(element)).toEqual(['glimepiride', 'm1'])
+    expect(element.shadowRoot.querySelector('[part="settings-hint"]')).toBeNull()
+  })
+
   it('has no clear of the selection on a page without a figure', async () => {
     declared = figured()
     const element = await shell()

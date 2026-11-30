@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 
-import { contentCentre, tabReveal, tabStep, tabStops, tabWindow } from './geometry'
+import {
+  contentCentre,
+  isPreview,
+  readableScale,
+  tabReveal,
+  tabStep,
+  tabStops,
+  tabWindow,
+} from './geometry'
 
 /** Tabs of the given widths side by side, the first starting at `start`. */
 function row(widths: number[], start = 0): { left: number; right: number }[] {
@@ -111,5 +119,46 @@ describe('the centre of what a drawing draws', () => {
     const moved = { left: -500, top: 100, right: 960, bottom: 918 }
     const parts = [{ left: 100, top: 400, right: 300, bottom: 600 }]
     expect(contentCentre(parts, moved)).toEqual({ x: 200, y: 500 })
+  })
+})
+
+describe('the scale a drawing is read at', () => {
+  it('is its own size where its labels are readable', () => {
+    // the labels of the whole-body figure of a package: names of 12.5 px, keys of 11 px and
+    // annotations of 8.5 and 10 px
+    expect(readableScale([12.5, 12.5, 12.5, 11, 11, 10, 8.5], 11)).toBe(1)
+    expect(readableScale([11], 11)).toBe(1)
+  })
+
+  it('enlarges a drawing until the label of the middle size is readable', () => {
+    expect(readableScale([8, 8, 8], 11)).toBe(1.375)
+    // the median of an even number of labels is the mean of the two in the middle
+    expect(readableScale([4, 6, 10, 30], 11)).toBe(1.375)
+  })
+
+  it('never shrinks a drawing, and leaves one without labels at its own size', () => {
+    expect(readableScale([24, 30], 11)).toBe(1)
+    expect(readableScale([], 11)).toBe(1)
+    expect(readableScale([Number.NaN, 0, -3], 11)).toBe(1)
+  })
+})
+
+describe('a drawing which is a preview of itself', () => {
+  it('is a wide drawing in a box of the width of a phone', () => {
+    // the whole-body figure of 1460 px in the column of a phone of 390 px
+    expect(isPreview(358, 1460, 480, 0.75)).toBe(true)
+  })
+
+  it('is no drawing in a wider box, whose parts a pointer aims at', () => {
+    expect(isPreview(590, 1460, 480, 0.75)).toBe(false)
+  })
+
+  it('is no drawing drawn near its own size, whose labels are read as it is', () => {
+    expect(isPreview(358, 400, 480, 0.75)).toBe(false)
+  })
+
+  it('is no drawing which is not laid out or states no size', () => {
+    expect(isPreview(0, 1460, 480, 0.75)).toBe(false)
+    expect(isPreview(358, 0, 480, 0.75)).toBe(false)
   })
 })

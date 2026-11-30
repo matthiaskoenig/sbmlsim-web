@@ -187,3 +187,48 @@ export function contentCentre(parts: readonly Box[], outer: Box): { x: number; y
         }
   return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 }
 }
+
+/**
+ * The scale a drawing is read at: its own size, or larger where its labels are drawn smaller than
+ * `readable`, so that the label of the middle size reaches it. The middle size and not the
+ * smallest one: a drawing of a model names its parts in its larger labels and annotates them in
+ * smaller ones, and a drawing scaled until its smallest annotation is `readable` would be panned
+ * over a screen and more to read the name of a part.
+ *
+ * @param sizes the font sizes of the labels, in px of the drawing at its own size
+ * @param readable the size a label is read at, in px of the window
+ * @returns the scale, 1 for a drawing without labels or whose labels are `readable` already
+ */
+export function readableScale(sizes: readonly number[], readable: number): number {
+  const known = sizes.filter((one) => Number.isFinite(one) && one > 0).sort((a, b) => a - b)
+  if (known.length === 0) {
+    return 1
+  }
+  const middle = known.length / 2
+  const median =
+    known.length % 2 === 1
+      ? (known[Math.floor(middle)] ?? 0)
+      : ((known[middle - 1] ?? 0) + (known[middle] ?? 0)) / 2
+  return Math.max(1, readable / median)
+}
+
+/**
+ * Whether a drawing in the page is a preview of itself, which a tap enlarges rather than reads:
+ * where its box is the width of a phone and it is drawn smaller than `legible` of its own size,
+ * so that a finger cannot aim at a part whose label it cannot read. A wider box keeps a click on
+ * a part, which a pointer aims at in the drawing as it is.
+ *
+ * @param width the width the drawing is drawn at in the page, in px
+ * @param natural the width the package drew it at, in px
+ * @param narrow the width of a box below which it is on a phone, in px
+ * @param legible the smallest scale its labels are read at
+ * @returns whether it is a preview
+ */
+export function isPreview(
+  width: number,
+  natural: number,
+  narrow: number,
+  legible: number,
+): boolean {
+  return width > 0 && natural > 0 && width < narrow && width / natural < legible
+}

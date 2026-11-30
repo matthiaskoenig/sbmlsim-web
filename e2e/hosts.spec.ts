@@ -1647,12 +1647,19 @@ test.describe('the app shell', () => {
     ;(release as unknown as () => void)()
   })
 
+  /** A drawing of the size of the whole-body figure of a package, with a label of 11 px. */
+  const WHOLE_BODY =
+    '<svg width="1460" height="818" viewBox="0 0 1460 818">' +
+    '<rect width="1460" height="818" fill="#fff" />' +
+    '<g data-k="organ"><rect x="600" y="300" width="200" height="200" /></g>' +
+    '<text x="20" y="40" font-size="11">a label of 11 px</text></svg>'
+
   /**
    * Give the app of the demo the pages of the HCTZ app of a release: the renal impairment and the
    * whole-body model, whose first page draws the figure of the model, a drawing of the size of
    * the whole-body figure of a package (1460 x 818 px) with one part which opens a panel.
    */
-  async function hctzPages(page: Page): Promise<void> {
+  async function hctzPages(page: Page, svg: string = WHOLE_BODY): Promise<void> {
     await page.route(
       (url) => url.pathname === '/api/models/hctz/app',
       async (route) => {
@@ -1672,11 +1679,7 @@ test.describe('the app shell', () => {
         dose.shown = []
         body.pages = [renal, dose]
         body.figure = {
-          svg:
-            '<svg width="1460" height="818" viewBox="0 0 1460 818">' +
-            '<rect width="1460" height="818" fill="#fff" />' +
-            '<g data-k="organ"><rect x="600" y="300" width="200" height="200" /></g>' +
-            '<text x="20" y="40" font-size="11">a label of 11 px</text></svg>',
+          svg,
           title: 'Whole-body model',
           credit: '',
           panels: { organ: [opened] },
@@ -1844,6 +1847,113 @@ test.describe('the app shell', () => {
     await expect(dialog).toBeHidden()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  })
+
+  test('makes the figure a preview on a phone, which a tap enlarges centred on the tap', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openApp(page)
+    const app = page.locator('sbmlsim-app')
+    await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+    const figure = app.locator('sbmlsim-figure')
+    // the card of the settings says what its controls wait for, in the line of its run
+    const hint = app.locator('.settings [part=settings-hint]')
+    await expect(hint).toHaveText('Select a part of the figure to see its curves.')
+    await expect(app.locator('.settings [part=settings-run]')).toBeHidden()
+    // the caption says that a tap enlarges the drawing, on its line and inside the window
+    const enlarge = figure.locator('.hint')
+    await expect(enlarge).toBeVisible()
+    // the words of a pointer of this browser, a mouse
+    await expect(enlarge).toHaveText(/^\s*Click to enlarge\s*$/, { useInnerText: true })
+    const caption = await figure.locator('.caption').evaluate((one) => {
+      const title = one.querySelector('.title')?.getBoundingClientRect()
+      const end = one.querySelector('.hint')?.getBoundingClientRect()
+      return { titleTop: title?.top ?? 0, hintTop: end?.top ?? 0, hintRight: end?.right ?? 0 }
+    })
+    expect(Math.abs(caption.titleTop - caption.hintTop)).toBeLessThan(4)
+    expect(caption.hintRight).toBeLessThanOrEqual(390 - 16 + 0.5)
+    // a tap on the organ in the page, whose label is far too small to aim at, enlarges the
+    // drawing and picks nothing
+    await figure.locator('[data-k=organ] rect').click()
+    const dialog = figure.locator('dialog')
+    await expect(dialog).toBeVisible()
+    await expect(app.locator('sbmlsim-panel')).toHaveCount(0)
+    // it opens on the organ which was tapped, in the middle of the stage
+    const offset = await dialog.evaluate((one) => {
+      const stage = one.querySelector<HTMLElement>('.stage')
+      const organ = one.querySelector('[data-k=organ]')?.getBoundingClientRect()
+      const box = stage?.getBoundingClientRect()
+      if (stage === null || organ === undefined || box === undefined) {
+        return { x: Number.NaN, y: Number.NaN }
+      }
+      return {
+        x: organ.left + organ.width / 2 - (box.left + stage.clientLeft + stage.clientWidth / 2),
+        y: organ.top + organ.height / 2 - (box.top + stage.clientTop + stage.clientHeight / 2),
+      }
+    })
+    // within a pixel of the tap in the page, a whole pixel of a mouse event, which the drawing
+    // at its own size magnifies by 1460 / 358
+    expect(Math.abs(offset.x)).toBeLessThan(6)
+    expect(Math.abs(offset.y)).toBeLessThan(6)
+    // the organ is picked in the enlarged drawing, which closes on its panel, whose run replaces
+    // the hint of the card
+    await dialog.locator('[data-k=organ] rect').click()
+    await expect(dialog).toBeHidden()
+    await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
+    await expect(hint).toHaveCount(0)
+    await expect(app.locator('.settings [part=settings-run]')).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  })
+
+  test('opens a drawing of small labels at the scale which reads them, on a phone', async ({
+    page,
+  }) => {
+    // labels of 8 px at the size of the drawing, which the dialog draws at 11 px
+    await hctzPages(
+      page,
+      '<svg width="1460" height="818" viewBox="0 0 1460 818">' +
+        '<rect width="1460" height="818" fill="#fff" />' +
+        '<g data-k="organ"><rect x="600" y="300" width="200" height="200" />' +
+        '<text x="600" y="290" font-size="8">organ</text></g></svg>',
+    )
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openApp(page)
+    const app = page.locator('sbmlsim-app')
+    await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+    const figure = app.locator('sbmlsim-figure')
+    await figure.locator('.zoom').click()
+    const dialog = figure.locator('dialog')
+    await expect(dialog).toBeVisible()
+    const sizes = await dialog.evaluate((one) => ({
+      drawing: one.querySelector('.drawing svg')?.getBoundingClientRect().width ?? 0,
+      label: Number.parseFloat(
+        getComputedStyle(one.querySelector('.drawing text') ?? one).fontSize,
+      ),
+      scale: (one.querySelector('.drawing svg')?.getBoundingClientRect().width ?? 0) / 1460,
+    }))
+    expect(sizes.drawing).toBeCloseTo(1460 * (11 / 8), 0)
+    expect(sizes.label * sizes.scale).toBeCloseTo(11, 1)
+  })
+
+  test('keeps the click of an organ and shows no hint of a preview on a wide page', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openApp(page)
+    const app = page.locator('sbmlsim-app')
+    await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+    const figure = app.locator('sbmlsim-figure')
+    await expect(app.locator('.settings [part=settings-hint]')).toHaveText(
+      'Select a part of the figure to see its curves.',
+    )
+    await expect(figure.locator('.hint')).toHaveCount(0)
+    await figure.locator('[data-k=organ] rect').click()
+    await expect(figure.locator('dialog')).toBeHidden()
+    await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
+    await expect(app.locator('.settings [part=settings-hint]')).toHaveCount(0)
   })
 
   test('centres the Reset of the settings card on the line of its switch and its draws', async ({

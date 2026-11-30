@@ -44,13 +44,23 @@
  * button switches between the two sizes. A drawing at its own size opens centred
  * on what it draws (`contentCentre`), the organs of a body and not the empty
  * corner of its backdrop. The buttons are in the head of the dialog, above the
- * drawing and not over it.
+ * drawing and not over it. A drawing whose labels are drawn smaller than a
+ * reader reads opens larger than its own size, at the scale which brings its
+ * labels of the middle size to `READABLE` (`readableScale`).
+ *
+ * On a phone the drawing in the page is a preview of itself: where the figure
+ * is narrower than `NARROW` and draws the drawing at less than `LEGIBLE` of its
+ * size, a finger cannot aim at an organ whose label it cannot read, so a tap
+ * anywhere on it enlarges it, the caption says so, and the organ is picked in
+ * the enlarged drawing, which opens centred on where the tap landed (`isPreview`). A press of the keyboard and a click of a
+ * screen reader, a click of no pointer (`detail` 0), still pick the control
+ * they are on, since they name it and do not aim at it.
  */
-import { computed, nextTick, onMounted, ref, useHost, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useHost, watch } from 'vue'
 import type { PropType } from 'vue'
 
 import type { AppFigure } from './contract'
-import { contentCentre } from './geometry'
+import { contentCentre, isPreview, readableScale } from './geometry'
 
 /** The attribute of the drawing which carries the key of an element. */
 const KEY = 'data-k'
@@ -103,7 +113,7 @@ const ENLARGE = 'Enlarge the figure'
 const CLOSE = 'Close the figure'
 
 /** The name of the button which draws the enlarged drawing at the size its package drew it. */
-const ACTUAL = 'Show the figure at its full size'
+const ACTUAL = 'Show the figure at a readable size'
 
 /** The name of the button which fits the enlarged drawing into the window. */
 const FIT = 'Fit the figure into the window'
@@ -115,6 +125,18 @@ const FIT = 'Fit the figure into the window'
  */
 const LEGIBLE = 0.75
 
+/**
+ * The size of a label which is read on a screen, in px: the enlarged drawing is drawn at least at
+ * the scale which brings its labels of the middle size to it.
+ */
+const READABLE = 11
+
+/**
+ * The width of a figure below which it is on a phone, in px, the width below which the app lays
+ * its pages out for a phone: a drawing shrunk into it is a preview which a tap enlarges.
+ */
+const NARROW = 480
+
 /** The room the dialog leaves beside the drawing, its padding and its border, in px. */
 const OVERLAY_EDGE = 26
 
@@ -124,8 +146,21 @@ const OVERLAY_CHROME = 72
 /** The size the package drew the drawing at, in px, `null` before it is drawn. */
 const natural = ref<{ width: number; height: number } | null>(null)
 
-/** Whether the enlarged drawing is drawn at its own size and panned, else fitted into the window. */
+/** Whether the enlarged drawing is drawn at a readable size and panned, else fitted into the window. */
 const actual = ref(false)
+
+/** The scale the enlarged drawing is drawn at where it is not fitted, at least its own size. */
+const scale = ref(1)
+
+/** Whether the drawing in the page is a preview of itself, which a tap enlarges (`isPreview`). */
+const preview = ref(false)
+
+/**
+ * Where a tap on the preview landed, as fractions of the width and the height of the drawing,
+ * which the enlarged drawing opens centred on: the organ a reader tapped and its label, and not
+ * the middle of the drawing. `null` where the drawing was enlarged otherwise.
+ */
+const aim = ref<{ x: number; y: number } | null>(null)
 
 /**
  * Read the size the package drew the drawing at: the width and the height of its svg in px, or
@@ -162,6 +197,37 @@ function tooSmallToFit(size: { width: number; height: number }): boolean {
   const width = Math.min(0.96 * window.innerWidth, 1800) - OVERLAY_EDGE
   const height = 0.94 * window.innerHeight - OVERLAY_CHROME
   return Math.min(width / size.width, height / size.height) < LEGIBLE
+}
+
+/**
+ * Read the font sizes of the labels of the drawing, in px of the drawing at its own size: of the
+ * labels of its controls, which a reader aims at, or of every label of a drawing whose controls
+ * have none.
+ *
+ * @returns the sizes, empty for a drawing without labels
+ */
+function labelSizes(): number[] {
+  const svg = drawing.value?.querySelector('svg') ?? null
+  if (svg === null) {
+    return []
+  }
+  // a font size is one of the units of the drawing, which its viewBox maps onto its own size
+  const box = (svg.getAttribute('viewBox') ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number)
+  const units = box[2] ?? Number.NaN
+  const width = natural.value?.width ?? Number.NaN
+  const factor = units > 0 && width > 0 ? width / units : 1
+  const controls = svg.querySelectorAll(`.${LIVE} text`)
+  const texts = controls.length > 0 ? controls : svg.querySelectorAll('text')
+  return [...texts].map((one) => Number.parseFloat(getComputedStyle(one).fontSize) * factor)
+}
+
+/** Read whether the drawing in the page is a preview of itself, from the width of the figure. */
+function measure(): void {
+  const width = frame.value?.getBoundingClientRect().width ?? 0
+  preview.value = isPreview(width, sizeOfDrawing()?.width ?? 0, NARROW, LEGIBLE)
 }
 
 /** The key paths which open at least one panel. */
@@ -233,14 +299,16 @@ function enlarge(): void {
   if (props.figure !== null) {
     held.value = frame.value?.getBoundingClientRect().height ?? 0
     natural.value = sizeOfDrawing()
+    scale.value = readableScale(labelSizes(), READABLE)
     actual.value = natural.value !== null && tooSmallToFit(natural.value)
     enlarged.value = true
   }
 }
 
 /**
- * Pan the stage to where the drawing starts to be read: the centre of what it draws where it is
- * drawn at its own size and wider or taller than the stage, its corner where it is fitted.
+ * Pan the stage to where the drawing starts to be read: where a tap on the preview landed, else
+ * the centre of what it draws, where it is drawn at a readable size and wider or taller than the
+ * stage, its corner where it is fitted.
  */
 function place(): void {
   const box = stage.value
@@ -252,15 +320,21 @@ function place(): void {
     box.scrollTo({ left: 0, top: 0 })
     return
   }
+  const outer = svg.getBoundingClientRect()
+  const tapped = aim.value
+  aim.value = null
   // the parts of the drawing, inside a group which wraps all of it
   let parts = [...svg.children].filter((one) => one.getBoundingClientRect().width > 0)
   while (parts.length === 1 && parts[0]?.tagName.toLowerCase() === 'g') {
     parts = [...parts[0].children]
   }
-  const centre = contentCentre(
-    parts.map((one) => one.getBoundingClientRect()),
-    svg.getBoundingClientRect(),
-  )
+  const centre =
+    tapped === null
+      ? contentCentre(
+          parts.map((one) => one.getBoundingClientRect()),
+          outer,
+        )
+      : { x: outer.left + tapped.x * outer.width, y: outer.top + tapped.y * outer.height }
   const frame = box.getBoundingClientRect()
   // the point of the content of the stage the centre is at, which the stage scrolls to its middle;
   // the stage keeps a scroll inside its content
@@ -273,8 +347,9 @@ function place(): void {
   })
 }
 
-/** Switch the enlarged drawing between its own size and the size which fits the window. */
+/** Switch the enlarged drawing between a readable size and the size which fits the window. */
 function rescale(): void {
+  aim.value = null
   actual.value = !actual.value
   // once the drawing is drawn at the size it switched to
   void nextTick(place)
@@ -282,6 +357,7 @@ function rescale(): void {
 
 /** Put the drawing back into the figure of the page. */
 function shrink(): void {
+  aim.value = null
   enlarged.value = false
 }
 
@@ -290,11 +366,27 @@ function shrink(): void {
  *
  * A click which opens no panel enlarges the drawing, and closes it where it is
  * enlarged already; a click on a control reports its path and leaves the
- * drawing in the figure of the page.
+ * drawing in the figure of the page. A click of a pointer on a preview, a
+ * drawing on a phone, enlarges it wherever it lands.
  *
  * @param event the click
  */
 function click(event: MouseEvent): void {
+  if (!enlarged.value && event.detail > 0) {
+    measure()
+    if (preview.value) {
+      const box = drawing.value?.querySelector('svg')?.getBoundingClientRect()
+      aim.value =
+        box === undefined || box.width <= 0 || box.height <= 0
+          ? null
+          : {
+              x: Math.min(Math.max((event.clientX - box.left) / box.width, 0), 1),
+              y: Math.min(Math.max((event.clientY - box.top) / box.height, 0), 1),
+            }
+      enlarge()
+      return
+    }
+  }
   const key = opened(event.target instanceof Element ? event.target : null)
   if (key === null) {
     if (enlarged.value) {
@@ -393,7 +485,32 @@ watch(
   },
 )
 
-onMounted(decorate)
+// the preview follows the width of the figure, which a window or the column of the page changes
+const resized = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure)
+
+watch(
+  frame,
+  (one, before) => {
+    if (before !== null) {
+      resized?.unobserve(before)
+    }
+    if (one !== null) {
+      resized?.observe(one)
+    }
+  },
+  { flush: 'post' },
+)
+
+watch(() => props.figure, measure, { flush: 'post' })
+
+onMounted(() => {
+  decorate()
+  measure()
+})
+
+onBeforeUnmount(() => {
+  resized?.disconnect()
+})
 </script>
 
 <template>
@@ -454,14 +571,19 @@ onMounted(decorate)
         :style="
           actual && natural !== null
             ? {
-                '--_natural-width': `${natural.width}px`,
-                '--_natural-height': `${natural.height}px`,
+                '--_drawn-width': `${natural.width * scale}px`,
+                '--_drawn-height': `${natural.height * scale}px`,
               }
             : undefined
         "
       ></div>
     </dialog>
-    <div ref="frame" class="frame" :style="enlarged ? { minHeight: `${held}px` } : undefined">
+    <div
+      ref="frame"
+      class="frame"
+      :class="{ preview }"
+      :style="enlarged ? { minHeight: `${held}px` } : undefined"
+    >
       <Teleport :to="stage" :disabled="!enlarged">
         <!-- eslint-disable vue/no-v-html -- trusted markup of the model package, see the comment above -->
         <div
@@ -493,6 +615,16 @@ onMounted(decorate)
     <figcaption class="caption">
       <span class="title">{{ props.figure.title }}</span>
       <span v-if="props.figure.credit" class="credit">{{ props.figure.credit }}</span>
+      <!-- what a tap on a preview does; a screen reader has the button of the corner, which says
+           it, and picks a control of the drawing as it is -->
+      <span v-if="preview" class="hint" part="hint" aria-hidden="true" @click="enlarge">
+        <svg viewBox="0 0 16 16" focusable="false">
+          <circle cx="7" cy="7" r="4.5" />
+          <path d="M10.4 10.4l4 4M7 5v4M5 7h4" />
+        </svg>
+        <span class="hint-touch">Tap to enlarge</span>
+        <span class="hint-pointer">Click to enlarge</span>
+      </span>
     </figcaption>
   </figure>
 </template>
@@ -567,6 +699,56 @@ onMounted(decorate)
 
 .credit {
   color: var(--_fg-soft);
+}
+
+/* the hint of a preview, at the end of the line of the caption */
+.hint {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-inline-start: auto;
+  color: var(--_fg-soft);
+  cursor: zoom-in;
+}
+
+.hint svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+
+/* a finger taps, a pointer clicks */
+.hint-touch {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .hint-touch {
+    display: inline;
+  }
+
+  .hint-pointer {
+    display: none;
+  }
+}
+
+/* a preview is enlarged by a tap anywhere, so its controls are drawn as the rest of it */
+.frame.preview .drawing,
+.frame.preview .drawing .k-live {
+  cursor: zoom-in;
+}
+
+.frame.preview .drawing .k-live:hover {
+  filter: none;
+}
+
+.frame.preview .drawing .k-marked,
+.frame.preview .drawing .k-marked:hover {
+  filter: drop-shadow(0 0 2px var(--_accent)) drop-shadow(0 0 2px var(--_accent));
 }
 
 /* the drawing and the button which enlarges it, which sits in the corner of the figure */
@@ -696,14 +878,14 @@ onMounted(decorate)
   margin: 0 auto;
 }
 
-/* or it is drawn at the size its package drew it, which the stage pans over */
+/* or it is drawn at a readable size, its own or larger, which the stage pans over */
 .overlay .stage.actual .drawing {
-  width: var(--_natural-width);
+  width: var(--_drawn-width);
 }
 
 .overlay .stage.actual .drawing svg {
-  width: var(--_natural-width);
-  height: var(--_natural-height);
+  width: var(--_drawn-width);
+  height: var(--_drawn-height);
   max-width: none;
   max-height: none;
 }
