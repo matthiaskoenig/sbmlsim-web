@@ -2395,24 +2395,28 @@ describe('the settings and the information of an app', () => {
       expect(one.getAttribute('tabindex')).toBe('-1')
       expect(one.getAttribute('aria-hidden')).toBe('true')
     }
-    // the row of 300 px of six tabs of 100 px, at its start, as a browser lays it out
+    // a row of 300 px of six tabs of 100 px, as a browser lays it out, which scrolls
     const nav = part(element, '.nav') as HTMLElement
     let scrolled = 0
+    Object.defineProperty(nav, 'scrollLeft', { get: () => scrolled, configurable: true })
+    Object.defineProperty(nav, 'clientWidth', { value: 300, configurable: true })
+    Object.defineProperty(nav, 'scrollWidth', { value: 600, configurable: true })
     nav.getBoundingClientRect = () => new DOMRect(0, 0, 300, 40)
     tabs(element).forEach((tab, index) => {
       tab.getBoundingClientRect = () => new DOMRect(index * 100 - scrolled, 0, 100, 40)
     })
-    const by: number[] = []
-    nav.scrollBy = ((options: ScrollToOptions) => {
-      by.push(options.left ?? 0)
-      scrolled += options.left ?? 0
-    }) as typeof nav.scrollBy
-    // forward: the third tab, cut by the end, to the start just clear of its fade
+    const to: number[] = []
+    nav.scrollTo = ((options: ScrollToOptions) => {
+      scrolled = options.left ?? 0
+      to.push(scrolled)
+    }) as typeof nav.scrollTo
     steps[1]?.click()
-    expect(by).toEqual([200 - 32])
-    // back: the second tab, now cut by the start, to the end just clear of its fade
+    expect(to).toEqual([300])
+    steps[1]?.click()
+    // at the end of the row nothing lies beyond
+    expect(to).toEqual([300])
     steps[0]?.click()
-    expect(by).toEqual([200 - 32, 200 - 168 - (300 - 32)])
+    expect(to).toEqual([300, 0])
   })
 
   it('draws the panels of a page which shows a figure as a wall of readouts', async () => {

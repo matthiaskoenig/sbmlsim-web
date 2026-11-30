@@ -1,9 +1,9 @@
 /**
  * The geometry the elements read off the boxes of the dom: where a row of tabs which scrolls
- * steps to, and where the content of a drawing lies.
+ * comes to rest and what of it is drawn, and where the content of a drawing lies.
  *
- * Every function takes the boxes as plain numbers, as `getBoundingClientRect` gives them, and
- * touches no dom itself, so what it decides is tested without a layout.
+ * Every function takes the boxes as plain numbers, as the dom measures them, and touches no dom
+ * itself, so what it decides is tested without a layout.
  */
 
 /** The part of a box along one axis, in px of the window. */
@@ -26,46 +26,130 @@ export interface Box extends Span {
 const EDGE = 1
 
 /**
- * The scroll of a row of tabs which steps it by whole tabs.
+ * The scroll positions a row of tabs comes to rest at: the start of every tab, the ones beyond the
+ * last position the row scrolls to taken back to it. At the last one the row ends with its last
+ * tab, at every other a tab begins at the start of the view.
  *
- * A step forward brings the first tab which is not wholly in view, under the fade of the end or
- * beyond it, to the start of the view, just clear of its fade; a step back brings the last tab
- * which is not wholly in view at the start to the end of the view. An edge beyond which no tab
- * lies has no fade, and a step towards it does nothing. A row steps by the tabs it
- * shows and no tab is left cut mid-title by the step itself. A tab wider than the view, which no
- * step shows whole, is stepped past by the view less its fades.
- *
- * @param tabs the tabs of the row in their order
- * @param view the part of the row which is in view
- * @param fade the width of the fade at either edge of the view
- * @param forward whether the step goes towards the end of the row
- * @returns the px to scroll the row by, negative towards its start, 0 where nothing lies beyond
+ * @param tabs the tabs, in px of the content of the row which scrolls, from its start
+ * @param max the most the row scrolls, its content less its view
+ * @returns the positions, ascending and each once
  */
-export function tabStep(tabs: readonly Span[], view: Span, fade: number, forward: boolean): number {
-  const start = view.left + fade
-  const end = view.right - fade
-  const room = Math.max(end - start, 0)
+export function tabStops(tabs: readonly Span[], max: number): number[] {
+  const stops = tabs.map((one) => Math.min(Math.max(one.left, 0), Math.max(max, 0)))
+  return [...new Set(stops.map((one) => Math.round(one * 100) / 100))].sort((a, b) => a - b)
+}
+
+/**
+ * The scroll which steps a row of tabs by a view of whole tabs.
+ *
+ * A step forward brings the first tab which is not wholly in view to the start of the view; a
+ * step back brings the tabs before the first one wholly in view into it, as many as fit, the first
+ * of them at the start. Every step comes to rest at a stop of the row (`tabStops`), so a tab begins
+ * at the start of the view, or the last tab ends at its end.
+ *
+ * @param tabs the tabs, in px of the content of the row which scrolls, from its start
+ * @param scroll the scroll of the row
+ * @param width the width of the view
+ * @param max the most the row scrolls
+ * @param forward whether the step goes towards the end of the row
+ * @returns the scroll the step comes to rest at, `scroll` where nothing lies beyond that edge
+ */
+export function tabStep(
+  tabs: readonly Span[],
+  scroll: number,
+  width: number,
+  max: number,
+  forward: boolean,
+): number {
+  const clamp = (one: number): number => Math.min(Math.max(one, 0), Math.max(max, 0))
   if (forward) {
-    // the fade of the end is drawn only where the row goes on beyond the view
-    if (!tabs.some((one) => one.right > view.right + EDGE)) {
-      return 0
+    if (scroll >= max - EDGE) {
+      return scroll
     }
-    const next = tabs.find((one) => one.right > end + EDGE)
-    if (next === undefined) {
-      return 0
+    const next = tabs.findIndex((one) => one.right > scroll + width + EDGE)
+    if (next < 0) {
+      return clamp(max)
     }
-    const by = next.left - start
-    return by > EDGE ? by : Math.max(room, EDGE)
+    const target = tabs[next]?.left ?? max
+    // a tab which already starts at the start of the view and is wider than it is stepped past
+    return clamp(target > scroll + EDGE ? target : (tabs[next + 1]?.left ?? max))
   }
-  if (!tabs.some((one) => one.left < view.left - EDGE)) {
+  if (scroll <= EDGE) {
+    return scroll
+  }
+  const first = tabs.findIndex((one) => one.left >= scroll - EDGE)
+  const before = first < 0 ? tabs.length - 1 : first - 1
+  const end = tabs[before]
+  if (before < 0 || end === undefined) {
     return 0
   }
-  const before = [...tabs].reverse().find((one) => one.left < start - EDGE)
-  if (before === undefined) {
-    return 0
+  let start = before
+  while (start > 0 && end.right - (tabs[start - 1]?.left ?? 0) <= width + EDGE) {
+    start -= 1
   }
-  const by = before.right - end
-  return by < -EDGE ? by : -Math.max(room, EDGE)
+  return clamp(tabs[start]?.left ?? 0)
+}
+
+/**
+ * The scroll which shows a tab whole, the least move from where the row is, at a stop of the row.
+ *
+ * @param tabs the tabs, in px of the content of the row which scrolls, from its start
+ * @param index the tab to show
+ * @param scroll the scroll of the row
+ * @param width the width of the view
+ * @param max the most the row scrolls
+ * @returns the scroll, `scroll` where the tab is wholly in view already
+ */
+export function tabReveal(
+  tabs: readonly Span[],
+  index: number,
+  scroll: number,
+  width: number,
+  max: number,
+): number {
+  const tab = tabs[index]
+  if (tab === undefined) {
+    return scroll
+  }
+  const clamp = (one: number): number => Math.min(Math.max(one, 0), Math.max(max, 0))
+  if (tab.left < scroll - EDGE) {
+    return clamp(tab.left)
+  }
+  if (tab.right > scroll + width + EDGE) {
+    // the first stop at which the tab ends inside the view, a tab at the start of the view
+    const stop = tabs.slice(0, index + 1).find((one) => tab.right - one.left <= width + EDGE)
+    return clamp(stop?.left ?? tab.left)
+  }
+  return scroll
+}
+
+/**
+ * The part of the view of a row of tabs which is drawn: from the start of the first tab wholly in
+ * view to the end of the last one, so a tab cut by an edge of the view is not drawn at all. A view
+ * without a whole tab, a tab wider than the view, is drawn whole.
+ *
+ * @param tabs the tabs, in px of the content of the row which scrolls, from its start
+ * @param scroll the scroll of the row
+ * @param width the width of the view
+ * @returns the px hidden at the start and at the end of the view
+ */
+export function tabWindow(
+  tabs: readonly Span[],
+  scroll: number,
+  width: number,
+): { start: number; end: number } {
+  const whole = tabs.filter(
+    (one) => one.left >= scroll - EDGE && one.right <= scroll + width + EDGE,
+  )
+  const first = whole[0]
+  const last = whole.at(-1)
+  if (first === undefined || last === undefined) {
+    return { start: 0, end: 0 }
+  }
+  return {
+    start: Math.max(0, first.left - scroll),
+    end: Math.max(0, scroll + width - last.right),
+  }
 }
 
 /**

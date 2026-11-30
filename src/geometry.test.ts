@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { contentCentre, tabStep } from './geometry'
+import { contentCentre, tabReveal, tabStep, tabStops, tabWindow } from './geometry'
 
 /** Tabs of the given widths side by side, the first starting at `start`. */
 function row(widths: number[], start = 0): { left: number; right: number }[] {
@@ -12,32 +12,73 @@ function row(widths: number[], start = 0): { left: number; right: number }[] {
   })
 }
 
-describe('the step of a row of tabs which scrolls', () => {
-  // six tabs in a view of 300 px with fades of 32 px: the third tab ends under the fade of the end
+describe('a row of tabs which scrolls', () => {
+  // six tabs of 576 px in a view of 302 px, which scrolls 274 px at most
   const tabs = row([127, 48, 61, 116, 134, 90])
-  const view = { left: 0, right: 300 }
+  const width = 302
+  const max = 576 - width
 
-  it('brings the first tab which is not wholly in view to the start, clear of the fade', () => {
-    // the fourth tab, 236 to 352, lies beyond the end of 268 and is cut
-    expect(tabStep(tabs, view, 32, true)).toBe(236 - 32)
+  it('comes to rest where a tab begins at the start of the view, or at its end', () => {
+    expect(tabStops(tabs, max)).toEqual([0, 127, 175, 236, 274])
   })
 
-  it('brings the last tab which is not wholly in view at the start to the end, clear of the fade', () => {
-    // scrolled by 204: the fourth tab starts at the fade, the third ends under it
-    const scrolled = tabs.map((one) => ({ left: one.left - 204, right: one.right - 204 }))
-    expect(tabStep(scrolled, view, 32, false)).toBe(32 - (300 - 32))
+  it('steps forward to the first tab which is not wholly in view', () => {
+    // in view from 0: the tabs up to 236; the fourth, 236 to 352, is cut
+    expect(tabStep(tabs, 0, width, max, true)).toBe(236)
+    // from 236 the last tabs fit, so the row steps to its end
+    expect(tabStep(tabs, 236, width, max, true)).toBe(274)
+    // at its end, nothing lies beyond
+    expect(tabStep(tabs, 274, width, max, true)).toBe(274)
   })
 
-  it('does nothing where no tab lies beyond the edge it steps towards', () => {
-    expect(tabStep(tabs, view, 32, false)).toBe(0)
-    const end = tabs.map((one) => ({ left: one.left - 276, right: one.right - 276 }))
-    expect(tabStep(end, view, 32, true)).toBe(0)
+  it('steps back by as many whole tabs before the view as fit it, the first at its start', () => {
+    // from the end the first whole tab is the fifth, at 352: before it fit the tabs from 127
+    expect(tabStep(tabs, 274, width, max, false)).toBe(127)
+    expect(tabStep(tabs, 236, width, max, false)).toBe(0)
+    expect(tabStep(tabs, 0, width, max, false)).toBe(0)
   })
 
-  it('steps past a tab wider than the view by the view less its fades', () => {
-    // a tab which starts at the fade and ends beyond the view, and one which covers all of it
-    expect(tabStep(row([500, 40], 32), view, 32, true)).toBe(300 - 64)
-    expect(tabStep(row([500], -200), view, 32, false)).toBe(-(300 - 64))
+  it('steps past a tab wider than the view', () => {
+    const wide = row([500, 40, 40])
+    expect(tabStep(wide, 0, 300, 280, true)).toBe(280)
+    expect(tabStep(row([40, 500, 40, 300]), 40, 300, 580, true)).toBe(540)
+    expect(tabStep(row([40, 500, 40]), 280, 300, 280, false)).toBe(40)
+  })
+
+  it('every step comes to rest at a stop of the row', () => {
+    const stops = tabStops(tabs, max)
+    let scroll = 0
+    for (let step = 0; step < 4; step += 1) {
+      scroll = tabStep(tabs, scroll, width, max, true)
+      expect(stops).toContain(scroll)
+    }
+    for (let step = 0; step < 4; step += 1) {
+      scroll = tabStep(tabs, scroll, width, max, false)
+      expect(stops).toContain(scroll)
+    }
+    expect(scroll).toBe(0)
+  })
+
+  it('shows a tab whole with the least move, at a stop', () => {
+    // wholly in view: no move
+    expect(tabReveal(tabs, 1, 0, width, max)).toBe(0)
+    // the fifth tab ends at 486: the first stop where it ends in view is 236
+    expect(tabReveal(tabs, 4, 0, width, max)).toBe(236)
+    // the last ends at the end of the row
+    expect(tabReveal(tabs, 5, 0, width, max)).toBe(274)
+    // a tab before the view begins at its start
+    expect(tabReveal(tabs, 1, 274, width, max)).toBe(127)
+  })
+
+  it('draws only the tabs wholly in view', () => {
+    // at 0 the tabs up to 236 are whole: the 66 px of the cut fourth tab are hidden
+    expect(tabWindow(tabs, 0, width)).toEqual({ start: 0, end: 66 })
+    // at the end the fifth tab is the first whole one, at 352: the 78 px before it are hidden
+    expect(tabWindow(tabs, 274, width)).toEqual({ start: 78, end: 0 })
+    // in the middle of a swipe both edges cut a tab
+    expect(tabWindow(tabs, 100, width)).toEqual({ start: 27, end: 50 })
+    // a tab wider than the view is drawn whole
+    expect(tabWindow(row([500]), 100, 300)).toEqual({ start: 0, end: 0 })
   })
 })
 
