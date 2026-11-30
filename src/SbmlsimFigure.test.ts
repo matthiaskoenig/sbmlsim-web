@@ -357,8 +357,8 @@ describe('the figure element', () => {
       const element = await enlargedIn(WIDE, 390, 844)
       expect(overlay(element).open).toBe(true)
       expect(stage(element).classList.contains('actual')).toBe(true)
-      expect(stage(element).style.getPropertyValue('--_natural-width')).toBe('1460px')
-      expect(stage(element).style.getPropertyValue('--_natural-height')).toBe('818px')
+      expect(stage(element).style.getPropertyValue('--_drawn-width')).toBe('1460px')
+      expect(stage(element).style.getPropertyValue('--_drawn-height')).toBe('818px')
       const scale = root(element).querySelector('.scale')
       expect(scale?.getAttribute('aria-pressed')).toBe('true')
       expect(scale?.getAttribute('aria-label')).toBe('Fit the figure into the window')
@@ -366,7 +366,7 @@ describe('the figure element', () => {
       press(element, '.scale')
       await settled()
       expect(stage(element).classList.contains('actual')).toBe(false)
-      expect(scale?.getAttribute('aria-label')).toBe('Show the figure at its full size')
+      expect(scale?.getAttribute('aria-label')).toBe('Show the figure at a readable size')
       press(element, '.scale')
       await settled()
       expect(stage(element).classList.contains('actual')).toBe(true)
@@ -453,7 +453,7 @@ describe('the figure element', () => {
         390,
         844,
       )
-      expect(stage(element).style.getPropertyValue('--_natural-width')).toBe('1460px')
+      expect(stage(element).style.getPropertyValue('--_drawn-width')).toBe('1460px')
       // a small drawing fits a phone at any size
       shrinkAll()
       const small = await enlargedIn(SVG, 390, 844)
@@ -467,6 +467,193 @@ describe('the figure element', () => {
       expect(head?.querySelector('.scale')).not.toBeNull()
       expect(head?.contains(root(element).querySelector('.drawing'))).toBe(false)
       expect(root(element).querySelector('.close')?.hasAttribute('autofocus')).toBe(true)
+    })
+
+    it('opens a drawing whose labels are smaller than readable at the scale which reads them', async () => {
+      // labels of 8 px at the size of the drawing, which the dialog draws at 11 px: 11 / 8 of it
+      const element = await enlargedIn(
+        '<svg width="1460" height="818" viewBox="0 0 1460 818">' +
+          '<g data-k="li"><text style="font-size: 8px">liver</text></g>' +
+          '<text style="font-size: 30px">a title of no control</text></svg>',
+        390,
+        844,
+      )
+      expect(stage(element).classList.contains('actual')).toBe(true)
+      expect(stage(element).style.getPropertyValue('--_drawn-width')).toBe('2007.5px')
+      expect(stage(element).style.getPropertyValue('--_drawn-height')).toBe('1124.75px')
+    })
+
+    it('reads the labels in the units of the viewBox of the drawing', async () => {
+      // a drawing of 1460 px whose viewBox is twice as wide: its labels of 16 units are 8 px
+      const element = await enlargedIn(
+        '<svg width="1460" height="818" viewBox="0 0 2920 1636">' +
+          '<g data-k="li"><text style="font-size: 16px">liver</text></g></svg>',
+        390,
+        844,
+      )
+      expect(stage(element).style.getPropertyValue('--_drawn-width')).toBe('2007.5px')
+    })
+
+    describe('on a phone', () => {
+      /** Lay the figure out as wide as given, the box which holds the drawing in the page. */
+      function laidOut(width: number): { mockRestore: () => void } {
+        return vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+          this: Element,
+        ) {
+          return new DOMRect(0, 0, this.classList.contains('frame') ? width : 0, 0)
+        })
+      }
+
+      /** Put a figure of the whole-body drawing in the page of a phone. */
+      async function placed(): Promise<SbmlsimFigureHTMLElement> {
+        viewport(390, 844)
+        const element = document.createElement(FIGURE_TAG)
+        element.addEventListener('sbmlsim-figure-select', (event) => {
+          selections.push((event as CustomEvent<{ key: string }>).detail.key)
+        })
+        document.body.append(element)
+        element.figure = { svg: WIDE, title: 'a figure', credit: '', panels: { li: ['li_all'] } }
+        await settled()
+        return element
+      }
+
+      /** Tap what the selector finds in the drawing, a click of a pointer. */
+      function tap(element: SbmlsimFigureHTMLElement, selector: string): void {
+        root(element)
+          .querySelector(selector)
+          ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      }
+
+      it('enlarges the drawing on a tap of an organ, which it does not pick', async () => {
+        const spy = laidOut(358)
+        try {
+          const element = await placed()
+          expect(root(element).querySelector('.frame')?.classList.contains('preview')).toBe(true)
+          expect(root(element).querySelector('.hint')?.textContent).toContain('Tap to enlarge')
+          tap(element, '#organ')
+          await settled()
+          expect(overlay(element).open).toBe(true)
+          expect(selections).toEqual([])
+          // the organ is picked in the enlarged drawing, which closes
+          tap(element, '#organ')
+          await settled()
+          expect(selections).toEqual(['li'])
+          expect(overlay(element).open).toBe(false)
+        } finally {
+          spy.mockRestore()
+        }
+      })
+
+      it('opens the enlarged drawing centred on where the tap landed', async () => {
+        // the drawing of 1460 x 818 px drawn 358 px wide in the page, and at its own size in a
+        // stage of 348 x 731 px once it is enlarged
+        let enlargedNow = false
+        const spies: { mockRestore: () => void }[] = [
+          vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+            this: Element,
+          ) {
+            if (this.classList.contains('frame')) {
+              return new DOMRect(0, 0, 358, 200)
+            }
+            if (this.classList.contains('stage')) {
+              return new DOMRect(0, 0, 348, 731)
+            }
+            if (this.tagName.toLowerCase() === 'svg') {
+              return enlargedNow ? new DOMRect(0, 0, 1460, 818) : new DOMRect(0, 100, 358, 200)
+            }
+            return new DOMRect(0, 0, 0, 0)
+          }),
+          vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(348),
+          vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(731),
+        ]
+        const scrolls: unknown[] = []
+        spies.push(
+          vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(function (
+            this: Element,
+            ...given: unknown[]
+          ) {
+            if (this.classList.contains('stage')) {
+              scrolls.push(given[0])
+            }
+          }),
+        )
+        try {
+          const element = await placed()
+          // a tap at 80 % of the width and half of the height of the drawing in the page
+          const organ = root(element).querySelector('#organ')
+          enlargedNow = false
+          const tapped = new MouseEvent('click', {
+            bubbles: true,
+            detail: 1,
+            clientX: 0.8 * 358,
+            clientY: 100 + 0.5 * 200,
+          })
+          organ?.dispatchEvent(tapped)
+          enlargedNow = true
+          await settled()
+          expect(overlay(element).open).toBe(true)
+          // that point of the drawing at its own size, 1168 x 409 px, in the middle of the stage
+          expect(scrolls).toEqual([{ left: 1168 - 174, top: 409 - 365.5 }])
+          // fitted and back at a readable size, it is centred on what it draws again
+          press(element, '.scale')
+          await settled()
+          press(element, '.scale')
+          await settled()
+          expect(scrolls.at(-1)).not.toEqual({ left: 1168 - 174, top: 409 - 365.5 })
+        } finally {
+          for (const one of spies) {
+            one.mockRestore()
+          }
+        }
+      })
+
+      it('enlarges the drawing on a tap of its hint', async () => {
+        const spy = laidOut(358)
+        try {
+          const element = await placed()
+          press(element, '.hint')
+          await settled()
+          expect(overlay(element).open).toBe(true)
+          expect(selections).toEqual([])
+        } finally {
+          spy.mockRestore()
+        }
+      })
+
+      it('lets the keyboard and a screen reader pick the organ they are on', async () => {
+        const spy = laidOut(358)
+        try {
+          const element = await placed()
+          // a click of no pointer, as a screen reader sends it
+          click(element, '#organ')
+          await settled()
+          expect(selections).toEqual(['li'])
+          expect(overlay(element).open).toBe(false)
+          root(element)
+            .querySelector('#liver')
+            ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+          await settled()
+          expect(selections).toEqual(['li', 'li'])
+          expect(overlay(element).open).toBe(false)
+        } finally {
+          spy.mockRestore()
+        }
+      })
+
+      it('keeps the click of an organ in a figure wider than a phone', async () => {
+        const spy = laidOut(590)
+        try {
+          const element = await placed()
+          expect(root(element).querySelector('.frame')?.classList.contains('preview')).toBe(false)
+          expect(root(element).querySelector('.hint')).toBeNull()
+          tap(element, '#organ')
+          await settled()
+          expect(selections).toEqual(['li'])
+          expect(overlay(element).open).toBe(false)
+        } finally {
+          spy.mockRestore()
+        }
+      })
     })
 
     /** Close every dialog of the page, so the next one opens alone. */

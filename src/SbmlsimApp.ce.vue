@@ -224,6 +224,11 @@ const INFORMATION_PAGE = 'information'
 const INFORMATION_LABEL = 'Information'
 /** What the button which undoes the panels a reader picked from the drawing says it does. */
 const CLEAR_TITLE = 'Show the panels the page starts with'
+/**
+ * What the settings card of a page which draws the figure of its model says while it shows no
+ * panel: its controls act on curves, and there is none before a reader picks a part of the figure.
+ */
+const PICK_HINT = 'Select a part of the figure to see its curves.'
 /** What the control which freezes the curves of the page says. */
 const FREEZE_LABEL = 'Freeze'
 /** What it says it does. */
@@ -2022,8 +2027,10 @@ onBeforeUnmount(() => {
                 </button>
               </span>
             </div>
-            <!-- a page which shows no panel, a figure before a click on it, runs nothing and
-                 keeps no empty line for a run at the foot of its card -->
+            <!-- a page which shows no panel, a figure before a click on it, runs nothing: the line
+                 of its run says instead what the controls of the card wait for, so they are not
+                 disabled without a word, and the card keeps its height when the first panel
+                 replaces the hint with its run -->
             <p
               v-show="placed.length > 0"
               class="run"
@@ -2031,6 +2038,9 @@ onBeforeUnmount(() => {
               :class="{ held: simulatedHeld }"
             >
               {{ runLine }}
+            </p>
+            <p v-if="figure !== null && placed.length === 0" class="run" part="settings-hint">
+              {{ PICK_HINT }}
             </p>
           </div>
           <section
@@ -2697,8 +2707,8 @@ onBeforeUnmount(() => {
  * wide, and the column grows with the shell from there (`max`, half of its width). The shell
  * has the reading width on this page as on every other one, so the head and the tabs do not
  * move when a reader switches to it. The grid beside it keeps a card of 480px at every width
- * the column is given. Whatever the width, the drawing is read at the size its package drew it
- * by enlarging it (`<sbmlsim-figure>`), on a phone too.
+ * the column is given. Whatever the width, the drawing is read at a readable size by enlarging
+ * it (`<sbmlsim-figure>`); on a phone the figure is a preview which a tap enlarges.
  * No viewport unit: the app is embedded in a frame whose height is set from its content.
  */
 .stage.figured {
