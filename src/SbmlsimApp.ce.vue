@@ -304,8 +304,12 @@ const logAll = ref<boolean | undefined>(undefined)
 const drawsAll = ref<number | undefined>(undefined)
 /** The scale of the y axis of every panel, by the id of the panel, as the panels announce it. */
 const scales = ref<Record<string, boolean>>({})
-/** The draws the latest run of every panel was asked for, by the id of the panel. */
-const used = ref<Record<string, number>>({})
+/**
+ * The draws the latest run of every panel was asked for (`ran`) and the most its endpoint holds
+ * (`max`, `0` for a model without uncertainty, absent from a panel which does not say), by the id
+ * of the panel.
+ */
+const used = ref<Record<string, { ran: number; max: number | undefined }>>({})
 /** The id of the page which was shown last, which the information view keeps on screen under it. */
 const lastPage = ref('')
 /** What the live region says, the page which was switched to; empty until a reader switches. */
@@ -355,16 +359,21 @@ watch(
 )
 
 /**
- * The row of the tabs, one line which scrolls sideways where its tabs are wider than the app.
+ * The row of the tabs, one row which shows every tab where it can and scrolls where it cannot.
  *
- * A tab never breaks or wraps: a second line of tabs reads as a second row of pages under the
- * first, and on a phone the last tab of an app of three already does not fit. The row scrolls
- * instead, an edge with tabs beyond it fades out (`navMore`), so a reader sees that the row
- * goes on, and the current tab is scrolled clear of the fades whenever the page changes.
+ * The tabs never wrap onto a second row, which reads as a second row of pages under the first.
+ * Where their titles on one line are wider than the app, a title breaks onto a second line of
+ * its tab instead (`navWrap`), so a phone shows every tab of an app of a few pages and cuts off
+ * none, the last one included. Only where even that is wider than the app, many pages on a
+ * phone, do the titles keep one line and the row scrolls sideways: an edge with tabs beyond it
+ * fades out (`navMore`), so a reader sees that the row goes on, and the current tab is scrolled
+ * clear of the fades whenever the page changes.
  */
 const nav = useTemplateRef<HTMLElement>('nav')
 /** Whether tabs lie beyond the start and beyond the end of the row of the tabs. */
 const navMore = ref({ start: false, end: false })
+/** Whether the titles of the tabs break onto a second line, which fits the row into the app. */
+const navWrap = ref(false)
 /** The width of the fade at an edge of the row with more tabs, in px, which the style takes. */
 const NAV_FADE = 24
 /** The px of a scroll within which an edge counts as reached, the fraction of a scaled screen. */
@@ -378,6 +387,30 @@ function measureNav(): void {
   if (start !== navMore.value.start || end !== navMore.value.end) {
     navMore.value = { start, end }
   }
+}
+
+/**
+ * Lay the row of the tabs out: the titles on one line where they fit, else broken where that
+ * fits, else on one line in a row which scrolls.
+ *
+ * The three are tried in one pass of layout, before anything is painted, and the class is
+ * left as the binding of the template says, so a render of Vue keeps it.
+ */
+function fitNav(): void {
+  const row = nav.value
+  if (row === null) {
+    return
+  }
+  const over = (): boolean => row.scrollWidth > row.clientWidth + NAV_EDGE
+  row.classList.remove('wrap')
+  let wrap = false
+  if (over()) {
+    row.classList.add('wrap')
+    wrap = !over()
+  }
+  row.classList.toggle('wrap', wrap)
+  navWrap.value = wrap
+  measureNav()
 }
 
 /** Scroll the current tab clear of the fades of the row, where it lies under one or beyond it. */
@@ -397,21 +430,29 @@ function revealTab(): void {
 }
 
 // the row and its tabs are observed, so a resize of the app and a font which arrives late,
-// which widens the tabs and not the row, both measure it again
+// which widens the tabs and not the row, both lay it out again; in the next frame, since a
+// layout which breaks the titles resizes the tabs it observes
 watch(
   [nav, () => app.value?.pages],
   ([row], _, onCleanup) => {
-    if (row === null || !('ResizeObserver' in globalThis)) {
+    if (row === null) {
       return
     }
+    fitNav()
+    if (!('ResizeObserver' in globalThis)) {
+      return
+    }
+    let frame = 0
     const observer = new ResizeObserver(() => {
-      measureNav()
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(fitNav)
     })
     observer.observe(row)
     for (const tab of row.querySelectorAll('.tab')) {
       observer.observe(tab)
     }
     onCleanup(() => {
+      cancelAnimationFrame(frame)
       observer.disconnect()
     })
   },
@@ -819,8 +860,20 @@ const logState = computed<'all' | 'none' | 'mixed'>(() => {
 
 /** The draws the latest runs of the placed panels were made with, of the panels which ran. */
 const ranDraws = computed<number[]>(() =>
-  placed.value.flatMap((id) => (id in used.value ? [used.value[id] ?? 0] : [])),
+  placed.value.flatMap((id) => (id in used.value ? [used.value[id]?.ran ?? 0] : [])),
 )
+
+/**
+ * The most draws a run of the page may ask for: the largest sample the endpoints of the placed
+ * panels which ran hold, `undefined` before any of them ran, when the bound is not known yet.
+ */
+const drawsMax = computed<number | undefined>(() => {
+  const held = placed.value.flatMap((id) => {
+    const max = used.value[id]?.max
+    return max === undefined ? [] : [max]
+  })
+  return held.length > 0 ? Math.max(...held) : undefined
+})
 
 /**
  * The draws in effect: the most the latest runs of the placed panels were made with, which is the
@@ -836,8 +889,13 @@ const drawsShown = computed<number | ''>(() => {
  * Whether the draws control is drawn: not once every placed panel which ran reports no draw, which
  * is a model with no uncertainty, where the control could only say zero. Before the first run it
  * is drawn without its text (`unread`), so the card does not change its height when it answers.
+ * A page which shows no panel, a figure before a click on it, has no draws and keeps no room for
+ * them between the switch and the Reset.
  */
 const drawsKnown = computed<boolean>(() => {
+  if (placed.value.length === 0) {
+    return false
+  }
   const ran = ranDraws.value
   return ran.length === 0 || ran.some((one) => one > 0) || drawsAll.value !== undefined
 })
@@ -1268,9 +1326,10 @@ function collect(event: Event): void {
     // keyed by the panel the shell placed, which a failure of it is dropped by
     const id = event.target instanceof Element ? event.target.getAttribute('panel') : null
     answers.value = { ...answers.value, [id ?? provenance.panel]: provenance }
-    const draws = (event as CustomEvent<{ draws?: number }>).detail.draws
+    const { draws, max_draws: max } = (event as CustomEvent<{ draws?: number; max_draws?: number }>)
+      .detail
     if (draws !== undefined) {
-      used.value = { ...used.value, [id ?? provenance.panel]: draws }
+      used.value = { ...used.value, [id ?? provenance.panel]: { ran: draws, max } }
       void nextTick(syncDraws)
     }
     settle(event)
@@ -1482,9 +1541,9 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- the information view draws no figure, so it keeps the reading width whichever page is
-       current underneath it -->
-  <div class="shell" :class="{ figured: figure !== null && !information }">
+  <!-- one width for every page, the information view and a page which draws a figure
+       included, so the head and the tabs stand still when a reader switches the page -->
+  <div class="shell">
     <p v-if="failure !== null" class="error" role="alert">{{ FAILURE_MESSAGES[failure] }}</p>
     <p v-else-if="app === null" class="pending">Loading the app</p>
     <template v-else-if="current !== null">
@@ -1497,7 +1556,7 @@ onBeforeUnmount(() => {
           <nav
             ref="nav"
             class="nav"
-            :class="{ 'more-start': navMore.start, 'more-end': navMore.end }"
+            :class="{ 'more-start': navMore.start, 'more-end': navMore.end, wrap: navWrap }"
             :style="{ '--_nav-fade': `${NAV_FADE}px` }"
             part="nav"
             aria-label="Pages"
@@ -1665,6 +1724,7 @@ onBeforeUnmount(() => {
                 type="number"
                 name="draws"
                 min="0"
+                :max="drawsMax"
                 step="1"
                 inputmode="numeric"
                 class="draws"
@@ -1731,7 +1791,16 @@ onBeforeUnmount(() => {
                 </button>
               </span>
             </div>
-            <p class="run" part="settings-run" :class="{ held: simulatedHeld }">{{ runLine }}</p>
+            <!-- a page which shows no panel, a figure before a click on it, runs nothing and
+                 keeps no empty line for a run at the foot of its card -->
+            <p
+              v-show="placed.length > 0"
+              class="run"
+              part="settings-run"
+              :class="{ held: simulatedHeld }"
+            >
+              {{ runLine }}
+            </p>
           </div>
           <section
             ref="grid"
@@ -1859,17 +1928,6 @@ onBeforeUnmount(() => {
   letter-spacing: normal;
 }
 
-/*
- * A page which draws the figure of its model is wider than the reading width of a page of
- * panels: the drawing takes a column of its own beside the grid, so the shell is given the
- * room of a screen and the figure and the panels each keep half of it. A page without a
- * figure, and an app in a column of a page, are unchanged: the shell is as wide as its room
- * and at most the reading width.
- */
-.shell.figured {
-  max-width: 1920px;
-}
-
 .head {
   display: flex;
   flex-direction: column;
@@ -1988,6 +2046,15 @@ onBeforeUnmount(() => {
 
 .tab:hover {
   color: var(--_fg);
+}
+
+/* the titles break onto a second line of their tab where one line does not fit the row
+   (`fitNav` in the script), at a space or a hyphen and never inside a word, in lines of a like
+   length; every tab of the row is as tall as the tallest and its title is centred in it */
+.nav.wrap .tab {
+  flex-shrink: 1;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .tab[aria-current='page'] {
@@ -2346,10 +2413,11 @@ onBeforeUnmount(() => {
  * The figure of a model is above the grid, centred and at most 900px wide. A model drawing is
  * dense and wide: its labels are unreadable in a thumbnail and a reader cannot aim at an organ
  * he cannot read, so the figure takes the side column only where the column is at least 560px
- * wide, and the column grows with the shell from there (`clamp`, half of its width up to
- * 1100px), so a wide window spends its room on the drawing and not on the panels alone. The
- * grid beside it keeps a card of 480px at every width the column is given. Whatever the width,
- * the drawing is read at the size its package drew it by enlarging it (`<sbmlsim-figure>`).
+ * wide, and the column grows with the shell from there (`max`, half of its width). The shell
+ * has the reading width on this page as on every other one, so the head and the tabs do not
+ * move when a reader switches to it. The grid beside it keeps a card of 480px at every width
+ * the column is given. Whatever the width, the drawing is read at the size its package drew it
+ * by enlarging it (`<sbmlsim-figure>`), on a phone too.
  * No viewport unit: the app is embedded in a frame whose height is set from its content.
  */
 .stage.figured {
@@ -2496,6 +2564,13 @@ onBeforeUnmount(() => {
   color: var(--_fg-soft);
 }
 
+/* the Reset is centred on the line of the switch and the draws, where as an inline box it would
+   sit on the baseline of the line, a pixel and a half above their middle */
+.setting-reset {
+  display: inline-flex;
+  align-items: center;
+}
+
 .settings .draws {
   box-sizing: border-box;
   /* four digits, a number input's spin buttons, the padding and the border: the value is never clipped */
@@ -2579,11 +2654,10 @@ onBeforeUnmount(() => {
 /* from a column of 560px, where the grid beside it keeps the room of one card of 480px:
    560 + 16 + 480 in the content of a shell of 16px padding. Half of the shell above it, which
    is the floor of 560px until the shell is 1120px wide and leaves the grid 480px at every
-   width above it, and 1100px at most, beyond which a drawing gains nothing a reader of a panel
-   does not lose */
+   width above it, up to the reading width of the shell */
 @container (min-width: 1088px) {
   .stage.figured {
-    grid-template-columns: clamp(560px, 50%, 1100px) minmax(0, 1fr);
+    grid-template-columns: max(560px, 50%) minmax(0, 1fr);
   }
 
   .figure {
@@ -2596,6 +2670,15 @@ onBeforeUnmount(() => {
 
 /* a figure keeps the room on a phone, where the card is nearly the screen */
 @container (max-width: 480px) {
+  /* the tabs are closer on a phone, so the titles of an app of a few pages fit on one line */
+  .nav {
+    gap: 0;
+  }
+
+  .tab {
+    padding-inline: 8px;
+  }
+
   .grid {
     --_card-pad: 12px;
   }

@@ -308,6 +308,109 @@ describe('the figure element', () => {
     expect(selections).toEqual([])
   })
 
+  describe('at the size of the window', () => {
+    /** Give the window of happy-dom a size, which the dialog fits the drawing into. */
+    function viewport(width: number, height: number): void {
+      ;(
+        window as unknown as {
+          happyDOM: { setViewport: (size: { width: number; height: number }) => void }
+        }
+      ).happyDOM.setViewport({ width, height })
+    }
+
+    /** A drawing of the size of a whole-body figure, whose labels are 8 to 12 px at its size. */
+    const WIDE = `<svg width="1460" height="818" viewBox="0 0 1460 818"><g data-k="li" id="liver"><rect id="organ"></rect></g></svg>`
+
+    /** Put a figure of the given drawing in a window of the given size and enlarge it. */
+    async function enlargedIn(
+      svg: string,
+      width: number,
+      height: number,
+    ): Promise<SbmlsimFigureHTMLElement> {
+      viewport(width, height)
+      const element = document.createElement(FIGURE_TAG)
+      element.addEventListener('sbmlsim-figure-select', (event) => {
+        selections.push((event as CustomEvent<{ key: string }>).detail.key)
+      })
+      document.body.append(element)
+      element.figure = { svg, title: 'a figure', credit: '', panels: { li: ['li_all'] } }
+      await settled()
+      press(element, '.zoom')
+      await settled()
+      return element
+    }
+
+    /** The stage of the dialog the drawing moves into. */
+    function stage(element: SbmlsimFigureHTMLElement): HTMLElement {
+      const found = root(element).querySelector<HTMLElement>('.stage')
+      if (found === null) {
+        throw new Error("no '.stage' in the element")
+      }
+      return found
+    }
+
+    afterEach(() => {
+      viewport(1024, 768)
+    })
+
+    it('draws a wide drawing at its own size on a phone, which the stage pans over', async () => {
+      const element = await enlargedIn(WIDE, 390, 844)
+      expect(overlay(element).open).toBe(true)
+      expect(stage(element).classList.contains('actual')).toBe(true)
+      expect(stage(element).style.getPropertyValue('--_natural-width')).toBe('1460px')
+      expect(stage(element).style.getPropertyValue('--_natural-height')).toBe('818px')
+      const scale = root(element).querySelector('.scale')
+      expect(scale?.getAttribute('aria-pressed')).toBe('true')
+      expect(scale?.getAttribute('aria-label')).toBe('Fit the figure into the window')
+      // the button fits it into the window, and draws it at its own size again
+      press(element, '.scale')
+      await settled()
+      expect(stage(element).classList.contains('actual')).toBe(false)
+      expect(scale?.getAttribute('aria-label')).toBe('Show the figure at its full size')
+      press(element, '.scale')
+      await settled()
+      expect(stage(element).classList.contains('actual')).toBe(true)
+      // a control of the drawing at its own size still reports its path and closes the dialog
+      click(element, '#organ')
+      await settled()
+      expect(selections).toEqual(['li'])
+      expect(overlay(element).open).toBe(false)
+    })
+
+    it('fits the drawing into a wide window, where its labels stay legible', async () => {
+      const element = await enlargedIn(WIDE, 1440, 1000)
+      expect(stage(element).classList.contains('actual')).toBe(false)
+      expect(root(element).querySelector('.scale')?.getAttribute('aria-pressed')).toBe('false')
+    })
+
+    it('reads the size of a drawing which has a viewBox and no width', async () => {
+      const element = await enlargedIn(
+        '<svg viewBox="0 0 1460 818"><g data-k="li"></g></svg>',
+        390,
+        844,
+      )
+      expect(stage(element).style.getPropertyValue('--_natural-width')).toBe('1460px')
+      // a small drawing fits a phone at any size
+      shrinkAll()
+      const small = await enlargedIn(SVG, 390, 844)
+      expect(stage(small).classList.contains('actual')).toBe(false)
+    })
+
+    it('keeps the buttons of the dialog above the drawing and opens with the focus on its close', async () => {
+      const element = await enlargedIn(WIDE, 390, 844)
+      const head = root(element).querySelector('.head')
+      expect(head?.querySelector('.close')).not.toBeNull()
+      expect(head?.querySelector('.scale')).not.toBeNull()
+      expect(head?.contains(root(element).querySelector('.drawing'))).toBe(false)
+      expect(root(element).querySelector('.close')?.hasAttribute('autofocus')).toBe(true)
+    })
+
+    /** Close every dialog of the page, so the next one opens alone. */
+    function shrinkAll(): void {
+      document.body.replaceChildren()
+    }
+  })
+
   it('has no overlay and no button without a figure', async () => {
     const element = document.createElement(FIGURE_TAG)
     document.body.append(element)

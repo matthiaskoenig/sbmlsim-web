@@ -2353,6 +2353,12 @@ async function simulate(gridId: string | null): Promise<void> {
           panel: props.panel,
           provenance: answer.provenance,
           draws: body.draws ?? 0,
+          // the most a run of the panel may ask for, the sample of its endpoint (`0` for a
+          // model without uncertainty), which the draws control of an app is bounded by
+          max_draws: Math.max(
+            0,
+            Math.trunc(declaration.value?.simulation.uncertainty?.max_draws ?? 0),
+          ),
           spec_hash: answer.spec_hash,
           values: sent,
         },
