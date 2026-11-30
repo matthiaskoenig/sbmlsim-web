@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import type { AppFigure } from './contract'
@@ -375,6 +375,70 @@ describe('the figure element', () => {
       await settled()
       expect(selections).toEqual(['li'])
       expect(overlay(element).open).toBe(false)
+    })
+
+    it('opens a drawing at its own size centred on what it draws, and a fitted one at its corner', async () => {
+      // a layout as a browser makes it: a stage of 348 x 731 px at the corner of the window, a
+      // backdrop as large as the drawing, a label at its corner and an organ in its middle
+      const boxes: Record<string, [number, number, number, number]> = {
+        stage: [0, 0, 348, 731],
+        svg: [0, 0, 1460, 818],
+        backdrop: [0, 0, 1460, 818],
+        label: [20, 30, 100, 12],
+        liver: [600, 300, 200, 200],
+      }
+      const key = (one: Element): string =>
+        one.classList.contains('stage')
+          ? 'stage'
+          : one.tagName.toLowerCase() === 'svg'
+            ? 'svg'
+            : one.id
+      const spies: { mockRestore: () => void }[] = [
+        vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+          this: Element,
+        ) {
+          const [x, y, width, height] = boxes[key(this)] ?? [0, 0, 0, 0]
+          return new DOMRect(x, y, width, height)
+        }),
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(348),
+        vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(731),
+      ]
+      const scrolls: unknown[] = []
+      spies.push(
+        vi.spyOn(Element.prototype, 'scrollTo').mockImplementation(function (
+          this: Element,
+          ...given: unknown[]
+        ) {
+          if (this.classList.contains('stage')) {
+            scrolls.push(given[0])
+          }
+        }),
+      )
+      try {
+        const element = await enlargedIn(
+          '<svg width="1460" height="818" viewBox="0 0 1460 818">' +
+            '<rect id="backdrop" width="1460" height="818"></rect>' +
+            '<text id="label">a label</text>' +
+            '<g data-k="li" id="liver"><rect id="organ"></rect></g></svg>',
+          390,
+          844,
+        )
+        expect(stage(element).classList.contains('actual')).toBe(true)
+        // the centre of the label and the organ, 410 px across, in the middle of the stage; the
+        // content is less tall than the stage, so it is not scrolled down
+        expect(scrolls).toEqual([{ left: 410 - 174, top: 0 }])
+        // fitted into the window it starts at its corner, and at its own size again centred
+        press(element, '.scale')
+        await settled()
+        expect(scrolls.at(-1)).toEqual({ left: 0, top: 0 })
+        press(element, '.scale')
+        await settled()
+        expect(scrolls.at(-1)).toEqual({ left: 410 - 174, top: 0 })
+      } finally {
+        for (const one of spies) {
+          one.mockRestore()
+        }
+      }
     })
 
     it('fits the drawing into a wide window, where its labels stay legible', async () => {

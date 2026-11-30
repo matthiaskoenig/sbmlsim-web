@@ -958,9 +958,23 @@ const resettable = computed<boolean>(() => {
   if (declared === null) {
     return false
   }
+  return logY.value !== initialLog(declared) || !ownKnobsAtDefaults.value
+})
+
+/** Whether every knob of the panel's own is at its declared default. */
+const ownKnobsAtDefaults = computed<boolean>(() =>
+  shownAxes.value.every((one) => ownValue(knobValues.value, one.id) === one.default),
+)
+
+/**
+ * Whether the panel draws what its declaration states: every knob of its own at its default and
+ * the y axis at the scale its curves declare, whatever scale its host asks for (`log`). A host
+ * which takes its attribute `log` back and then calls `reset()` changes nothing where it is.
+ */
+const pristine = computed<boolean>(() => {
+  const declared = declaration.value
   return (
-    logY.value !== initialLog(declared) ||
-    shownAxes.value.some((one) => ownValue(knobValues.value, one.id) !== one.default)
+    declared === null || (logY.value === askedLog(declared, undefined) && ownKnobsAtDefaults.value)
   )
 })
 
@@ -3258,6 +3272,29 @@ watch(
     host?.dispatchEvent(
       new CustomEvent('sbmlsim-scale', {
         detail: { panel: props.panel, log: logY.value },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+  },
+  { flush: 'post' },
+)
+
+/*
+ * Announce whether `reset()` would change something a reader sees, and whether the panel draws
+ * what its declaration states, whenever either changes and when a declaration is read, so a host
+ * which draws a reset of every panel (the shell of an app) draws it as one with nothing to do
+ * exactly where there is nothing to put back.
+ */
+watch(
+  [resettable, pristine, declaration],
+  () => {
+    if (declaration.value === null) {
+      return
+    }
+    host?.dispatchEvent(
+      new CustomEvent('sbmlsim-resettable', {
+        detail: { panel: props.panel, resettable: resettable.value, pristine: pristine.value },
         bubbles: true,
         composed: true,
       }),

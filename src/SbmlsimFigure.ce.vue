@@ -41,13 +41,16 @@
  * there, and draws it at the size its package drew it where they would not, on
  * a phone and on a narrow window: the drawing is then wider than the dialog,
  * which pans over it with a finger or the wheel, and the button beside the close
- * button switches between the two sizes. The buttons are in the head of the
- * dialog, above the drawing and not over it.
+ * button switches between the two sizes. A drawing at its own size opens centred
+ * on what it draws (`contentCentre`), the organs of a body and not the empty
+ * corner of its backdrop. The buttons are in the head of the dialog, above the
+ * drawing and not over it.
  */
-import { computed, onMounted, ref, useHost, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, useHost, watch } from 'vue'
 import type { PropType } from 'vue'
 
 import type { AppFigure } from './contract'
+import { contentCentre } from './geometry'
 
 /** The attribute of the drawing which carries the key of an element. */
 const KEY = 'data-k'
@@ -235,11 +238,46 @@ function enlarge(): void {
   }
 }
 
+/**
+ * Pan the stage to where the drawing starts to be read: the centre of what it draws where it is
+ * drawn at its own size and wider or taller than the stage, its corner where it is fitted.
+ */
+function place(): void {
+  const box = stage.value
+  if (box === null) {
+    return
+  }
+  const svg = box.querySelector('svg')
+  if (!actual.value || svg === null) {
+    box.scrollTo({ left: 0, top: 0 })
+    return
+  }
+  // the parts of the drawing, inside a group which wraps all of it
+  let parts = [...svg.children].filter((one) => one.getBoundingClientRect().width > 0)
+  while (parts.length === 1 && parts[0]?.tagName.toLowerCase() === 'g') {
+    parts = [...parts[0].children]
+  }
+  const centre = contentCentre(
+    parts.map((one) => one.getBoundingClientRect()),
+    svg.getBoundingClientRect(),
+  )
+  const frame = box.getBoundingClientRect()
+  // the point of the content of the stage the centre is at, which the stage scrolls to its middle;
+  // the stage keeps a scroll inside its content
+  box.scrollTo({
+    left: Math.max(
+      0,
+      centre.x - frame.left - box.clientLeft + box.scrollLeft - box.clientWidth / 2,
+    ),
+    top: Math.max(0, centre.y - frame.top - box.clientTop + box.scrollTop - box.clientHeight / 2),
+  })
+}
+
 /** Switch the enlarged drawing between its own size and the size which fits the window. */
 function rescale(): void {
   actual.value = !actual.value
-  // a drawing fitted into the window starts where a reader starts reading, at its corner
-  stage.value?.scrollTo({ left: 0, top: 0 })
+  // once the drawing is drawn at the size it switched to
+  void nextTick(place)
 }
 
 /** Put the drawing back into the figure of the page. */
@@ -337,6 +375,7 @@ watch(
     }
     if (open && !dialog.open) {
       dialog.showModal()
+      place()
     } else if (!open && dialog.open) {
       dialog.close()
     }
