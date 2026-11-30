@@ -2035,14 +2035,27 @@ describe('the settings and the information of an app', () => {
     return [...element.shadowRoot.querySelectorAll<PlacedPanel>('sbmlsim-panel')]
   }
 
-  /** Announce an answer of a panel, as the panel does. */
-  function answer(element: AppElement, panel: string, more: Partial<Provenance>, draws = 0): void {
+  /** Announce an answer of a panel, as the panel does, with the draws its sample holds. */
+  function answer(
+    element: AppElement,
+    panel: string,
+    more: Partial<Provenance>,
+    draws = 0,
+    maxDraws = draws,
+  ): void {
     const provenance = { ...run({}).provenance, panel, ...more }
     placed(element)
       .find((one) => one.getAttribute('panel') === panel)
       ?.dispatchEvent(
         new CustomEvent('sbmlsim-result', {
-          detail: { panel, provenance, draws, spec_hash: 'a'.repeat(64), values: {} },
+          detail: {
+            panel,
+            provenance,
+            draws,
+            max_draws: maxDraws,
+            spec_hash: 'a'.repeat(64),
+            values: {},
+          },
           bubbles: true,
           composed: true,
         }),
@@ -2203,6 +2216,26 @@ describe('the settings and the information of an app', () => {
     }
     await settled()
     expect(input.value).toBe('64')
+  })
+
+  it('bounds the draws control by the sample of the panels and states its range to a reader', async () => {
+    declared = figured()
+    const element = await shell()
+    const input = part(element, '.settings input[type=number]') as HTMLInputElement
+    // the panels of the stub declare no uncertainty, whose sample holds no draw
+    expect(input.getAttribute('min')).toBe('0')
+    expect(input.getAttribute('max')).toBe('0')
+    answer(element, 'glimepiride', { created: '2999-01-01T00:00:00+00:00' }, 16, 64)
+    answer(element, 'm1', { created: '2999-01-01T00:00:01+00:00' }, 16, 32)
+    await settled()
+    // the largest sample of the panels, which the most draws of the page may ask for
+    expect(input.getAttribute('min')).toBe('0')
+    expect(input.getAttribute('max')).toBe('64')
+    expect(input.value).toBe('16')
+    // a panel which leaves the page takes its sample with it
+    element.setAttribute('selection', 'm1')
+    await settled()
+    expect(input.getAttribute('max')).toBe('32')
   })
 
   it('shows the draws of the runs where nothing sets them', async () => {
@@ -2375,17 +2408,43 @@ describe('the settings and the information of an app', () => {
     ])
   })
 
-  it('keeps the reading width in the information, whichever page draws a figure underneath', async () => {
+  it('keeps one width on every page, the one which draws a figure and the information', async () => {
     declared = figured()
     const element = await shell()
-    const shellOf = (): Element => part(element, '.shell')
-    expect(shellOf().classList.contains('figured')).toBe(true)
+    // the shell is drawn alike on every page, so its head and its tabs do not move on a switch
+    const classes = (): string => part(element, '.shell').className
+    const first = classes()
+    expect(first).toBe('shell')
+    tabs(element)[1]?.click()
+    await settled()
+    expect(classes()).toBe(first)
     ;(part(element, '.information-tab') as HTMLButtonElement).click()
     await settled()
-    expect(shellOf().classList.contains('figured')).toBe(false)
-    tabs(element)[0]?.click()
+    expect(classes()).toBe(first)
+  })
+
+  it('keeps no line of a run and no draws in the card of a page which shows no panel', async () => {
+    declared = figured()
+    const element = await shell()
+    const line = part(element, '.settings .run') as HTMLElement
+    const draws = part(element, '.settings [part=settings-draws]') as HTMLElement
+    answer(element, 'glimepiride', { created: '2999-01-01T00:00:00+00:00' }, 16)
     await settled()
-    expect(shellOf().classList.contains('figured')).toBe(true)
+    expect(line.style.display).toBe('')
+    expect(draws.style.display).toBe('')
+    // nothing selected on the drawing: no panel runs, so the card has no line for a run and no
+    // draws, whose room would hold the Reset apart from the switch
+    element.setAttribute('selection', '')
+    await settled()
+    expect(placed(element)).toHaveLength(0)
+    expect(line.style.display).toBe('none')
+    expect(draws.style.display).toBe('none')
+    element.setAttribute('selection', 'li_gli')
+    await settled()
+    answer(element, 'li_gli', { created: '2999-01-01T00:00:01+00:00' }, 16)
+    await settled()
+    expect(line.style.display).toBe('')
+    expect(draws.style.display).toBe('')
   })
 
   it('links the DOI of the information in the accent, with one space after its word', async () => {

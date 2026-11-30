@@ -3575,6 +3575,30 @@ describe('the uncertainty of a panel', () => {
     expect(textOf(element, '.error')).toBe('')
   })
 
+  it('announces the draws it ran with and the most its sample holds', async () => {
+    // the draws control of an app is bounded by what the samples of its panels hold
+    const heard: { draws: number; max_draws: number }[] = []
+    const listen = (event: Event): void => {
+      heard.push((event as CustomEvent<{ draws: number; max_draws: number }>).detail)
+    }
+    document.addEventListener('sbmlsim-result', listen)
+    try {
+      served.panel = () => Promise.resolve(uncertain(4, 8))
+      served.simulate = () => Promise.resolve(banded())
+      await started()
+      expect(heard.at(-1)).toMatchObject({ draws: 4, max_draws: 8 })
+      // a model without uncertainty holds no draw
+      const declared = declaration()
+      served.panel = () =>
+        Promise.resolve({ ...declared, simulation: { ...declared.simulation, uncertainty: null } })
+      served.simulate = () => Promise.resolve(run())
+      await started()
+      expect(heard.at(-1)).toMatchObject({ draws: 0, max_draws: 0 })
+    } finally {
+      document.removeEventListener('sbmlsim-result', listen)
+    }
+  })
+
   it('shades the band of the position the knobs stand at and hands it out', async () => {
     served.panel = () => Promise.resolve(uncertain())
     served.simulate = () => Promise.resolve(banded())

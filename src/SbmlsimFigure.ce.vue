@@ -36,6 +36,13 @@
  * dialog, it moves there and back (`Teleport`), so the ids inside the svg stay
  * unique, the controls and the marks are the ones the page decorated, and one
  * listener serves both places.
+ *
+ * The dialog fits the drawing into the window where its labels stay legible
+ * there, and draws it at the size its package drew it where they would not, on
+ * a phone and on a narrow window: the drawing is then wider than the dialog,
+ * which pans over it with a finger or the wheel, and the button beside the close
+ * button switches between the two sizes. The buttons are in the head of the
+ * dialog, above the drawing and not over it.
  */
 import { computed, onMounted, ref, useHost, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -91,6 +98,68 @@ const ENLARGE = 'Enlarge the figure'
 
 /** The name of the button which closes the enlarged drawing. */
 const CLOSE = 'Close the figure'
+
+/** The name of the button which draws the enlarged drawing at the size its package drew it. */
+const ACTUAL = 'Show the figure at its full size'
+
+/** The name of the button which fits the enlarged drawing into the window. */
+const FIT = 'Fit the figure into the window'
+
+/**
+ * The smallest scale the enlarged drawing is fitted into the window at: a drawing which would be
+ * smaller is drawn at its own size and panned instead, since its labels, which a package draws
+ * at 8 to 12 px, are no longer read below about three quarters of that.
+ */
+const LEGIBLE = 0.75
+
+/** The room the dialog leaves beside the drawing, its padding and its border, in px. */
+const OVERLAY_EDGE = 26
+
+/** The room the dialog leaves above and below the drawing, with its head, in px (`--_overlay-chrome`). */
+const OVERLAY_CHROME = 72
+
+/** The size the package drew the drawing at, in px, `null` before it is drawn. */
+const natural = ref<{ width: number; height: number } | null>(null)
+
+/** Whether the enlarged drawing is drawn at its own size and panned, else fitted into the window. */
+const actual = ref(false)
+
+/**
+ * Read the size the package drew the drawing at: the width and the height of its svg in px, or
+ * of its `viewBox` where it has none.
+ *
+ * @returns the size, `null` for a drawing which states none
+ */
+function sizeOfDrawing(): { width: number; height: number } | null {
+  const svg = drawing.value?.querySelector('svg') ?? null
+  if (svg === null) {
+    return null
+  }
+  const length = (name: string): number => {
+    const text = svg.getAttribute(name)?.trim() ?? ''
+    return /^[\d.]+(px)?$/.test(text) ? Number.parseFloat(text) : Number.NaN
+  }
+  const box = (svg.getAttribute('viewBox') ?? '')
+    .trim()
+    .split(/[\s,]+/)
+    .map(Number)
+  const width = Number.isFinite(length('width')) ? length('width') : (box[2] ?? Number.NaN)
+  const height = Number.isFinite(length('height')) ? length('height') : (box[3] ?? Number.NaN)
+  return width > 0 && height > 0 ? { width, height } : null
+}
+
+/**
+ * Whether the drawing fitted into the window is drawn too small to read: the scale of the
+ * dialog, `min(96vw, 1800px)` wide and `94vh` high with its head, below `LEGIBLE`.
+ *
+ * @param size the size the package drew the drawing at
+ * @returns whether it is drawn at its own size instead
+ */
+function tooSmallToFit(size: { width: number; height: number }): boolean {
+  const width = Math.min(0.96 * window.innerWidth, 1800) - OVERLAY_EDGE
+  const height = 0.94 * window.innerHeight - OVERLAY_CHROME
+  return Math.min(width / size.width, height / size.height) < LEGIBLE
+}
 
 /** The key paths which open at least one panel. */
 const opening = computed<Set<string>>(
@@ -160,8 +229,17 @@ function select(key: string): void {
 function enlarge(): void {
   if (props.figure !== null) {
     held.value = frame.value?.getBoundingClientRect().height ?? 0
+    natural.value = sizeOfDrawing()
+    actual.value = natural.value !== null && tooSmallToFit(natural.value)
     enlarged.value = true
   }
+}
+
+/** Switch the enlarged drawing between its own size and the size which fits the window. */
+function rescale(): void {
+  actual.value = !actual.value
+  // a drawing fitted into the window starts where a reader starts reading, at its corner
+  stage.value?.scrollTo({ left: 0, top: 0 })
 }
 
 /** Put the drawing back into the figure of the page. */
@@ -290,19 +368,59 @@ onMounted(decorate)
       @close="shrink"
       @click="beside"
     >
-      <div ref="stage" class="stage" part="stage"></div>
-      <button
-        type="button"
-        class="button close"
-        part="close"
-        :aria-label="CLOSE"
-        :title="CLOSE"
-        @click="shrink"
-      >
-        <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-          <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
-        </svg>
-      </button>
+      <!-- the head of the dialog: the title of the figure and its buttons, above the stage and
+           not over the drawing, which they would hide a corner of -->
+      <div class="head" part="overlay-head">
+        <span class="head-title">{{ props.figure.title }}</span>
+        <button
+          v-if="natural !== null"
+          type="button"
+          class="button scale"
+          part="scale"
+          :aria-label="actual ? FIT : ACTUAL"
+          :title="actual ? FIT : ACTUAL"
+          :aria-pressed="actual ? 'true' : 'false'"
+          @click="rescale"
+        >
+          <svg v-if="actual" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.4 10.4l4 4M5 7h4" />
+          </svg>
+          <svg v-else viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <circle cx="7" cy="7" r="4.5" />
+            <path d="M10.4 10.4l4 4M7 5v4M5 7h4" />
+          </svg>
+        </button>
+        <!-- the dialog opens with the focus here and not on the stage, which a browser makes a
+             stop of the keyboard since it scrolls, or on the first organ of the drawing -->
+        <button
+          type="button"
+          class="button close"
+          part="close"
+          autofocus
+          :aria-label="CLOSE"
+          :title="CLOSE"
+          @click="shrink"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+          </svg>
+        </button>
+      </div>
+      <div
+        ref="stage"
+        class="stage"
+        part="stage"
+        :class="{ actual: actual && natural !== null }"
+        :style="
+          actual && natural !== null
+            ? {
+                '--_natural-width': `${natural.width}px`,
+                '--_natural-height': `${natural.height}px`,
+              }
+            : undefined
+        "
+      ></div>
     </dialog>
     <div ref="frame" class="frame" :style="enlarged ? { minHeight: `${held}px` } : undefined">
       <Teleport :to="stage" :disabled="!enlarged">
@@ -467,11 +585,16 @@ onMounted(decorate)
 /*
  * The enlarged drawing: a dialog of the window, with the drawing fitted into it
  * so that no part of it is cut off and the labels are read at the size the
- * model package drew them. No viewport unit of the width of the page is used
- * elsewhere in the element, but the dialog is the window and not the column it
- * sits in, so it is measured in them.
+ * model package drew them, or, where that fit would draw them too small, at
+ * that size in a stage which pans (`actual`). The stage scrolls and not the
+ * dialog, so its buttons stay in its corner. No viewport unit of the width of
+ * the page is used elsewhere in the element, but the dialog is the window and
+ * not the column it sits in, so it is measured in them.
  */
 .overlay {
+  /* the height of the dialog which is no drawing: its padding, its border and its head */
+  --_overlay-chrome: 72px;
+
   box-sizing: border-box;
   width: min(96vw, 1800px);
   max-width: 96vw;
@@ -481,21 +604,48 @@ onMounted(decorate)
   border-radius: var(--_radius);
   background: var(--_bg-card);
   color: var(--_fg);
-  overflow: auto;
+  overflow: hidden;
+}
+
+.overlay[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
 .overlay::backdrop {
   background: rgb(0 0 0 / 60%);
 }
 
-.close {
-  position: absolute;
-  inset-block-start: 12px;
-  inset-inline-end: 12px;
+.head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+}
+
+.head-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stage {
+  flex: 1 1 auto;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+/* the stage is a stop of the keyboard where it pans, whose arrows scroll it */
+.stage:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: -2px;
 }
 
 /* in the dialog the drawing fits the window, where in the page it fills its column */
@@ -503,7 +653,19 @@ onMounted(decorate)
   width: auto;
   height: auto;
   max-width: 100%;
-  max-height: 86vh;
+  max-height: calc(94vh - var(--_overlay-chrome));
   margin: 0 auto;
+}
+
+/* or it is drawn at the size its package drew it, which the stage pans over */
+.overlay .stage.actual .drawing {
+  width: var(--_natural-width);
+}
+
+.overlay .stage.actual .drawing svg {
+  width: var(--_natural-width);
+  height: var(--_natural-height);
+  max-width: none;
+  max-height: none;
 }
 </style>

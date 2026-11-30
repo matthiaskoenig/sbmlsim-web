@@ -1647,6 +1647,196 @@ test.describe('the app shell', () => {
     ;(release as unknown as () => void)()
   })
 
+  /**
+   * Give the app of the demo the pages of the HCTZ app of a release: the renal impairment and the
+   * whole-body model, whose first page draws the figure of the model, a drawing of the size of
+   * the whole-body figure of a package (1460 x 818 px) with one part which opens a panel.
+   */
+  async function hctzPages(page: Page): Promise<void> {
+    await page.route(
+      (url) => url.pathname === '/api/models/hctz/app',
+      async (route) => {
+        const response = await route.fetch()
+        const body = (await response.json()) as {
+          pages: { title: string; panels: string[]; figure?: boolean; shown?: string[] }[]
+          figure?: unknown
+        }
+        const [renal, dose] = body.pages
+        const [opened] = dose?.panels ?? []
+        if (renal === undefined || dose === undefined || opened === undefined) {
+          throw new Error('the demo has fewer than two pages')
+        }
+        renal.title = 'Renal impairment'
+        dose.title = 'Whole-body model'
+        dose.figure = true
+        dose.shown = []
+        body.pages = [renal, dose]
+        body.figure = {
+          svg:
+            '<svg width="1460" height="818" viewBox="0 0 1460 818">' +
+            '<rect width="1460" height="818" fill="#fff" />' +
+            '<g data-k="organ"><rect x="600" y="300" width="200" height="200" /></g>' +
+            '<text x="20" y="40" font-size="11">a label of 11 px</text></svg>',
+          title: 'Whole-body model',
+          credit: '',
+          panels: { organ: [opened] },
+        }
+        await route.fulfill({ response, json: body })
+      },
+    )
+  }
+
+  for (const width of [600, 390, 300]) {
+    test(`shows every tab of an app of three pages at ${String(width)} px`, async ({ page }) => {
+      await hctzPages(page)
+      await page.setViewportSize({ width, height: 844 })
+      const app = await openApp(page)
+      const nav = app.locator('.nav')
+      await expect(app.locator('.nav .tab')).toHaveText([
+        'Renal impairment',
+        'Whole-body model',
+        'Information',
+      ])
+      // no tab beyond an edge of the row and none cut off by it, the last one included
+      const row = await nav.evaluate((one) => {
+        const box = one.getBoundingClientRect()
+        return {
+          inside: [...one.querySelectorAll('.tab')].every((tab) => {
+            const it = tab.getBoundingClientRect()
+            return it.left >= box.left - 0.5 && it.right <= box.right + 0.5
+          }),
+          scrolls: one.scrollWidth > one.clientWidth,
+          tops: [...one.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect().top),
+          heights: [...one.querySelectorAll('.tab')].map(
+            (tab) => tab.getBoundingClientRect().height,
+          ),
+        }
+      })
+      expect(row.inside).toBe(true)
+      expect(row.scrolls).toBe(false)
+      await expect(nav).not.toHaveClass(/more-end/)
+      await expect(nav).not.toHaveClass(/more-start/)
+      // one row of tabs, each as tall as the others
+      expect(new Set(row.tops).size).toBe(1)
+      expect(new Set(row.heights).size).toBe(1)
+      if (width === 600) {
+        // the titles fit on one line there, as on a wide screen
+        await expect(nav).not.toHaveClass(/wrap/)
+      } else if (width === 300) {
+        // the titles break onto a second line, which no font fits into one at that width
+        await expect(nav).toHaveClass(/wrap/)
+        expect(row.heights[0] ?? 0).toBeGreaterThan(50)
+      }
+      // whichever it is, the page does not scroll sideways
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    })
+  }
+
+  test('keeps the head and the tabs where they are on every page, the one of the figure included', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 1600, height: 1000 })
+    const app = await openApp(page)
+    /** The boxes of the shell, the title and the tabs, which a switch of the page must not move. */
+    const boxes = (): Promise<number[][]> =>
+      app.evaluate((element) => {
+        const root = element.shadowRoot
+        return ['.shell', '.title', '.bar', '.tab'].map((selector) => {
+          const box = root?.querySelector(selector)?.getBoundingClientRect()
+          return box === undefined ? [] : [box.left, box.top, box.width]
+        })
+      })
+    const first = await boxes()
+    // the reading width of the shell, 1216 px, centred in the window
+    expect(first[0]?.[2]).toBe(1216)
+    for (const tab of ['Whole-body model', 'Information', 'Renal impairment']) {
+      await app.locator('.nav .tab', { hasText: tab }).click()
+      await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText(tab)
+      expect(await boxes(), tab).toEqual(first)
+    }
+  })
+
+  test('draws the figure at its own size in the dialog on a phone, which pans over it', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await openApp(page)
+    const app = page.locator('sbmlsim-app')
+    await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+    const figure = app.locator('sbmlsim-figure')
+    await figure.locator('.zoom').click()
+    const dialog = figure.locator('dialog')
+    await expect(dialog).toBeVisible()
+    /** The sizes of the stage, of the drawing and of the label of 11 px of it. */
+    const sizes = (): Promise<{
+      stage: number
+      scroll: number
+      drawing: number
+      label: number
+      close: boolean
+    }> =>
+      dialog.evaluate((one) => {
+        const stage = one.querySelector<HTMLElement>('.stage')
+        const close = one.querySelector('.close')?.getBoundingClientRect()
+        const box = one.getBoundingClientRect()
+        return {
+          stage: stage?.clientWidth ?? 0,
+          scroll: stage?.scrollWidth ?? 0,
+          drawing: one.querySelector('.drawing svg')?.getBoundingClientRect().width ?? 0,
+          label: one.querySelector('.drawing text')?.getBoundingClientRect().height ?? 0,
+          close:
+            close !== undefined &&
+            close.left >= box.left &&
+            close.right <= box.right &&
+            close.top >= box.top,
+        }
+      })
+    const actual = await sizes()
+    // the drawing at the size its package drew it, its labels as tall as drawn, in a stage which
+    // is narrower and scrolls sideways
+    expect(actual.drawing).toBe(1460)
+    expect(actual.scroll).toBe(1460)
+    expect(actual.stage).toBeLessThan(390)
+    expect(actual.label).toBeGreaterThan(10)
+    // the stage pans and the buttons stay in the head of the dialog
+    await dialog.locator('.stage').evaluate((stage) => {
+      stage.scrollLeft = 600
+    })
+    expect((await sizes()).close).toBe(true)
+    expect(await dialog.locator('.stage').evaluate((stage) => stage.scrollLeft)).toBe(600)
+    // the button of the head fits it into the window, and the page does not scroll sideways
+    await dialog.locator('.scale').click()
+    const fitted = await sizes()
+    // the client width of the stage is rounded to a whole pixel
+    expect(fitted.drawing).toBeLessThanOrEqual(fitted.stage + 1)
+    expect(fitted.scroll).toBe(fitted.stage)
+    // a part of the drawing at its own size opens its panel and closes the dialog
+    await dialog.locator('.scale').click()
+    await dialog.locator('[data-k=organ] rect').click()
+    await expect(dialog).toBeHidden()
+    await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  })
+
+  test('centres the Reset of the settings card on the line of its switch and its draws', async ({
+    page,
+  }) => {
+    const app = await openApp(page)
+    const middles = await app.evaluate((element) => {
+      // the draws field where it is drawn: the demo model carries no uncertainty, which hides it
+      return ['.settings input[type=checkbox]', '.settings input.draws', '.settings button.reset']
+        .map((selector) => element.shadowRoot?.querySelector(selector)?.getBoundingClientRect())
+        .filter((box) => box !== undefined && box.height > 0)
+        .map((box) => (box?.top ?? 0) + (box?.height ?? 0) / 2)
+    })
+    expect(middles.length).toBeGreaterThanOrEqual(2)
+    for (const one of middles) {
+      expect(one).toBeCloseTo(middles[0] ?? 0, 0)
+    }
+  })
+
   test('draws no figure of the variant before when the run of a switch fails', async ({ page }) => {
     const reads = await twoVariants(page)
     // the service knows one variant: the plasma panel cannot run the other,

@@ -32,6 +32,42 @@ async function value(row: Locator, analyte: number): Promise<number> {
   return Number(await cell(row, analyte).locator('.pk-point').textContent())
 }
 
+/**
+ * The range a screen reader is told of a spin button, read from the accessibility tree of the
+ * browser, which is what reaches it, and not from the attributes of the field.
+ */
+async function spinbutton(
+  page: Page,
+  name: string,
+): Promise<{ valuemin?: number; valuemax?: number; valuenow?: number }> {
+  const session = await page.context().newCDPSession(page)
+  try {
+    const { nodes } = (await session.send('Accessibility.getFullAXTree')) as {
+      nodes: {
+        role?: { value?: string }
+        name?: { value?: string }
+        value?: { value?: unknown }
+        properties?: { name: string; value: { value?: unknown } }[]
+      }[]
+    }
+    const node = nodes.find((one) => one.role?.value === 'spinbutton' && one.name?.value === name)
+    if (node === undefined) {
+      throw new Error(`no spin button '${name}' in the accessibility tree`)
+    }
+    // the value of the node is the value now of a range, which Chrome states apart from it
+    const range: { valuemin?: number; valuemax?: number; valuenow?: number } =
+      node.value?.value === undefined ? {} : { valuenow: Number(node.value.value) }
+    for (const one of node.properties ?? []) {
+      if (one.name === 'valuemin' || one.name === 'valuemax' || one.name === 'valuenow') {
+        range[one.name] = Number(one.value.value)
+      }
+    }
+    return range
+  } finally {
+    await session.detach()
+  }
+}
+
 test.describe('the glimepiride example', () => {
   test('analyses the curves it draws, in the page', async ({ page }) => {
     await page.goto(PAGE)
@@ -103,6 +139,11 @@ test.describe('the glimepiride example', () => {
       return { text, inner }
     })
     expect(room.inner).toBeGreaterThanOrEqual(room.text)
+    // a screen reader is told the range of the field and where it stands in it: from no draw to
+    // the 64 draws the sample of the bundle of the example holds (`max_draws` of its panels),
+    // and not a range of 0 to 0
+    await expect(draws).toHaveAttribute('max', '64')
+    expect(await spinbutton(page, 'draws')).toEqual({ valuemin: 0, valuemax: 64, valuenow: 16 })
 
     // every figure of the app shades the band of those draws under its curve
     await expect(page.locator('sbmlsim-app .curve-band').first()).toBeAttached({
