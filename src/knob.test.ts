@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { PanelAxis } from './contract'
 import {
   choiceAt,
+  drivesText,
   keyedValue,
   knobLabel,
   knobValueText,
@@ -184,5 +185,34 @@ describe('the value a knob is sent at', () => {
     const choice = clearance({ kind: 'choice', min: null, max: null })
     expect(snapValue(choice, 0.30000000000000004 + 74.7)).toBe(75)
     expect(snapValue(choice, 52)).toBe(52)
+  })
+})
+
+describe('the description of a shared control', () => {
+  it('names the titles of a few panels as before', () => {
+    expect(drivesText(['Plasma', 'Urine'], 2)).toBe('Sets Plasma, Urine')
+    expect(drivesText(['Plasma'], 4)).toBe('Sets Plasma')
+  })
+
+  it('names a title of several panels once', () => {
+    expect(drivesText(['blood sample', 'blood sample', 'liver', 'blood sample'], 9)).toBe(
+      'Sets blood sample, liver',
+    )
+  })
+
+  it('counts the plots of a page whose every panel it sets', () => {
+    // the whole-body page of a model: two panels per organ, some of one title
+    const titles = ['lung', 'hydrochlorothiazide, lung', 'heart', 'hydrochlorothiazide, heart']
+    titles.push('blood sample', 'blood sample', 'urine', 'urine', 'feces')
+    expect(drivesText(titles, titles.length)).toBe('Sets all 9 plots of this page')
+  })
+
+  it('names the first titles and counts the other plots of a control which sets some', () => {
+    expect(drivesText(['liver', 'kidney', 'heart', 'lung', 'lung', 'brain'], 10)).toBe(
+      'Sets liver, kidney, heart and 3 other plots',
+    )
+    expect(drivesText(['liver', 'kidney', 'heart', 'lung'], 10)).toBe(
+      'Sets liver, kidney, heart and 1 other plot',
+    )
   })
 })

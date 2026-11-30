@@ -661,6 +661,15 @@ describe('the declaration and the controls', () => {
     expect(footer).toContain(`run ${HASH.slice(0, 8)}`)
     expect(footer).not.toContain(HASH.slice(0, 9))
     expect(footer).toContain('0.079 s')
+    // each part is kept on one line, so a narrow card wraps the line between them
+    const parts = [...shadow(element).querySelectorAll('.provenance .provenance-part')]
+    expect(parts.map((one) => one.textContent)).toEqual([
+      'engineA',
+      `run ${HASH.slice(0, 8)}`,
+      '0.079 s',
+    ])
+    expect(parts.every((one) => getComputedStyle(one).whiteSpace === 'nowrap')).toBe(true)
+    expect(footer).toBe(`engineA · run ${HASH.slice(0, 8)} · 0.079 s`)
   })
 
   it('keeps a run a reader froze and draws it under the live curves', async () => {

@@ -135,11 +135,11 @@ test.describe('the slides', () => {
     // words for a screen reader and in its box for the eye
     expect(await slideIndex(page)).toBe(1)
     await expect(figure).toHaveAttribute('aria-valuenow', '2')
-    await expect(figure).toHaveAttribute('aria-valuetext', /^[\d.]+ min: plasma [\d.e+-]+ uM$/)
+    await expect(figure).toHaveAttribute('aria-valuetext', /^[\d.]+ min: plasma [\d.e+-]+ μM$/)
     await expect(panel.locator('.readout')).toBeVisible()
     await expect(panel.locator('.readout-time')).toHaveText(/^[\d.]+ min$/)
     // the summary of the figure is its description
-    await expect(figure).toHaveAccessibleDescription(/plasma: highest [\d.]+ uM at [\d.]+ min/)
+    await expect(figure).toHaveAccessibleDescription(/plasma: highest [\d.]+ μM at [\d.]+ min/)
     // a key the readout has no use for still turns the page
     await page.keyboard.press('n')
     await expect.poll(() => slideIndex(page)).toBe(2)
@@ -602,7 +602,7 @@ test.describe('the legend', () => {
         const figure = panels.nth(index).locator('svg')
         await expect(figure.locator('.legend-entry')).toHaveCount(0)
         await expect(figure.locator('.axis.y .axis-label')).toHaveText(
-          index === 0 ? 'plasma concentration [uM]' : 'amount excreted [umol]',
+          index === 0 ? 'plasma concentration [μM]' : 'amount excreted [μmol]',
         )
       }
       // a panel of two curves, and one of a curve with study data, keep theirs
@@ -721,7 +721,12 @@ test.describe('the app shell', () => {
     )
     await expect.poll(() => [...engines]).toHaveLength(1)
     const [engine] = [...engines]
-    await expect(app.locator('.simulated')).toContainText(` · ${engine ?? ''} · model `)
+    // the footer names no versions, which the information view names (#38)
+    await expect(app.locator('.footer .simulated')).toHaveCount(0)
+    await app.locator('.information-tab').click()
+    await expect(app.locator('.information .simulated')).toContainText(
+      ` · ${engine ?? ''} · model `,
+    )
   })
 
   test('keeps its tabs on one line on a phone, which scrolls to the tab of the page shown', async ({
@@ -1956,6 +1961,86 @@ test.describe('the app shell', () => {
     await expect(app.locator('.settings [part=settings-hint]')).toHaveCount(0)
   })
 
+  for (const width of [1440, 390]) {
+    test(`moves nothing in the settings card when a part of the figure is picked at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await hctzPages(page)
+      await page.setViewportSize({ width, height: 900 })
+      await openApp(page)
+      const app = page.locator('sbmlsim-app')
+      await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+      /** The boxes of the controls of the card, which a pick must not move (#36). */
+      const controls = (): Promise<string> =>
+        app.evaluate((element) =>
+          [
+            'settings',
+            'settings-log',
+            'settings-draws',
+            'settings-reset',
+            'settings-clear',
+            'settings-freeze',
+          ]
+            .map((one) => {
+              const box = element.shadowRoot
+                ?.querySelector(`[part=${one}]`)
+                ?.getBoundingClientRect()
+              return box === undefined
+                ? `${one} none`
+                : `${one} ${[box.left, box.top, box.width, box.height].map(Math.round).join(' ')}`
+            })
+            .join('|'),
+        )
+      await expect(app.locator('.settings [part=settings-hint]')).toBeVisible()
+      // before a pick the draws are drawn idle in their place, as the buttons beside them
+      const draws = app.locator('.settings [part=settings-draws]')
+      await expect(draws).toBeVisible()
+      await expect(draws.locator('input')).toBeDisabled()
+      const before = await controls()
+      const figure = app.locator('sbmlsim-figure')
+      await figure.locator('[data-k=organ] rect').click()
+      const dialog = figure.locator('dialog')
+      if (width < 480) {
+        // on a phone the tap enlarges the drawing, where the organ is picked
+        await expect(dialog).toBeVisible()
+        await dialog.locator('[data-k=organ] rect').click()
+      }
+      await expect(dialog).toBeHidden()
+      await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
+      await expect(app.locator('.settings [part=settings-run]')).toBeVisible()
+      await expect(draws.locator('input')).toBeEnabled()
+      expect(await controls()).toBe(before)
+    })
+  }
+
+  test('draws a panel of a figure as the panels of the other pages, without an empty strip', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await openApp(page)
+    const app = page.locator('sbmlsim-app')
+    await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
+    await app.locator('sbmlsim-figure [data-k=organ] rect').click()
+    const panel = app.locator('sbmlsim-panel')
+    await expect(panel).toHaveCount(1)
+    // its own switch, its Reset and the line of its run, as every card of the app has (#37)
+    await expect(panel.locator('.options')).toBeVisible()
+    await expect(panel.locator('.provenance')).toBeVisible()
+    // the line of the run is the last of the card, which ends the padding of the card below it
+    const gap = await app.evaluate((element) => {
+      const cell = element.shadowRoot?.querySelector('.grid .cell')
+      const panelRoot = cell?.querySelector('sbmlsim-panel')?.shadowRoot
+      const line = panelRoot?.querySelector('.provenance')?.getBoundingClientRect()
+      const card = cell?.getBoundingClientRect()
+      return card === undefined || line === undefined ? Number.NaN : card.bottom - line.bottom
+    })
+    expect(gap).toBeGreaterThan(0)
+    expect(gap).toBeLessThan(24)
+    // the footer of the app names the citation and no versions (#38)
+    await expect(app.locator('.footer .simulated')).toHaveCount(0)
+  })
+
   test('centres the Reset of the settings card on the line of its switch and its draws', async ({
     page,
   }) => {
@@ -2912,7 +2997,7 @@ test.describe('the page of a patient', () => {
     const before = await boxes()
     const first = await curvesOf(app)
     const caption = app.locator('.variant .caption')
-    const line = app.locator('.footer .simulated')
+    const line = app.locator('.settings [part=settings-run]')
     await expect(caption).toHaveText('')
     const provenance = await line.textContent()
     await app.locator('.variant-select').selectOption({ label: 'reference 90 ml/min' })

@@ -599,7 +599,7 @@
         ],
         "yerr": null,
         "x_unit": "min",
-        "unit": "umol",
+        "unit": "μmol",
         "count": [
           1,
           1,
@@ -611,7 +611,7 @@
   },
   "run": {
     "contract": "panel/1",
-    "spec_hash": "8c70e86a79e63674e2daaa8d5832e0dceee834a0d78346ac8ac8013882b03e43",
+    "spec_hash": "52e0bb97d30702797042350d2c25800551d35ebd900a590fa298c5f0e49835df",
     "x": [
       0,
       28.8,
@@ -650,7 +650,7 @@
     },
     "units": {
       "x": "min",
-      "Aurine_hctz": "umol"
+      "Aurine_hctz": "μmol"
     },
     "provenance": {
       "model": "hctz",

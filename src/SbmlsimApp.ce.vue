@@ -131,13 +131,15 @@
  *
  * ## The footer
  *
- * The citation, the DOI and the licenses of the declaration, and the versions
- * which simulated: the shell listens to `sbmlsim-result` of its panels, which
- * carries the provenance of every successful simulation, keeps the latest one
- * of each panel, and names the version of sbmlsim, the engine and the short
- * hash of the model of those answers, so the line says what the page shows and
- * not what the service happens to run, and it does not grow with the moves of
- * a knob.
+ * The citation, the DOI and the licenses of the declaration. The versions which
+ * simulated are named in the information view: the shell listens to
+ * `sbmlsim-result` of its panels, which carries the provenance of every
+ * successful simulation, keeps the latest one of each panel, and names the
+ * version of sbmlsim, the engine and the short hash of the model of those
+ * answers, so the line says what the page shows and not what the service
+ * happens to run, and it does not grow with the moves of a knob. The footer
+ * does not repeat that line: it would appear under the citation with the first
+ * run and say again what the run lines and the page around the app say.
  *
  * ## A failure
  *
@@ -187,6 +189,7 @@ import ResetButton from './ResetButton.ce.vue'
 import ScenarioControl from './ScenarioControl.ce.vue'
 import {
   drawableKnob,
+  drivesText,
   keepControlKeys,
   knobValueText,
   ownValue,
@@ -618,10 +621,12 @@ function captionOf(label: string): string {
 const simulatedHeld = computed<boolean>(() => switching.value || awaiting.value.size > 0)
 
 /**
- * The versions which simulated what the page shows, as the footer names them:
+ * The versions which simulated what the page shows, as the information view names them:
  * none while the app of a variant cannot be read, whose figures of the variant
  * before are not drawn, and the answers of the variant which is drawn again
- * when the reader returns to it.
+ * when the reader returns to it. The footer of a page does not repeat them: the
+ * run lines of the card and of every panel name the engine of a run, and the
+ * page which hosts the app states its versions below it (#38).
  */
 const simulatedShown = computed<string>(() => (switchFailure.value === null ? simulated.value : ''))
 
@@ -851,14 +856,6 @@ function clearSelection(): void {
 }
 
 /**
- * Whether the panels of the page are drawn as a wall of readouts.
- *
- * A page which draws the figure of its model carries the switch of the axis, the reset and the
- * line of the run above its grid, so its panels show their head and their figure alone.
- */
-const compactPanels = computed<boolean>(() => figure.value !== null)
-
-/**
  * Get the attribute `values` of a panel of the page.
  *
  * @param id the id of the panel
@@ -907,10 +904,13 @@ function drivesId(knob: PanelAxis): string {
  * Get the text which says which panels a shared control sets.
  *
  * @param one the shared knob
- * @returns the titles of its panels, in the order of the page
+ * @returns the titles of its panels, each once and a few of them at most (`drivesText`)
  */
-function drivesText(one: SharedKnob): string {
-  return `Sets ${one.panels.map((panel) => panel.title).join(', ')}`
+function drivesOf(one: SharedKnob): string {
+  return drivesText(
+    one.panels.map((panel) => panel.title),
+    current.value?.panels.length ?? 0,
+  )
 }
 
 /**
@@ -982,8 +982,8 @@ const drawsShown = computed<number | ''>(() => {
  * Whether the draws control is drawn: not once every placed panel which ran reports no draw, which
  * is a model with no uncertainty, where the control could only say zero. Before the first run it
  * is drawn without its text (`unread`), so the card does not change its height when it answers.
- * A page which shows no panel, a figure before a click on it, has no draws and keeps no room for
- * them between the switch and the Reset.
+ * A page which shows no panel and draws no figure has no draws and keeps no room for them between
+ * the switch and the Reset.
  */
 const drawsKnown = computed<boolean>(() => {
   if (placed.value.length === 0) {
@@ -992,6 +992,18 @@ const drawsKnown = computed<boolean>(() => {
   const ran = ranDraws.value
   return ran.length === 0 || ran.some((one) => one > 0) || drawsAll.value !== undefined
 })
+
+/**
+ * Whether the draws control keeps its room in the card whatever it shows: on a page which draws
+ * the figure of its model, whose panels come and go with every part a reader picks, so neither
+ * the first pick nor a part of a model without uncertainty moves the Reset and the comparison
+ * controls after it (#36). Before a pick the field is drawn idle and empty, as the controls beside
+ * it are, and where the panels of a pick report no draw it keeps its room unseen (`absent`).
+ */
+const drawsHeld = computed<boolean>(() => figure.value !== null)
+
+/** Whether the draws control waits for a pick: a page with a figure which shows no panel yet. */
+const drawsIdle = computed<boolean>(() => drawsHeld.value && placed.value.length === 0)
 
 const drawsField = useTemplateRef<HTMLInputElement>('drawsField')
 
@@ -1690,7 +1702,7 @@ watch(
 )
 
 // a panel which leaves the screen answers no more: a switch of the variant does not await it
-// and the footer does not name its versions
+// and the information view does not name its versions
 watch(placed, (now) => {
   const on = new Set(now)
   if ([...awaiting.value].some((id) => !on.has(id))) {
@@ -1868,7 +1880,7 @@ onBeforeUnmount(() => {
           <!-- hidden, so a screen reader hears the text once, as the description of its
                control, and not again after the controls; aria-describedby reads it -->
           <p v-for="one of sharedKnobs" :id="drivesId(one.knob)" :key="one.knob.id" hidden>
-            {{ drivesText(one) }}
+            {{ drivesOf(one) }}
           </p>
         </div>
       </div>
@@ -1910,7 +1922,14 @@ onBeforeUnmount(() => {
             </li>
           </ul>
         </template>
-        <p v-if="simulatedShown !== ''" class="simulated">{{ simulatedShown }}</p>
+        <p
+          v-if="simulatedShown !== ''"
+          class="simulated"
+          :class="{ held: simulatedHeld }"
+          :aria-hidden="simulatedHeld ? 'true' : undefined"
+        >
+          {{ simulatedShown }}
+        </p>
         <p v-if="runLine !== ''" class="information-run" part="information-run">{{ runLine }}</p>
         <!-- what the page which hosts the element adds to this view: the notices of the
              components it is built of, which belong next to the licenses of the model and not
@@ -1949,10 +1968,14 @@ onBeforeUnmount(() => {
               <span>logarithmic y</span>
             </label>
             <label
-              v-show="drawsKnown"
+              v-show="drawsKnown || drawsHeld"
               class="setting draws-setting"
               part="settings-draws"
-              :class="{ unread: drawsShown === '' }"
+              :class="{
+                unread: drawsShown === '' && !drawsHeld,
+                idle: drawsIdle,
+                absent: drawsHeld && !drawsIdle && !drawsKnown,
+              }"
             >
               <span>draws</span>
               <input
@@ -1967,7 +1990,7 @@ onBeforeUnmount(() => {
                 part="settings-draws-input"
                 title="The draws of the uncertainty of every plot, 0 is no band; empty goes back to the attribute"
                 :value="drawsShown"
-                :disabled="switching"
+                :disabled="switching || drawsIdle"
                 @change="onDrawsAll($event)"
               />
             </label>
@@ -2072,7 +2095,6 @@ onBeforeUnmount(() => {
                 :log.attr="logOfPanels"
                 :heading-level="panelLevel"
                 :size="current.size === 'small' ? 'small' : 'regular'"
-                :compact.prop="compactPanels"
                 :variant="variantOfPanels"
                 :values.attr="valuesOf(one)"
                 :head.attr="headOf(one)"
@@ -2108,14 +2130,6 @@ onBeforeUnmount(() => {
             >
           </template>
           <span v-if="app.licenses.length > 0">{{ app.licenses.join(', ') }}</span>
-        </p>
-        <p
-          v-if="simulatedShown !== ''"
-          class="simulated"
-          :class="{ held: simulatedHeld }"
-          :aria-hidden="simulatedHeld ? 'true' : undefined"
-        >
-          {{ simulatedShown }}
         </p>
       </footer>
     </template>
@@ -2749,6 +2763,18 @@ onBeforeUnmount(() => {
 
 .setting.unread {
   visibility: hidden;
+}
+
+/* the draws of a page with a figure keep their room where its panels report none (`drawsHeld`
+   in the script), at every width, so a pick moves nothing in the card */
+.setting.absent {
+  visibility: hidden;
+}
+
+/* the draws of a page with a figure before a pick: idle as the Clear selection and the Freeze
+   beside them, which the hint of the card explains */
+.setting.idle {
+  opacity: 0.6;
 }
 
 /* the draws control is counted where the card measures whether its comparison controls fit its
