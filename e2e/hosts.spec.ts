@@ -1990,14 +1990,18 @@ test.describe('the app shell', () => {
     tabs: { title: string; left: number; right: number }[]
     left: number
     right: number
+    scroll: number
+    cut: { start: number; end: number }
+    mask: string
     start: boolean
     end: boolean
     steps: string[]
   }> {
     return app.evaluate((element) => {
       const root = element.shadowRoot
-      const nav = root?.querySelector('.nav')
+      const nav = root?.querySelector<HTMLElement>('.nav')
       const box = nav?.getBoundingClientRect()
+      const style = nav === null || nav === undefined ? null : getComputedStyle(nav)
       return {
         tabs: [...(nav?.querySelectorAll('.tab') ?? [])].map((tab) => {
           const it = tab.getBoundingClientRect()
@@ -2005,6 +2009,12 @@ test.describe('the app shell', () => {
         }),
         left: box?.left ?? 0,
         right: box?.right ?? 0,
+        scroll: nav?.scrollLeft ?? 0,
+        cut: {
+          start: Number.parseFloat(style?.getPropertyValue('--_nav-cut-start') ?? '') || 0,
+          end: Number.parseFloat(style?.getPropertyValue('--_nav-cut-end') ?? '') || 0,
+        },
+        mask: style?.maskImage ?? '',
         start: nav?.classList.contains('more-start') ?? false,
         end: nav?.classList.contains('more-end') ?? false,
         steps: [...(root?.querySelectorAll('.nav-step') ?? [])].map(
@@ -2014,82 +2024,163 @@ test.describe('the app shell', () => {
     })
   }
 
-  test('steps a row of six tabs on a phone by whole tabs, between two buttons', async ({
+  /** The row once its scroll, smooth or snapping, has come to rest. */
+  async function restingRow(app: Locator): ReturnType<typeof tabRow> {
+    let before = await tabRow(app)
+    for (let tries = 0; tries < 40; tries += 1) {
+      await app.page().waitForTimeout(150)
+      const now = await tabRow(app)
+      if (Math.abs(now.scroll - before.scroll) < 0.5) {
+        return now
+      }
+      before = now
+    }
+    throw new Error('the row of the tabs does not come to rest')
+  }
+
+  /**
+   * Check that a row at rest shows no cut title: the drawn part of the view starts with a whole
+   * tab at the start of the view and ends with the last whole tab, and every tab is drawn whole or
+   * not at all, by a mask which is transparent where a tab is cut.
+   */
+  function noCutTitle(row: Awaited<ReturnType<typeof tabRow>>, where: string): void {
+    const whole = row.tabs.filter((one) => one.left >= row.left - 1 && one.right <= row.right + 1)
+    const first = whole[0]
+    const last = whole.at(-1)
+    expect(first, where).toBeDefined()
+    expect(last, where).toBeDefined()
+    // the drawn part is exactly the whole tabs
+    expect(row.left + row.cut.start, where).toBeCloseTo(first?.left ?? 0, 0)
+    expect(row.right - row.cut.end, where).toBeCloseTo(last?.right ?? 0, 0)
+    // at rest at a stop: the first whole tab begins at the start of the view, beside the button
+    expect(first?.left ?? 0, where).toBeCloseTo(row.left, 0)
+    // a cut tab lies wholly in the hidden part, which the mask draws transparent
+    for (const one of row.tabs) {
+      const drawn =
+        one.left >= row.left + row.cut.start - 1 && one.right <= row.right - row.cut.end + 1
+      const hidden =
+        one.right <= row.left + row.cut.start + 1 || one.left >= row.right - row.cut.end - 1
+      expect(drawn || hidden, `${where}: ${one.title}`).toBe(true)
+    }
+    expect(row.mask, where).toMatch(/transparent|rgba\(0, 0, 0, 0\)/)
+  }
+
+  for (const width of [390, 320]) {
+    test(`steps a row of six tabs by whole tabs at ${String(width)} px, and shows no cut title`, async ({
+      page,
+    }) => {
+      await sixTabs(page)
+      await page.setViewportSize({ width, height: 844 })
+      const app = await openApp(page)
+      await expect(app.locator('.nav .tab')).toHaveCount(6)
+      const [back, forward] = await app.locator('.nav-step').all()
+      if (back === undefined || forward === undefined) {
+        throw new Error('the row has no buttons')
+      }
+      await expect(back).toBeVisible()
+      await expect(forward).toBeVisible()
+      await expect(back).toHaveAttribute('aria-disabled', 'true')
+      await expect(forward).not.toHaveAttribute('aria-disabled')
+      let row = await restingRow(app)
+      expect(row.end).toBe(true)
+      noCutTitle(row, 'at the start')
+      // forward to the end, every step at a stop with no cut title
+      const seen = new Set<string>()
+      const note = (): void => {
+        for (const one of row.tabs) {
+          if (one.left >= row.left - 1 && one.right <= row.right + 1) {
+            seen.add(one.title)
+          }
+        }
+      }
+      note()
+      for (let step = 1; step < 8 && row.end; step += 1) {
+        await forward.click()
+        row = await restingRow(app)
+        noCutTitle(row, `forward ${String(step)}`)
+        note()
+      }
+      // every tab was shown whole on the way, and the last one ends the view
+      expect(seen.size).toBe(6)
+      expect(row.end).toBe(false)
+      expect(row.tabs.at(-1)?.right ?? 0).toBeLessThanOrEqual(row.right + 1)
+      await expect(forward).toHaveAttribute('aria-disabled', 'true')
+      await expect(back).not.toHaveAttribute('aria-disabled')
+      // and back to the start
+      for (let step = 1; step < 8 && row.start; step += 1) {
+        await back.click()
+        row = await restingRow(app)
+        noCutTitle(row, `back ${String(step)}`)
+      }
+      expect(row.start).toBe(false)
+      expect(row.tabs[0]?.left ?? 0).toBeCloseTo(row.left, 0)
+      // the page does not scroll sideways
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    })
+
+    test(`comes to rest on whole tabs after a swipe at ${String(width)} px`, async ({
+      browser,
+    }) => {
+      // a phone, whose touch screen the swipe is made on
+      const context = await browser.newContext({
+        viewport: { width, height: 844 },
+        hasTouch: true,
+        isMobile: true,
+      })
+      const page = await context.newPage()
+      await sixTabs(page)
+      const app = await openApp(page)
+      const box = await app.locator('.nav').boundingBox()
+      if (box === null) {
+        throw new Error('the row has no box')
+      }
+      // a finger swipes the row by distances which end inside a tab, both ways
+      const client = await page.context().newCDPSession(page)
+      const rests = new Set<number>()
+      const y = box.y + box.height / 2
+      for (const distance of [-70, -45, -150, 60, 110]) {
+        const x = box.x + box.width / 2 - distance / 2
+        await client.send('Input.dispatchTouchEvent', {
+          type: 'touchStart',
+          touchPoints: [{ x, y }],
+        })
+        for (let step = 1; step <= 8; step += 1) {
+          await client.send('Input.dispatchTouchEvent', {
+            type: 'touchMove',
+            touchPoints: [{ x: x + (distance * step) / 8, y }],
+          })
+        }
+        await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+        const row = await restingRow(app)
+        noCutTitle(row, `swipe ${String(distance)}`)
+        rests.add(Math.round(row.scroll))
+      }
+      // the swipes moved the row, to more than one place
+      expect(rests.size).toBeGreaterThan(1)
+      await context.close()
+    })
+  }
+
+  test('moves through the tabs with the keyboard, which skips the buttons and shows each whole', async ({
     page,
   }) => {
     await sixTabs(page)
     await page.setViewportSize({ width: 390, height: 844 })
     const app = await openApp(page)
-    await expect(app.locator('.nav .tab')).toHaveCount(6)
-    const [back, forward] = await app.locator('.nav-step').all()
-    if (back === undefined || forward === undefined) {
-      throw new Error('the row has no buttons')
-    }
-    await expect(back).toBeVisible()
-    await expect(forward).toBeVisible()
-    await expect(back).toHaveAttribute('aria-disabled', 'true')
-    await expect(forward).not.toHaveAttribute('aria-disabled')
-    /** The px of an edge a fade covers, as the style draws it. */
-    const FADE = 32
-    // every step brings a tab to the edge it came from just clear of the fade, until the end
-    let row = await tabRow(app)
-    expect(row.end).toBe(true)
-    const titles: string[] = []
-    for (let step = 0; step < 6 && row.end; step += 1) {
-      await forward.click()
-      await expect.poll(async () => (await tabRow(app)).start).toBe(true)
-      // the smooth scroll of the row settles
-      await page.waitForTimeout(600)
-      row = await tabRow(app)
-      const first = row.tabs.find((one) => one.right > row.left + FADE + 1)
-      if (row.end) {
-        // no title is cut by the fade of the start: the first one in view begins clear of it
-        expect(first?.left ?? 0).toBeGreaterThanOrEqual(row.left + FADE - 1)
-      }
-      titles.push(first?.title ?? '')
-    }
-    // the last tab is reached, and the button of the end has nothing left to do
-    expect(row.end).toBe(false)
-    expect(row.tabs.at(-1)?.right ?? 0).toBeLessThanOrEqual(row.right + 1)
-    await expect(forward).toHaveAttribute('aria-disabled', 'true')
-    await expect(back).not.toHaveAttribute('aria-disabled')
-    expect(titles.length).toBeGreaterThan(0)
-    // and back to the start, where the first tab is whole again
-    for (let step = 0; step < 6 && row.start; step += 1) {
-      await back.click()
-      await page.waitForTimeout(600)
-      row = await tabRow(app)
-    }
-    expect(row.start).toBe(false)
-    expect(row.tabs[0]?.left ?? 0).toBeGreaterThanOrEqual(row.left - 1)
-    // the buttons are no stop of the keyboard, which moves through the tabs and shows each one
-    // whole, clear of the fades
+    const titles = (await tabRow(app)).tabs.map((one) => one.title)
     await app.locator('.nav .tab').first().focus()
-    for (let tab = 1; tab < 6; tab += 1) {
+    for (let tab = 1; tab < titles.length; tab += 1) {
       await page.keyboard.press('Tab')
-      await page.waitForTimeout(600)
-      const focused = await app.evaluate((element) => {
-        const root = element.shadowRoot
-        const one = root?.activeElement
-        const nav = root?.querySelector('.nav')
-        const box = nav?.getBoundingClientRect()
-        const it = one?.getBoundingClientRect()
-        const start = nav?.classList.contains('more-start') === true ? 32 : 0
-        const end = nav?.classList.contains('more-end') === true ? 32 : 0
-        return {
-          title: one?.textContent.trim() ?? '',
-          inside:
-            box !== undefined &&
-            it !== undefined &&
-            it.left >= box.left + start - 1 &&
-            it.right <= box.right - end + 1,
-        }
-      })
-      expect(focused.title).toBe(row.tabs[tab]?.title)
-      expect(focused.inside, focused.title).toBe(true)
+      const row = await restingRow(app)
+      const focused = await app.evaluate(
+        (element) => element.shadowRoot?.activeElement?.textContent.trim() ?? '',
+      )
+      expect(focused).toBe(titles[tab])
+      const it = row.tabs[tab]
+      expect(it?.left ?? 0, focused).toBeGreaterThanOrEqual(row.left + row.cut.start - 1)
+      expect(it?.right ?? 0, focused).toBeLessThanOrEqual(row.right - row.cut.end + 1)
+      noCutTitle(row, focused)
     }
-    // the page does not scroll sideways
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   })
 
   test('draws no buttons of the row where every tab fits', async ({ page }) => {

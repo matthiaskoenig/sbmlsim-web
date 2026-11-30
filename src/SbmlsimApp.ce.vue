@@ -182,7 +182,7 @@ import type {
 } from './contract'
 import KnobControl from './KnobControl.ce.vue'
 import { cardLevels } from './columns'
-import { tabStep } from './geometry'
+import { tabReveal, tabStep, tabWindow } from './geometry'
 import ResetButton from './ResetButton.ce.vue'
 import ScenarioControl from './ScenarioControl.ce.vue'
 import {
@@ -371,11 +371,14 @@ watch(
  * Where their titles on one line are wider than the app, a title breaks onto a second line of
  * its tab instead (`navWrap`), so a phone shows every tab of an app of a few pages and cuts off
  * none, the last one included. Only where even that is wider than the app, many pages on a
- * phone, do the titles keep one line and the row scrolls sideways (`navScroll`): a button at
- * either end of it steps it by whole tabs, drawn as one with nothing to do where no tab lies
- * beyond its end, and an edge with tabs beyond it fades out (`navMore`), so a reader sees that
- * the row goes on and how to get there. The current tab is scrolled clear of the fades whenever
- * the page changes, and so is a tab the keyboard moves to.
+ * phone, do the titles keep one line and the row scrolls sideways (`navScroll`) between a
+ * button at either end of it, which steps it by whole tabs and is drawn as one with nothing to do
+ * where no tab lies beyond its end (`navMore`). The row comes to rest only where a tab begins at
+ * its start, whether a button, a finger or the wheel scrolled it (`tabStops`, a snap of every
+ * tab, with room after the last one, `navRoom`), and only the tabs wholly in view are drawn
+ * (`navCut`): a
+ * title is shown whole or not at all, and never as cut text. The current tab is scrolled into
+ * view whenever the page changes, and so is a tab the keyboard moves to.
  */
 const nav = useTemplateRef<HTMLElement>('nav')
 /** Whether tabs lie beyond the start and beyond the end of the row of the tabs. */
@@ -384,18 +387,40 @@ const navMore = ref({ start: false, end: false })
 const navWrap = ref(false)
 /** Whether the row of the tabs scrolls, with a button at either end which steps it. */
 const navScroll = ref(false)
-/** The width of the fade at an edge of the row with more tabs, in px, which the style takes. */
-const NAV_FADE = 32
+/** The px of the view of a row which scrolls hidden at its start and its end, the tabs it cuts. */
+const navCut = ref({ start: 0, end: 0 })
+/**
+ * The room after the last tab of a row which scrolls, in px: enough for the last view of whole
+ * tabs to begin at the start of the row as every other view does, so the row always shows its
+ * tabs from its start and leaves what is free at its end.
+ */
+const navRoom = ref(0)
 /** The px of a scroll within which an edge counts as reached, the fraction of a scaled screen. */
 const NAV_EDGE = 1
 
-/** Read whether the row of the tabs goes on beyond either of its edges. */
+/** The tabs of the row, in px of the content of the row which scrolls, from its start. */
+function navTabs(row: HTMLElement): { left: number; right: number }[] {
+  const origin = row.getBoundingClientRect().left + row.clientLeft - row.scrollLeft
+  return [...row.querySelectorAll<HTMLElement>('.tab')].map((one) => {
+    const box = one.getBoundingClientRect()
+    return { left: box.left - origin, right: box.right - origin }
+  })
+}
+
+/** Read whether the row of the tabs goes on beyond either of its edges, and which tabs it cuts. */
 function measureNav(): void {
   const row = nav.value
   const start = row !== null && row.scrollLeft > NAV_EDGE
   const end = row !== null && row.scrollLeft + row.clientWidth < row.scrollWidth - NAV_EDGE
   if (start !== navMore.value.start || end !== navMore.value.end) {
     navMore.value = { start, end }
+  }
+  const cut =
+    row !== null && navScroll.value
+      ? tabWindow(navTabs(row), row.scrollLeft, row.clientWidth)
+      : { start: 0, end: 0 }
+  if (cut.start !== navCut.value.start || cut.end !== navCut.value.end) {
+    navCut.value = cut
   }
 }
 
@@ -427,32 +452,46 @@ function fitNav(): void {
   bar.classList.toggle('scrolls', scroll)
   navWrap.value = wrap
   navScroll.value = scroll
+  let room = 0
+  if (scroll) {
+    const tabs = navTabs(row)
+    const end = tabs.at(-1)?.right ?? 0
+    const width = row.clientWidth
+    const last = tabs.find((one) => end - one.left <= width + NAV_EDGE)
+    const gap = Number.parseFloat(getComputedStyle(row).columnGap) || 0
+    room = last === undefined ? 0 : Math.max(0, width - (end - last.left) - gap)
+  }
+  // set at once as well, so the end of the row is where it is before the next render
+  row.style.setProperty('--_nav-room', `${String(room)}px`)
+  navRoom.value = room
   measureNav()
 }
 
+/** The most the row of the tabs scrolls. */
+function navMax(row: HTMLElement): number {
+  return Math.max(0, row.scrollWidth - row.clientWidth)
+}
+
 /**
- * Scroll a tab clear of the fades of the row, where it lies under one or beyond it.
+ * Scroll a tab wholly into view, at a stop of the row (`tabReveal`).
  *
  * @param tab the tab, the current one where none is given
  */
 function revealTab(tab?: HTMLElement): void {
   const row = nav.value
   const one = tab ?? row?.querySelector<HTMLElement>('.tab[aria-current=page]') ?? null
-  if (row === null || one === null) {
+  if (row === null || one === null || !navScroll.value) {
     return
   }
-  const box = row.getBoundingClientRect()
-  const edges = one.getBoundingClientRect()
-  if (edges.left < box.left + NAV_FADE) {
-    row.scrollLeft += edges.left - box.left - NAV_FADE
-  } else if (edges.right > box.right - NAV_FADE) {
-    row.scrollLeft += edges.right - box.right + NAV_FADE
+  const index = [...row.querySelectorAll('.tab')].indexOf(one)
+  const left = tabReveal(navTabs(row), index, row.scrollLeft, row.clientWidth, navMax(row))
+  if (Math.abs(left - row.scrollLeft) > NAV_EDGE) {
+    row.scrollTo({ left })
   }
 }
 
 /**
- * Take a tab the keyboard moved to, which the browser scrolls into the row but may leave under a
- * fade.
+ * Take a tab the keyboard moved to, which the browser scrolls into the row anywhere.
  *
  * @param event the `focusin` of the row
  */
@@ -463,7 +502,7 @@ function onNavFocus(event: FocusEvent): void {
 }
 
 /**
- * Step the row of the tabs by whole tabs (`tabStep`), towards its end or its start.
+ * Step the row of the tabs by a view of whole tabs (`tabStep`), towards its end or its start.
  *
  * @param forward whether the step goes towards the end of the row
  */
@@ -472,12 +511,9 @@ function stepNav(forward: boolean): void {
   if (row === null) {
     return
   }
-  const tabs = [...row.querySelectorAll<HTMLElement>('.tab')].map((one) =>
-    one.getBoundingClientRect(),
-  )
-  const by = tabStep(tabs, row.getBoundingClientRect(), NAV_FADE, forward)
-  if (by !== 0) {
-    row.scrollBy({ left: by })
+  const left = tabStep(navTabs(row), row.scrollLeft, row.clientWidth, navMax(row), forward)
+  if (Math.abs(left - row.scrollLeft) > NAV_EDGE) {
+    row.scrollTo({ left })
   }
 }
 
@@ -1728,7 +1764,11 @@ onBeforeUnmount(() => {
             ref="nav"
             class="nav"
             :class="{ 'more-start': navMore.start, 'more-end': navMore.end, wrap: navWrap }"
-            :style="{ '--_nav-fade': `${NAV_FADE}px` }"
+            :style="{
+              '--_nav-cut-start': `${navCut.start}px`,
+              '--_nav-cut-end': `${navCut.end}px`,
+              '--_nav-room': `${navRoom}px`,
+            }"
             part="nav"
             aria-label="Pages"
             @scroll.passive="measureNav()"
@@ -2163,9 +2203,8 @@ onBeforeUnmount(() => {
 }
 
 /* one line of tabs, which scrolls sideways where it is wider than the bar (`nav` in the
- * script): it has no scroll bar, which would draw under the line of the current tab, and an
- * edge beyond which tabs lie fades out instead, a mask and no colour (a mask reads only the
- * alpha of its `black`), so it fades into any background in either scheme */
+ * script): it has no scroll bar, which would draw under the line of the current tab, and the
+ * buttons beside it say that it goes on */
 .nav {
   display: flex;
   flex: 0 1 auto;
@@ -2182,34 +2221,30 @@ onBeforeUnmount(() => {
   }
 }
 
-/* an edge with tabs beyond it hides what lies under it and fades in only at its inner end: the
- * buttons step the row by whole tabs to that end (`tabStep`), so a title is shown whole or not at
- * all and never as cut text, and a title a finger scrolled under it fades out beside the button
- * which steps there */
-.nav.more-start {
+/* a row which scrolls comes to rest only where a tab begins at its start, and draws only the tabs
+ * wholly in view (`navCut` in the script): what lies beyond the
+ * first and the last of them is hidden, a mask of no colour, so a title is shown whole or not at
+ * all and never as cut text, whether a button, a finger or the wheel scrolled it */
+.tabs.scrolls .nav {
+  scroll-snap-type: x mandatory;
   mask-image: linear-gradient(
     to right,
-    transparent calc(var(--_nav-fade) - 12px),
-    black var(--_nav-fade)
+    transparent var(--_nav-cut-start),
+    black var(--_nav-cut-start),
+    black calc(100% - var(--_nav-cut-end)),
+    transparent calc(100% - var(--_nav-cut-end))
   );
 }
 
-.nav.more-end {
-  mask-image: linear-gradient(
-    to left,
-    transparent calc(var(--_nav-fade) - 12px),
-    black var(--_nav-fade)
-  );
+.tabs.scrolls .tab {
+  scroll-snap-align: start;
 }
 
-.nav.more-start.more-end {
-  mask-image: linear-gradient(
-    to right,
-    transparent calc(var(--_nav-fade) - 12px),
-    black var(--_nav-fade),
-    black calc(100% - var(--_nav-fade)),
-    transparent calc(100% - var(--_nav-fade) + 12px)
-  );
+/* the room after the last tab, so the last view of the row begins with a whole tab as well */
+.tabs.scrolls .nav::after {
+  flex: none;
+  width: var(--_nav-room);
+  content: '';
 }
 
 /* the buttons which step a row of tabs which scrolls (`navScroll` in the script), one at either
