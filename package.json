@@ -1,6 +1,6 @@
 {
   "name": "sbmlsim-web",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "description": "Vue components which render the interactive panels of an SBML model served by sbmlsim",
   "keywords": [
     "sbml",
