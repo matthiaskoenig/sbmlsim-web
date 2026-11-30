@@ -482,3 +482,34 @@ export function hostValues(text: string | undefined): HostValues {
 export function ownValue(values: Record<string, number>, id: string): number | undefined {
   return Object.hasOwn(values, id) ? values[id] : undefined
 }
+
+/** The most titles the description of a shared control names before it counts the rest. */
+export const DRIVES_NAMED = 3
+
+/**
+ * Write what a shared control of a page sets, which a screen reader reads as its description.
+ *
+ * The control is described by the titles of the panels it sets, each title once (two panels of
+ * one title, the parts of a drawing of one organ, are not named twice), and at most
+ * `DRIVES_NAMED` of them: a control which sets every panel of a page says so and counts them,
+ * since a page of a figure has dozens of them and a reader hears the description on every focus
+ * of the control (#35), and one which sets more than that but not all names the first and counts
+ * the others.
+ *
+ * @param titles the titles of the panels the control sets, in the order of the page
+ * @param onPage the number of panels of the page
+ * @returns the description, e.g. `Sets Plasma, Urine`, `Sets all 31 plots of this page` or
+ *   `Sets liver, kidney, heart and 4 other plots`
+ */
+export function drivesText(titles: string[], onPage: number): string {
+  const distinct = [...new Set(titles.map((one) => one.trim()).filter((one) => one !== ''))]
+  if (distinct.length <= DRIVES_NAMED) {
+    return `Sets ${distinct.join(', ')}`
+  }
+  if (titles.length >= onPage) {
+    return `Sets all ${String(titles.length)} plots of this page`
+  }
+  const named = distinct.slice(0, DRIVES_NAMED)
+  const others = titles.filter((one) => !named.includes(one.trim())).length
+  return `Sets ${named.join(', ')} and ${String(others)} other ${others === 1 ? 'plot' : 'plots'}`
+}

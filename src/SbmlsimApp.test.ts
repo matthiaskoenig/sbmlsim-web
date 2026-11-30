@@ -281,6 +281,21 @@ function part(element: AppElement, selector: string): Element {
   return found
 }
 
+/**
+ * Get the versions which simulated what the shell shows, which the information view names: the
+ * test opens it, which stops the panels, so it reads them last.
+ */
+async function versions(element: AppElement): Promise<string> {
+  ;(part(element, '.information-tab') as HTMLButtonElement).click()
+  await settled()
+  return element.shadowRoot.querySelector('.information .simulated')?.textContent ?? ''
+}
+
+/** Get the line of the last run of the settings card, which a switch of the variant dims. */
+function runLine(element: AppElement): Element {
+  return part(element, '[part=settings-run]')
+}
+
 /** Get the panels the shell placed, by their `panel` attribute. */
 function panels(element: AppElement): string[] {
   return [...element.shadowRoot.querySelectorAll('sbmlsim-panel')].map(
@@ -479,7 +494,7 @@ describe('the shell of an app', () => {
     expect(panels(none)).toEqual(['panelA'])
   })
 
-  it('shows the citation, the DOI, the licenses and the versions which simulated', async () => {
+  it('shows the citation, the DOI and the licenses, and the versions which simulated in the information', async () => {
     const element = await shell()
     const footer = part(element, '.footer')
     expect(footer.textContent).toContain('Author et al. (2026)')
@@ -487,7 +502,11 @@ describe('the shell of an app', () => {
     const link = part(element, '.footer a')
     expect(link.getAttribute('href')).toBe('https://doi.org/10.5281/zenodo.0000000')
     expect(link.textContent).toBe('10.5281/zenodo.0000000')
-    const simulated = part(element, '.simulated').textContent
+    // the footer does not repeat the versions, which the run lines and the page around the app
+    // name, so it does not grow under the citation with the first run (#38)
+    expect(footer.textContent).not.toContain('sbmlsim 1.2.3')
+    expect(footer.querySelector('.simulated')).toBeNull()
+    const simulated = await versions(element)
     expect(simulated).toContain('sbmlsim 1.2.3')
     expect(simulated).toContain('engineA')
     expect(simulated).toContain('model cccccccc')
@@ -633,7 +652,7 @@ describe('the shell of an app', () => {
     expect(heard).toEqual([{ page: 'pageB' }, { page: 'pageA' }])
   })
 
-  it('keeps one answer per panel for the footer however many simulations ran', async () => {
+  it('keeps one answer per panel for the versions however many simulations ran', async () => {
     const element = await shell()
     const panel = part(element, 'sbmlsim-panel')
     const answer = (sha: string): CustomEvent =>
@@ -647,8 +666,8 @@ describe('the shell of an app', () => {
     }
     panel.dispatchEvent(answer('e'.repeat(64)))
     await settled()
-    // the latest answer of the panel is what the footer names, and the first ones are gone
-    const text = part(element, '.simulated').textContent
+    // the latest answer of the panel is what the information names, and the first ones are gone
+    const text = await versions(element)
     expect(text).toContain('model eeeeeeee')
     expect(text).not.toContain('dddddddd')
     expect(text).not.toContain('cccccccc')
@@ -1258,11 +1277,8 @@ describe('the variant of the app', () => {
         one.textContent.trim(),
       ),
     ).toEqual(['Switching to Variant A …', 'Switching to Variant B …'])
-    // the provenance line of the answers of the variant before stays, dimmed and hidden from a reader
-    const line = part(element, '.simulated')
-    expect(line.textContent).toContain(`model ${'c'.repeat(8)}`)
-    expect(line.classList.contains('held')).toBe(true)
-    expect(line.getAttribute('aria-hidden')).toBe('true')
+    // the run line of the answers of the variant before stays, dimmed
+    expect(runLine(element).classList.contains('held')).toBe(true)
     for (const id of ['panelB', 'panelC']) {
       const placed = part(element, `sbmlsim-panel[panel="${id}"]`) as HTMLElement
       expect(placed.inert).toBe(true)
@@ -1283,9 +1299,7 @@ describe('the variant of the app', () => {
     // every panel drew its figure of the variant, so the caption is gone, and
     // the provenance line names the answers of the variant, no longer dimmed
     expect(part(element, '.variant .caption').textContent.trim()).toBe('')
-    expect(part(element, '.simulated').classList.contains('held')).toBe(false)
-    expect(part(element, '.simulated').textContent).toContain(`model ${'b'.repeat(8)}`)
-    expect(part(element, '.simulated').textContent).not.toContain(`model ${'c'.repeat(8)}`)
+    expect(runLine(element).classList.contains('held')).toBe(false)
     expect(grid.getAttribute('aria-busy')).toBe('false')
     // one declaration and one run per panel, both of the variant
     for (const id of ['panelB', 'panelC']) {
@@ -1296,6 +1310,9 @@ describe('the variant of the app', () => {
       ])
       expect(asked[1]?.body?.variant).toBe('variantB')
     }
+    const named = await versions(element)
+    expect(named).toContain(`model ${'b'.repeat(8)}`)
+    expect(named).not.toContain(`model ${'c'.repeat(8)}`)
   })
 
   it('keeps the provenance line of the variant before, dimmed, while the runs of the new one are pending', async () => {
@@ -1306,9 +1323,8 @@ describe('the variant of the app', () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
     await settled()
     expect(attributeOf(element, 'panelB', 'variant')).toBe('variantB')
-    const line = part(element, '.simulated')
-    expect(line.textContent).toContain(`model ${'c'.repeat(8)}`)
-    expect(line.classList.contains('held')).toBe(true)
+    expect(runLine(element).classList.contains('held')).toBe(true)
+    expect(await versions(element)).toContain(`model ${'c'.repeat(8)}`)
   })
 
   it('drops the answer of a panel whose run of the variant fails from the provenance line', async () => {
@@ -1336,10 +1352,10 @@ describe('the variant of the app', () => {
     await settled()
     // the switch is done: panel C answered, panel B failed and holds no answer
     expect(part(element, '.variant .caption').textContent.trim()).toBe('')
-    const line = part(element, '.simulated')
-    expect(line.classList.contains('held')).toBe(false)
-    expect(line.textContent).toContain(`model ${'d'.repeat(8)}`)
-    expect(line.textContent).not.toContain(`model ${'c'.repeat(8)}`)
+    expect(runLine(element).classList.contains('held')).toBe(false)
+    const named = await versions(element)
+    expect(named).toContain(`model ${'d'.repeat(8)}`)
+    expect(named).not.toContain(`model ${'c'.repeat(8)}`)
   })
 
   it('draws no panel of the variant before when the app of a variant cannot be read', async () => {
@@ -1352,8 +1368,7 @@ describe('the variant of the app', () => {
     )
     expect(part(element, '.grid').classList.contains('switching')).toBe(true)
     expect(attributeOf(element, 'panelB', 'variant')).toBe('variantA')
-    // the figures of the variant before are cleared, and so is their provenance
-    expect(element.shadowRoot.querySelector('.simulated')).toBeNull()
+    // the figures of the variant before are cleared
     // back on the variant which is drawn, it is drawn again as it was
     const before = calls.length
     await choose(element, 'variantA')
@@ -1458,12 +1473,10 @@ describe('the return paths of a switch of the variant', () => {
   it('shows the provenance of the variant shown again after a failed switch and a return', async () => {
     variantApps = { variantB: null }
     const element = await shell({ page: 'pageB' })
-    const before = part(element, '.simulated').textContent
     await choose(element, 'variantB')
-    expect(element.shadowRoot.querySelector('.simulated')).toBeNull()
     await choose(element, 'variantA')
-    expect(part(element, '.simulated').textContent).toBe(before)
-    expect(part(element, '.simulated').classList.contains('held')).toBe(false)
+    expect(runLine(element).classList.contains('held')).toBe(false)
+    expect(await versions(element)).toContain(`model ${'c'.repeat(8)}`)
   })
 
   it('keeps the caption of a switch whose runs are pending when the reader returns to it from a third variant', async () => {
@@ -1489,7 +1502,7 @@ describe('the return paths of a switch of the variant', () => {
     await choose(element, 'variantB')
     // B is still not drawn: the caption names it and the provenance stays dimmed
     expect(part(element, '.variant .caption').textContent.trim()).toBe('Switching to Variant B …')
-    expect(part(element, '.simulated').classList.contains('held')).toBe(true)
+    expect(runLine(element).classList.contains('held')).toBe(true)
   })
 
   it('keeps a shared value of the variant before as the number the new variant declares', async () => {
@@ -1812,7 +1825,7 @@ describe('the figure of an app', () => {
     await settled()
     expect(panels(element)).toEqual(['glimepiride', 'm1', 'li_gli'])
     expect(part(element, '.variant .caption').textContent.trim()).toBe('')
-    expect(part(element, '.simulated').classList.contains('held')).toBe(false)
+    expect(runLine(element).classList.contains('held')).toBe(false)
     expect(part(element, '.grid').classList.contains('switching')).toBe(false)
   })
 
@@ -1832,7 +1845,7 @@ describe('the figure of an app', () => {
     await new Promise((resolve) => setTimeout(resolve, 400))
     await settled()
     expect(part(element, '.variant .caption').textContent.trim()).toBe('')
-    expect(part(element, '.simulated').classList.contains('held')).toBe(false)
+    expect(runLine(element).classList.contains('held')).toBe(false)
   })
 
   it('names no version of a panel which left the screen', async () => {
@@ -1853,10 +1866,10 @@ describe('the figure of an app', () => {
       )
     }
     await settled()
-    expect(part(element, '.simulated').textContent).toContain('eeeeeeee')
     await clickKey(element, 'li/sub:gli')
-    expect(part(element, '.simulated').textContent).not.toContain('eeeeeeee')
-    expect(part(element, '.simulated').textContent).toContain('dddddddd')
+    const named = await versions(element)
+    expect(named).not.toContain('eeeeeeee')
+    expect(named).toContain('dddddddd')
   })
 
   it('keeps an empty selection at load as nothing shown and the listed ids of a stale one', async () => {
@@ -1904,10 +1917,10 @@ describe('the figure of an app', () => {
       )
     }
     await settled()
-    expect(part(element, '.simulated').classList.contains('held')).toBe(true)
+    expect(runLine(element).classList.contains('held')).toBe(true)
     expect(part(element, '.variant .caption').textContent.trim()).toBe('Switching to Variant B …')
     await clickKey(element, 'li/sub:gli')
-    expect(part(element, '.simulated').classList.contains('held')).toBe(false)
+    expect(runLine(element).classList.contains('held')).toBe(false)
     expect(part(element, '.variant .caption').textContent.trim()).toBe('')
   })
 
@@ -1983,7 +1996,7 @@ describe('the figure of an app', () => {
       await settled()
       expect(simulations().length).toBeGreaterThan(before)
       // the page switch of the scale and the Reset reach the panels as well, which the panels
-      // report as the axis they draw (they are compact under a figure and carry no switch)
+      // report as the axis they draw
       ;(part(element, '.settings input[type=checkbox]') as HTMLInputElement).click()
       await settled()
       expect(axes.get('glimepiride')).toBe(true)
@@ -2080,8 +2093,7 @@ describe('the settings and the information of an app', () => {
   /**
    * Whether a placed panel draws its y axis logarithmic.
    *
-   * The panels of a page which draws a figure are compact and carry no switch of their own, so
-   * the probe is the `sbmlsim-scale` every panel dispatches whenever its axis changes, which is
+   * The probe is the `sbmlsim-scale` every panel dispatches whenever its axis changes, which is
    * what the shell reads too (`collectScale`).
    */
   function logarithmic(element: AppElement, id: string): boolean {
@@ -2095,7 +2107,7 @@ describe('the settings and the information of an app', () => {
     return log
   }
 
-  /** Set the axis of one panel as its own switch does, which a compact panel has not. */
+  /** Set the axis of one panel as its own switch does. */
   async function ownLog(panel: PlacedPanel | undefined, on: boolean): Promise<void> {
     const found = panel as unknown as { setLog?: (on: boolean) => void } | undefined
     if (found?.setLog === undefined) {
@@ -2193,15 +2205,18 @@ describe('the settings and the information of an app', () => {
     }
   })
 
-  it('hides the draws control where no panel ran a draw and shows it again where one did', async () => {
+  it('keeps the room of the draws control where no panel ran a draw and shows it where one did', async () => {
     declared = figured()
     const element = await shell()
     const label = part(element, '.settings [part=settings-draws]') as HTMLElement
-    // the panels of the stub declare no uncertainty and ran no draw
-    expect(label.style.display).toBe('none')
+    // the panels of the stub declare no uncertainty and ran no draw: on a page with a figure the
+    // control is laid out unseen, so the Reset after it does not move (#36)
+    expect(label.style.display).toBe('')
+    expect(label.classList.contains('absent')).toBe(true)
     answer(element, 'glimepiride', { created: '2999-01-01T00:00:00+00:00' }, 16)
     await settled()
     expect(label.style.display).toBe('')
+    expect(label.classList.contains('absent')).toBe(false)
   })
 
   it('shows the draws a panel ran with when it holds the number asked for to its sample', async () => {
@@ -2419,15 +2434,17 @@ describe('the settings and the information of an app', () => {
     expect(to).toEqual([300, 0])
   })
 
-  it('draws the panels of a page which shows a figure as a wall of readouts', async () => {
+  it('draws the panels of a page which shows a figure as the panels of every other page', async () => {
     declared = figured()
     const element = await shell()
     const shadows = placed(element).map((one) => (one as unknown as AppElement).shadowRoot)
     expect(shadows).toHaveLength(2)
-    // the page carries the switch, the reset and the line of the run, so no card repeats them
-    expect(shadows.every((one) => one.querySelector('.options') === null)).toBe(true)
-    expect(shadows.every((one) => one.querySelector('.provenance') === null)).toBe(true)
-    // the page without the figure keeps the controls of every panel
+    // every card of an app has its own switch, its Reset and the line of its run, the ones of a
+    // page with a figure as well, so the pages of one app look alike and no foot row of a card
+    // is left empty (#37)
+    expect(shadows.every((one) => one.querySelector('.options') !== null)).toBe(true)
+    expect(shadows.every((one) => one.querySelector('.provenance') !== null)).toBe(true)
+    expect(shadows.every((one) => one.querySelector('.panel.compact') === null)).toBe(true)
     tabs(element)[1]?.click()
     await settled()
     const plain = (placed(element)[0] as unknown as AppElement).shadowRoot
@@ -2552,28 +2569,40 @@ describe('the settings and the information of an app', () => {
     expect(classes()).toBe(first)
   })
 
-  it('keeps no line of a run and no draws in the card of a page which shows no panel', async () => {
+  it('keeps no line of a run but the room of the draws in the card of a page which shows no panel', async () => {
     declared = figured()
     const element = await shell()
     const line = part(element, '.settings .run') as HTMLElement
     const draws = part(element, '.settings [part=settings-draws]') as HTMLElement
+    const field = part(element, '.settings input[type=number]') as HTMLInputElement
     answer(element, 'glimepiride', { created: '2999-01-01T00:00:00+00:00' }, 16)
     await settled()
     expect(line.style.display).toBe('')
     expect(draws.style.display).toBe('')
-    // nothing selected on the drawing: no panel runs, so the card has no line for a run and no
-    // draws, whose room would hold the Reset apart from the switch
+    expect(field.disabled).toBe(false)
+    // nothing selected on the drawing: no panel runs, so the card has no line for a run, and the
+    // draws are drawn idle in their place, so a pick moves neither the Reset nor the buttons
+    // after it (#36)
     element.setAttribute('selection', '')
     await settled()
     expect(placed(element)).toHaveLength(0)
     expect(line.style.display).toBe('none')
-    expect(draws.style.display).toBe('none')
+    expect(draws.style.display).toBe('')
+    expect(draws.classList.contains('idle')).toBe(true)
+    expect(draws.classList.contains('unread')).toBe(false)
+    expect(field.disabled).toBe(true)
     element.setAttribute('selection', 'li_gli')
     await settled()
+    // the pick waits for its first run: the field keeps its room, and is not taken out of the
+    // line on a phone as an unread field of a page without a figure is
+    expect(draws.classList.contains('idle')).toBe(false)
+    expect(draws.classList.contains('unread')).toBe(false)
     answer(element, 'li_gli', { created: '2999-01-01T00:00:01+00:00' }, 16)
     await settled()
     expect(line.style.display).toBe('')
     expect(draws.style.display).toBe('')
+    expect(field.disabled).toBe(false)
+    expect(field.value).toBe('16')
   })
 
   it('links the DOI of the information in the accent, with one space after its word', async () => {

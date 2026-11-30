@@ -1786,6 +1786,16 @@ const footer = computed<string>(() => {
 /** The line of the run a reader sees, which a compact panel leaves to its page. */
 const shownFooter = computed<string>(() => (props.compact ? '' : footer.value))
 
+/**
+ * Get the parts of a line of the run, which it draws each on one line.
+ *
+ * @param line the line, its parts joined by `FOOTER_SEPARATOR`
+ * @returns its parts
+ */
+function footerParts(line: string): string[] {
+  return line.split(FOOTER_SEPARATOR)
+}
+
 /** The line of the run of the variant before a switch, as `shownFooter`. */
 const shownHeldFoot = computed<string>(() => (props.compact ? '' : heldFoot.value))
 
@@ -3537,11 +3547,21 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
       class="foot"
     >
       <p v-if="errorMessage !== ''" class="error" role="alert">{{ errorMessage }}</p>
-      <p v-if="shownFooter !== ''" class="provenance">{{ shownFooter }}</p>
+      <!-- the parts of the line break between them and never inside one, so a narrow card
+           wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s` -->
+      <p v-if="shownFooter !== ''" class="provenance">
+        <template v-for="(one, index) in footerParts(shownFooter)" :key="index"
+          ><template v-if="index > 0">{{ FOOTER_SEPARATOR }}</template
+          ><span class="provenance-part">{{ one }}</span></template
+        >
+      </p>
       <!-- the provenance of the figure of the variant before a switch, which the
            panel holds, dimmed and hidden from a reader as that figure is -->
       <p v-else-if="shownHeldFoot !== ''" class="provenance held" aria-hidden="true">
-        {{ shownHeldFoot }}
+        <template v-for="(one, index) in footerParts(shownHeldFoot)" :key="index"
+          ><template v-if="index > 0">{{ FOOTER_SEPARATOR }}</template
+          ><span class="provenance-part">{{ one }}</span></template
+        >
       </p>
     </div>
   </div>
@@ -3933,6 +3953,10 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   color: var(--_fg-soft);
   font-family: var(--_font-mono);
   font-size: var(--_font-size-small);
+}
+
+.provenance-part {
+  white-space: nowrap;
 }
 
 .frozen .controls {
