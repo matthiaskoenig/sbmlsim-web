@@ -661,16 +661,26 @@ describe('the declaration and the controls', () => {
     expect(footer).toContain(`run ${HASH.slice(0, 8)}`)
     expect(footer).not.toContain(HASH.slice(0, 9))
     expect(footer).toContain('0.079 s')
-    // each part is kept on one line with the separator before it, so a narrow card wraps the
-    // line between them and never leaves a separator at the end of a line
+    // each part is kept on one line and draws the separator before it, which is no text of the
+    // line; the parts are laid out from the width of a separator left of the line, which clips
+    // it, so the separator of the part which begins a line vanishes: a narrow card wraps the
+    // line between two parts and leaves a separator at neither end of a line
     const parts = [...shadow(element).querySelectorAll('.provenance .provenance-part')]
     expect(parts.map((one) => one.textContent)).toEqual([
       'engineA',
-      `· run ${HASH.slice(0, 8)}`,
-      '· 0.079 s',
+      `run ${HASH.slice(0, 8)}`,
+      '0.079 s',
     ])
     expect(parts.every((one) => getComputedStyle(one).whiteSpace === 'nowrap')).toBe(true)
-    expect(footer).toBe(`engineA · run ${HASH.slice(0, 8)} · 0.079 s`)
+    const [line] = shadow(element).querySelectorAll('.provenance')
+    expect(line && getComputedStyle(line).overflow).toBe('hidden')
+    const [laid] = shadow(element).querySelectorAll('.provenance > .separated-parts')
+    expect(laid && getComputedStyle(laid).marginInlineStart).toBe('calc(-1 * 2ch)')
+    const css = [...shadow(element).querySelectorAll('style')]
+      .map((one) => one.textContent)
+      .join('')
+    expect(css).toMatch(/\.separated-part::before\s*\{[^}]*width: var\(--_separator-width\)/)
+    expect(footer).toBe(`engineA run ${HASH.slice(0, 8)} 0.079 s`)
   })
 
   it('keeps a run a reader froze and draws it under the live curves', async () => {

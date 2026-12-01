@@ -210,7 +210,7 @@ const LEAST_HEADING = 1
 const MOST_HEADING = 6
 /** The characters of the hash of a model the footer shows. */
 const HASH_LENGTH = 8
-/** The separator of the parts of the footer. */
+/** The separator of the parts of a line of the card and of the information, see `separatedParts`. */
 const SEPARATOR = ' · '
 /** The digits of the seconds of the last run. */
 const RUN_DIGITS = 3
@@ -1370,6 +1370,17 @@ const facts = computed<boolean>(
     doiLink.value !== null || (app.value?.licenses.length ?? 0) > 0 || variants.value.length > 0,
 )
 
+/**
+ * Get the parts of a line of parts, which it draws each on one line with the separator before
+ * it, which vanishes where the line wraps (`separated.css`).
+ *
+ * @param line the line, its parts joined by `SEPARATOR`
+ * @returns its parts, none for an empty line
+ */
+function separatedParts(line: string): string[] {
+  return line === '' ? [] : line.split(SEPARATOR)
+}
+
 /** The versions which simulated what the page shows, empty before the first answer. */
 const simulated = computed<string>(() => {
   const latest = Object.values(answers.value)
@@ -2029,12 +2040,17 @@ onBeforeUnmount(() => {
         </dl>
         <p
           v-if="simulatedShown !== ''"
-          class="simulated"
+          class="simulated separated"
           part="information-simulated"
           :class="{ held: simulatedHeld }"
           :aria-hidden="simulatedHeld ? 'true' : undefined"
         >
-          {{ simulatedShown }}
+          <span class="separated-parts"
+            ><template v-for="(one, index) in separatedParts(simulatedShown)" :key="index"
+              ><template v-if="index > 0">{{ ' ' }}</template
+              ><span class="separated-part">{{ one }}</span></template
+            ></span
+          >
         </p>
         <!-- what the page which hosts the element adds to this view: the notices of the
              components it is built of, which belong next to the licenses of the model and not
@@ -2172,11 +2188,16 @@ onBeforeUnmount(() => {
                  replaces the hint with its run -->
             <p
               v-show="placed.length > 0"
-              class="run"
+              class="run separated"
               part="settings-run"
               :class="{ held: simulatedHeld }"
             >
-              {{ runLine }}
+              <span class="separated-parts"
+                ><template v-for="(one, index) in separatedParts(runLine)" :key="index"
+                  ><template v-if="index > 0">{{ ' ' }}</template
+                  ><span class="separated-part">{{ one }}</span></template
+                ></span
+              >
             </p>
             <p v-if="figure !== null && placed.length === 0" class="run" part="settings-hint">
               {{ PICK_HINT }}
@@ -2260,6 +2281,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style src="./theme.css"></style>
+<style src="./separated.css"></style>
 
 <style>
 /*

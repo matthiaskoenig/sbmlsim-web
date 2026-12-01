@@ -19,9 +19,6 @@ const HASH_SHOWN = 8
 /** The digits of the seconds of a run. */
 const SECOND_DIGITS = 2
 
-/** The separator of the items of the line of the run. */
-export const RUN_SEPARATOR = '·'
-
 /**
  * Read the attribute `head` of a part: the title and the subtitle an app gives.
  *
@@ -96,8 +93,8 @@ export function requestValues(
 
 /**
  * Get the items of the line of the run of an answer: the engine, the hash of the run and its
- * seconds, each drawn on one line with the separator before it, so a narrow card wraps the line
- * at a separator and never leaves one at the end of a line.
+ * seconds, each drawn on one line with the separator before it, which vanishes where a narrow
+ * card wraps the line between two items (`separated.css`).
  *
  * @param provenance the provenance of the answer
  * @param specHash the hash of the run

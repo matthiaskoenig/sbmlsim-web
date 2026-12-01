@@ -733,33 +733,74 @@ function press(event: KeyboardEvent): void {
   }
 }
 
+/** A box in a user space of the drawing. */
+interface Box {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 /**
- * Get the box of the parts a region draws, in the user space of its element: of the element, or
- * of the parts of a group without the box which takes its clicks (`HIT`) and the value printed
- * beside it (`VALUE`), so neither grows the box the other is placed from, however often the
- * figure is decorated and its values printed again.
+ * Get the box of an element of the drawing in the user space of its parent: `getBBox` measures
+ * an element in its own user space, without its own `transform`, so a part placed by a
+ * transform, e.g. the icon of an organ at `translate(305, 8)`, is mapped through it into the
+ * space of its siblings, the box of its four corners.
+ *
+ * @param one the element
+ * @returns the box, `null` for an element which draws nothing or cannot be measured
+ */
+function parentBox(one: Element): Box | null {
+  const graphic = one as SVGGraphicsElement
+  if (typeof graphic.getBBox !== 'function') {
+    return null
+  }
+  const box = graphic.getBBox()
+  if (!(box.width > 0 || box.height > 0)) {
+    return null
+  }
+  // a browser has the list of the transforms of an element; a document without SVG may not
+  const transforms = graphic.transform as SVGAnimatedTransformList | undefined
+  const list = transforms?.baseVal as { consolidate?: () => SVGTransform | null } | undefined
+  const matrix = typeof list?.consolidate === 'function' ? list.consolidate()?.matrix : undefined
+  if (matrix === undefined) {
+    return { x: box.x, y: box.y, width: box.width, height: box.height }
+  }
+  const xs: number[] = []
+  const ys: number[] = []
+  for (const x of [box.x, box.x + box.width]) {
+    for (const y of [box.y, box.y + box.height]) {
+      xs.push(matrix.a * x + matrix.c * y + matrix.e)
+      ys.push(matrix.b * x + matrix.d * y + matrix.f)
+    }
+  }
+  const left = Math.min(...xs)
+  const top = Math.min(...ys)
+  const right = Math.max(...xs)
+  const bottom = Math.max(...ys)
+  return { x: left, y: top, width: right - left, height: bottom - top }
+}
+
+/**
+ * Get the box of the parts a region draws, in the user space its parts are placed in: of the
+ * element in the space of its parent, or of the parts of a group in the space of the group,
+ * each through its own transform (`parentBox`), without the box which takes its clicks (`HIT`)
+ * and the value printed beside it (`VALUE`), so neither grows the box the other is placed
+ * from, however often the figure is decorated and its values printed again. The box is tight
+ * around what the region draws, so the focus outline of a group, which the box of its clicks is
+ * part of, is the outline of its visible parts.
  *
  * @param element the element of the region
  * @returns the box, `null` for an element which draws nothing or cannot be measured
  */
-function partsBox(
-  element: Element,
-): { x: number; y: number; width: number; height: number } | null {
-  const measured = (one: Element): DOMRect | null => {
-    const graphic = one as SVGGraphicsElement
-    if (typeof graphic.getBBox !== 'function') {
-      return null
-    }
-    const box = graphic.getBBox()
-    return box.width > 0 || box.height > 0 ? box : null
-  }
+function partsBox(element: Element): Box | null {
   const parts =
     element.localName === 'g'
       ? [...element.children]
           .filter((one) => !one.classList.contains(HIT) && !one.classList.contains(VALUE))
-          .map(measured)
-      : [measured(element)]
-  const boxes = parts.filter((one): one is DOMRect => one !== null)
+          .map(parentBox)
+      : [parentBox(element)]
+  const boxes = parts.filter((one): one is Box => one !== null)
   if (boxes.length === 0) {
     return null
   }

@@ -92,7 +92,9 @@ async function stage(page: Page): Promise<void> {
           Object.keys(ORGANS)
             .map(
               (organ, index) =>
-                `<g data-k="${organ}"><rect x="${String(10 + index * 140)}" y="10" width="120" height="80" /></g>`,
+                // a box, and an icon placed by a transform, as the organs of a body drawing
+                `<g data-k="${organ}"><rect x="${String(10 + index * 140)}" y="10" width="100" height="80" />` +
+                `<g transform="translate(${String(120 + index * 140)},50)"><circle r="8" /></g></g>`,
             )
             .join('') +
           '</svg>',
@@ -207,5 +209,120 @@ for (const [width, least] of [
       // on a phone the cards are stacked, the second below the first
       expect(second.top).toBeGreaterThanOrEqual(first.bottom)
     }
+  })
+}
+
+for (const width of [1440, 390]) {
+  test(`drops the separator of a run line where it wraps, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await stage(page)
+    await page.goto(PAGE)
+    const figure = page.locator('sbmlsim-app sbmlsim-figure')
+    for (const organ of Object.keys(ORGANS)) {
+      await figure.locator(`[data-k=${organ}] rect:not(.k-hit)`).click({ force: true })
+    }
+    for (const organ of Object.keys(ORGANS)) {
+      await expect(card(page, organ).locator('.provenance')).toBeVisible({ timeout: 60_000 })
+    }
+    // the line of the run of a narrow card, at its real width and at the width of a card which
+    // wraps it after every part: a separator is drawn before every part which does not begin a
+    // line and is clipped before every one which does, so no line starts or ends with one
+    for (const narrow of [false, true]) {
+      const lines = await page.locator('sbmlsim-app sbmlsim-panel').evaluateAll(
+        (all, squeeze) =>
+          all.map((one) => {
+            const line = one.shadowRoot?.querySelector<HTMLElement>('.provenance')
+            if (line === null || line === undefined) {
+              return []
+            }
+            if (squeeze) {
+              // as wide as the widest part without its separator, so every part fits alone
+              const widest = Math.max(
+                ...[...line.querySelectorAll('.separated-part')].map(
+                  (part) =>
+                    part.getBoundingClientRect().width -
+                    Number.parseFloat(getComputedStyle(part, '::before').width),
+                ),
+              )
+              line.style.width = `${String(Math.ceil(widest) + 1)}px`
+            }
+            const box = line.getBoundingClientRect()
+            return [...line.querySelectorAll('.separated-part')].map((part) => {
+              const own = part.getBoundingClientRect()
+              const mark = Number.parseFloat(getComputedStyle(part, '::before').width)
+              return {
+                text: part.textContent,
+                // where the mark of the separator is drawn, and where the text after it starts
+                mark: own.left,
+                start: own.left + mark,
+                right: own.right,
+                line: { left: box.left, right: box.right },
+              }
+            })
+          }),
+        narrow,
+      )
+      expect(lines.flat().length).toBeGreaterThan(0)
+      for (const parts of lines) {
+        for (const part of parts) {
+          const begins = Math.abs(part.start - part.line.left) < 0.5
+          if (begins) {
+            // the separator of a part which begins a line lies left of the line, clipped
+            expect(part.mark, part.text).toBeLessThan(part.line.left - 0.5)
+          } else {
+            // any other part has its separator on the line, after the part before it
+            expect(part.mark, part.text).toBeGreaterThanOrEqual(part.line.left - 0.5)
+          }
+          // and no part runs past the end of its line, which would leave a separator there
+          expect(part.right, part.text).toBeLessThanOrEqual(part.line.right + 0.5)
+        }
+        if (narrow) {
+          // squeezed, every part begins a line of its own
+          const tops = new Set(parts.map((part) => Math.round(part.start)))
+          expect(tops.size, parts.map((part) => part.text).join(' | ')).toBe(1)
+        }
+      }
+    }
+  })
+
+  test(`keeps the focus outline of an organ around its parts, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await stage(page)
+    await page.goto(PAGE)
+    const figure = page.locator('sbmlsim-app sbmlsim-figure')
+    const liver = figure.locator('[data-k=liver]')
+    await liver.locator('rect:not(.k-hit)').click({ force: true })
+    await expect(card(page, 'liver')).toHaveCount(1)
+    await liver.focus()
+    // the box which takes the clicks, and with it the outline of the group, is the box of what
+    // the group draws, the icon placed by its transform included, and stays inside the drawing
+    const boxes = await liver.evaluate((group) => {
+      const box = (one: Element): number[] => {
+        const own = one.getBoundingClientRect()
+        return [own.left, own.top, own.right, own.bottom]
+      }
+      const parts = [...group.children].filter((one) => !one.classList.contains('k-hit'))
+      const all = parts.map(box)
+      return {
+        group: box(group),
+        hit: box(group.querySelector('.k-hit') ?? group),
+        parts: [
+          Math.min(...all.map((one) => one[0] ?? 0)),
+          Math.min(...all.map((one) => one[1] ?? 0)),
+          Math.max(...all.map((one) => one[2] ?? 0)),
+          Math.max(...all.map((one) => one[3] ?? 0)),
+        ],
+        drawing: box(group.closest('svg') ?? group),
+      }
+    })
+    for (let side = 0; side < 4; side += 1) {
+      expect(Math.abs((boxes.hit[side] ?? 0) - (boxes.parts[side] ?? 0))).toBeLessThan(1)
+      expect(Math.abs((boxes.group[side] ?? 0) - (boxes.parts[side] ?? 0))).toBeLessThan(1)
+    }
+    expect(boxes.group[0] ?? 0).toBeGreaterThanOrEqual((boxes.drawing[0] ?? 0) - 0.5)
   })
 }

@@ -282,10 +282,6 @@
   text-wrap: balance;
 }
 
-.provenance-part {
-  white-space: nowrap;
-}
-
 :focus-visible {
   outline: 2px solid var(--_accent);
   outline-offset: 2px;
