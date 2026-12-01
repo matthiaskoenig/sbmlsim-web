@@ -5,6 +5,7 @@ import mapFixture from './fixtures/mappanel.json'
 import {
   MAX_FPS,
   PLAY_SECONDS,
+  barLabel,
   frameAt,
   framesOf,
   mapSpec,
@@ -138,6 +139,29 @@ describe('the spec of the maps', () => {
     expect(spec.plots.map((one) => one.colorbar !== undefined)).toEqual([false, true])
   })
 
+  it('closes the seams between polygons by an outline of each in its own fill', () => {
+    const spec = mapSpec(state(700)) as { plots: { elements: Record<string, unknown>[] }[] }
+    const map = spec.plots[0]?.elements[0]
+    expect(map?.stroke).toBeUndefined()
+    expect(map?.stroke_width).toBeGreaterThan(0)
+  })
+
+  it('draws the marks in the colours of the scheme it is given', () => {
+    const marks = (given?: { fill: string; edge: string }): unknown => {
+      const spec = mapSpec({ ...state(700), ...(given === undefined ? {} : { marks: given }) }) as {
+        plots: { elements: { id: string; style?: { marker?: unknown } }[] }[]
+      }
+      return spec.plots[0]?.elements.find((one) => one.id.endsWith('-marks'))?.style?.marker
+    }
+    // the canvas and the axes of the light theme, which a light page restyles
+    expect(marks()).toMatchObject({ fill: '#ffffff', edge: '#3b424d' })
+    // a dark page resolves its surface and its soft text
+    expect(marks({ fill: '#1a1e24', edge: '#9aa4b2' })).toMatchObject({
+      fill: '#1a1e24',
+      edge: '#9aa4b2',
+    })
+  })
+
   it('outlines the selected zone on every map', () => {
     const spec = mapSpec(state(700, 'z3')) as { plots: { elements: { id: string }[] }[] }
     for (const plot of spec.plots) {
@@ -157,6 +181,42 @@ describe('the spec of the maps', () => {
     const elements = spec.plots[0]?.elements ?? []
     expect(elements.map((one) => one.kind)).toEqual(['curve', 'curve', 'rule'])
     expect(elements[0]).toMatchObject({ x: [0, 1], y: [0.2, null] })
+  })
+})
+
+describe('the label of a colour bar', () => {
+  const scale = (low: number, high: number) => ({
+    ...scaleOf(readout(), null),
+    low,
+    high,
+  })
+  const readouts = [readout({ id: 'a', label: 'A' }), readout({ id: 'b', label: 'B' })]
+
+  it('names the readouts of a bar the maps of a row share, with their unit', () => {
+    const shared = [scale(0, 1), scale(0, 1)]
+    expect(barLabel(readouts, shared, ['mmol/l', 'mmol/l'], 1, 2)).toBe('A, B [mmol/l]')
+  })
+
+  it('is the unit alone for a map with a bar of its own', () => {
+    const own = [scale(0, 1), scale(0, 2)]
+    expect(barLabel(readouts, own, ['mmol/l', 'mmol/l'], 0, 2)).toBe('[mmol/l]')
+    expect(barLabel(readouts, own, ['mmol/l', 'mmol/l'], 1, 2)).toBe('[mmol/l]')
+    // another unit, or a map of the next row, has its own bar as well
+    const shared = [scale(0, 1), scale(0, 1)]
+    expect(barLabel(readouts, shared, ['mmol/l', 'h'], 1, 2)).toBe('[h]')
+    expect(barLabel(readouts, shared, ['mmol/l', 'mmol/l'], 1, 1)).toBe('[mmol/l]')
+    expect(barLabel(readouts, shared, [null, null], 0, 1)).toBe('')
+  })
+
+  it('compares the scales of the data, not the ones declared, which both leave to the data', () => {
+    // both readouts declare no scale: their data give them other ends, so each has its own bar
+    const run = { x: [0], curves: { a: [[1]], b: [[1]], c: [[1]], d: [[5]], e: [[5]], f: [[5]] } }
+    const auto = [
+      readout({ id: 'a', label: 'A' }),
+      readout({ id: 'b', label: 'B', targets: ['d', 'e', 'f'] }),
+    ]
+    const resolved = auto.map((one) => scaleOf(one, run))
+    expect(barLabel(auto, resolved, ['mmol/l', 'mmol/l'], 1, 2)).toBe('[mmol/l]')
   })
 })
 

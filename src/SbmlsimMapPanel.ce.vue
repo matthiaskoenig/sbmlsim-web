@@ -261,6 +261,7 @@ const mapsSpec = computed<Record<string, unknown> | null>(() => {
     selected: selected.value,
     width: Math.max(MIN_WIDTH, drawnWidth.value - mapsOverflow.value),
     units: units.value,
+    ...markColours(),
   })
 })
 
@@ -314,6 +315,22 @@ function zoneColours(): string[] {
     zoned.value.map((_, index) => seriesColour(index, count)),
   ).filter((one): one is string => one !== undefined)
   return colours.length === count ? colours : []
+}
+
+/**
+ * The colours of the marks of the geometry in the scheme of the page: the surface of a card and
+ * the soft text, which the outline of the geometry is drawn in as well (`part.css`). The renderer
+ * draws a mark as a copy of a symbol, which the stylesheet does not reach, so the colours are
+ * resolved here and written into the spec.
+ *
+ * @returns the colours as the field `marks` of the spec of the maps, none where they do not resolve
+ */
+function markColours(): { marks?: { fill: string; edge: string } } {
+  if (schemeChanges.value < 0) {
+    return {}
+  }
+  const [fill, edge] = resolvedColours(root.value, ['var(--_bg-card)', 'var(--_fg-soft)'])
+  return fill === undefined || edge === undefined ? {} : { marks: { fill, edge } }
 }
 
 /** The height the card of a zone keeps, so a click moves nothing below it. */

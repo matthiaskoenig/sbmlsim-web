@@ -833,6 +833,75 @@ describe('the regions of knobs of the figure', () => {
     }
   })
 
+  it('keeps the value beside a region and the box of its clicks still over repeated picks', async () => {
+    // the boxes a browser measures: of a shape from its attributes, of a group the union of its
+    // children, the box of its clicks and its printed value among them
+    const proto = SVGGraphicsElement.prototype as unknown as {
+      getBBox?: (this: Element) => DOMRect
+    }
+    const before = proto.getBBox
+    const number = (one: Element, name: string): number => Number(one.getAttribute(name) ?? 0)
+    const boxOf = (one: Element): DOMRect => {
+      switch (one.localName) {
+        case 'circle':
+          return new DOMRect(
+            number(one, 'cx') - number(one, 'r'),
+            number(one, 'cy') - number(one, 'r'),
+            2 * number(one, 'r'),
+            2 * number(one, 'r'),
+          )
+        case 'text':
+          return new DOMRect(number(one, 'x') - 15, number(one, 'y') - 11, 30, 12)
+        case 'rect':
+          return new DOMRect(
+            number(one, 'x'),
+            number(one, 'y'),
+            number(one, 'width'),
+            number(one, 'height'),
+          )
+        default: {
+          const boxes = [...one.children].map(boxOf)
+          const left = Math.min(...boxes.map((box) => box.x))
+          const top = Math.min(...boxes.map((box) => box.y))
+          const right = Math.max(...boxes.map((box) => box.x + box.width))
+          const bottom = Math.max(...boxes.map((box) => box.y + box.height))
+          return new DOMRect(left, top, right - left, bottom - top)
+        }
+      }
+    }
+    proto.getBBox = function (this: Element) {
+      return boxOf(this)
+    }
+    try {
+      const element = await circuit(900)
+      const state = (): (string | null | undefined)[] => {
+        const label = root(element).querySelector('[data-k="pump"] .k-value')
+        const hit = root(element).querySelector('[data-k="pump"] > .k-hit')
+        return [label?.getAttribute('y'), hit?.getAttribute('y'), hit?.getAttribute('height')]
+      }
+      const first = state()
+      expect(first.every((one) => one !== null && one !== undefined)).toBe(true)
+      for (let round = 0; round < 5; round += 1) {
+        click(element, '#pump circle')
+        await settled()
+        ;(element as unknown as { settings: unknown }).settings = { flow: 1 + round / 10 }
+        ;(element as unknown as { knobs: unknown }).knobs = [{ ...FLOW }]
+        await settled()
+        root(element)
+          .querySelector('.knob-pop')
+          ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+        await settled()
+        expect(state()).toEqual(first)
+      }
+    } finally {
+      if (before === undefined) {
+        delete proto.getBBox
+      } else {
+        proto.getBBox = before
+      }
+    }
+  })
+
   it('keeps the regions of panels as they are', async () => {
     const element = await circuit(900)
     click(element, '#liver path')

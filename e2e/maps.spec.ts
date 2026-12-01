@@ -126,3 +126,28 @@ for (const [device, width] of Object.entries(WIDTHS)) {
     })
   })
 }
+
+test('draws the marks of a map in the colours of a dark page', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await open(page, WIDTHS.desktop, 'Lobule')
+  const map = shell(page).locator('sbmlsim-map-panel')
+  await expect(map.locator('[data-element="o2-marks"] use').first()).toBeAttached()
+  const fill = await map.evaluate((element) => {
+    const root = element.shadowRoot
+    const href = root?.querySelector('[data-element="o2-marks"] use')?.getAttribute('href') ?? ''
+    return root?.getElementById(href.slice(1))?.getAttribute('fill')
+  })
+  // the card of the app the map sits on
+  const surface = await shell(page).evaluate((element) => {
+    const cell = element.shadowRoot?.querySelector('.cell')
+    const rgb = cell === null || cell === undefined ? '' : getComputedStyle(cell).backgroundColor
+    return `#${(rgb.match(/\d+/g) ?? [])
+      .slice(0, 3)
+      .map((one) => Number(one).toString(16).padStart(2, '0'))
+      .join('')}`
+  })
+  const drawn = { fill, surface }
+  // the surface of the card and never the white canvas of the light theme
+  expect(drawn.fill).not.toBe('#ffffff')
+  expect(drawn.fill).toBe(drawn.surface)
+})

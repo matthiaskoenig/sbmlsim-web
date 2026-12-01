@@ -525,8 +525,7 @@ function printValues(): void {
     if (found === null) {
       continue
     }
-    const graphic = found as SVGGraphicsElement
-    const box = typeof graphic.getBBox === 'function' ? graphic.getBBox() : { x: 0, y: 0, width: 0 }
+    const box = partsBox(found) ?? { x: 0, y: 0, width: 0, height: 0 }
     const own = found.querySelector('text')
     const size = Number.parseFloat(own?.getAttribute('font-size') ?? '') || 11
     const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
@@ -735,6 +734,45 @@ function press(event: KeyboardEvent): void {
 }
 
 /**
+ * Get the box of the parts a region draws, in the user space of its element: of the element, or
+ * of the parts of a group without the box which takes its clicks (`HIT`) and the value printed
+ * beside it (`VALUE`), so neither grows the box the other is placed from, however often the
+ * figure is decorated and its values printed again.
+ *
+ * @param element the element of the region
+ * @returns the box, `null` for an element which draws nothing or cannot be measured
+ */
+function partsBox(
+  element: Element,
+): { x: number; y: number; width: number; height: number } | null {
+  const measured = (one: Element): DOMRect | null => {
+    const graphic = one as SVGGraphicsElement
+    if (typeof graphic.getBBox !== 'function') {
+      return null
+    }
+    const box = graphic.getBBox()
+    return box.width > 0 || box.height > 0 ? box : null
+  }
+  const parts =
+    element.localName === 'g'
+      ? [...element.children]
+          .filter((one) => !one.classList.contains(HIT) && !one.classList.contains(VALUE))
+          .map(measured)
+      : [measured(element)]
+  const boxes = parts.filter((one): one is DOMRect => one !== null)
+  if (boxes.length === 0) {
+    return null
+  }
+  const left = Math.min(...boxes.map((one) => one.x))
+  const top = Math.min(...boxes.map((one) => one.y))
+  const right = Math.max(...boxes.map((one) => one.x + one.width))
+  const bottom = Math.max(...boxes.map((one) => one.y + one.height))
+  return right > left && bottom > top
+    ? { x: left, y: top, width: right - left, height: bottom - top }
+    : null
+}
+
+/**
  * Give every group which is a control a transparent box over its parts, which takes the clicks
  * inside it in every browser: an outline without a fill takes a click on its line alone, and
  * `pointer-events: bounding-box`, which would take the box, is a property of Chromium only.
@@ -746,11 +784,8 @@ function hitBoxes(root: HTMLElement): void {
     old.remove()
   }
   for (const group of root.querySelectorAll<SVGGElement>(`g.${LIVE}`)) {
-    if (typeof group.getBBox !== 'function') {
-      continue
-    }
-    const box = group.getBBox()
-    if (!(box.width > 0 && box.height > 0)) {
+    const box = partsBox(group)
+    if (box === null) {
       continue
     }
     const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect')

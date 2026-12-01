@@ -39,6 +39,9 @@ const SELECTED = '#1b1f24'
 /** The colour of the line of the time of the slider in the curves of a zone. */
 const NOW = INK
 
+/** The width of the outline of a polygon in its own fill, in px, which closes the seams. */
+const SEAM = 0.75
+
 /** The fill of a mark, the canvas of the renderer, which a page restyles as its surface. */
 const CANVAS = '#ffffff'
 
@@ -259,11 +262,40 @@ const NO_AXIS = {
 }
 
 /**
+ * Get whether the map of a readout draws no colour bar of its own: the map after it in its row
+ * has the same scale, resolved over the run, and the same unit, so the one bar right of the last
+ * of them stands for both.
+ *
+ * @param scales the scale of every readout, resolved (`scaleOf`)
+ * @param units the unit of every readout as it is shown
+ * @param index the readout
+ * @param columns the columns of the grid of the maps
+ * @returns whether the next map of the row shares its bar
+ */
+function sharesBar(
+  scales: ColorScale[],
+  units: (string | null)[],
+  index: number,
+  columns: number,
+): boolean {
+  const next = index + 1
+  return (
+    next < scales.length &&
+    Math.floor(next / columns) === Math.floor(index / columns) &&
+    JSON.stringify(scales[next]) === JSON.stringify(scales[index]) &&
+    (units[next] ?? null) === (units[index] ?? null)
+  )
+}
+
+/**
  * Get the label of the colour bar of a map, labelled as an axis is: `[unit]` for the bar of one
  * map, whose title names its readout, and the labels of the readouts with the unit for a bar
  * the maps of a row before it share (`oxygen, ATP [mmol/l]`); empty for a readout of no unit.
+ * Which maps share a bar is decided by their scales resolved over the run, as the bars are drawn
+ * (`sharesBar`), so a map with a bar of its own is never named on another one.
  *
  * @param readouts the readouts
+ * @param scales the scale of every readout, resolved (`scaleOf`)
  * @param units the unit of every readout as it is shown
  * @param index the readout the bar is drawn beside, the last of the maps which share it
  * @param columns the columns of the grid of the maps
@@ -271,21 +303,16 @@ const NO_AXIS = {
  */
 export function barLabel(
   readouts: MapReadout[],
+  scales: ColorScale[],
   units: (string | null)[],
   index: number,
   columns: number,
 ): string {
-  const unit = units[index] ?? ''
   let first = index
-  while (
-    first > 0 &&
-    Math.floor((first - 1) / columns) === Math.floor(index / columns) &&
-    (units[first - 1] ?? '') === unit &&
-    JSON.stringify(readouts[first - 1]?.scale ?? null) ===
-      JSON.stringify(readouts[index]?.scale ?? null)
-  ) {
+  while (first > 0 && sharesBar(scales, units, first - 1, columns)) {
     first -= 1
   }
+  const unit = units[index] ?? ''
   const shown = unit === '' ? '' : `[${unit}]`
   if (first === index) {
     return shown
@@ -343,6 +370,12 @@ export interface MapState {
   width: number
   /** The unit of every readout as it is shown, `null` for none. */
   units: (string | null)[]
+  /**
+   * The fill and the edge of the marks, `#rrggbb`, resolved in the scheme of the page: the
+   * renderer draws a mark as a copy of a symbol of its definitions, which a stylesheet of the
+   * page does not restyle; the canvas and the axes of the light theme without.
+   */
+  marks?: { fill: string; edge: string }
 }
 
 /**
@@ -358,7 +391,7 @@ export interface MapState {
  * @returns the spec
  */
 export function mapSpec(state: MapState): Record<string, unknown> {
-  const { declaration, run, scales, row, selected, width, units } = state
+  const { declaration, run, row, selected, width, units } = state
   const readouts = declaration.readouts
   const columns = columnsOf(width, readouts.length, MAP_WIDTH)
   const rows = Math.ceil(readouts.length / columns)
@@ -367,16 +400,10 @@ export function mapSpec(state: MapState): Record<string, unknown> {
   const panel = Math.max(40, cell - BAR_ROOM)
   const rowHeight = Math.round(panel * aspectOf(declaration) + fonts.plot_title * 2 + 12)
   const zone = selected === null ? -1 : declaration.geometry.ids.indexOf(selected)
+  const scales = readouts.map((readout, index) => state.scales[index] ?? scaleOf(readout, run))
+  const marks = state.marks ?? { fill: CANVAS, edge: INK }
   const plots = readouts.map((readout, index) => {
     const scale = specScale(scales[index] ?? scaleOf(readout, run))
-    const next = index + 1
-    const neighbour = readouts[next]
-    const sharesBar =
-      neighbour !== undefined &&
-      Math.floor(next / columns) === Math.floor(index / columns) &&
-      JSON.stringify(specScale(scales[next] ?? scaleOf(neighbour, run))) ===
-        JSON.stringify(scale) &&
-      (units[next] ?? null) === (units[index] ?? null)
     const elements: Record<string, unknown>[] = [
       {
         id: `${readout.id}-map`,
@@ -387,6 +414,9 @@ export function mapSpec(state: MapState): Record<string, unknown> {
         scale,
         missing: MISSING,
         pickable: true,
+        // every polygon outlined in its own fill, a hairline which closes the seams the
+        // antialiasing leaves between neighbours, through which the card shows
+        stroke_width: SEAM,
       },
     ]
     if (declaration.geometry.outline.length > 0) {
@@ -420,9 +450,9 @@ export function mapSpec(state: MapState): Record<string, unknown> {
         x: declaration.geometry.marks.map((mark) => mark.x),
         y: declaration.geometry.marks.map((mark) => mark.y),
         style: {
-          color: INK,
+          color: marks.edge,
           line: { type: 'none', width: 0 },
-          marker: { type: 'circle', size: 6, fill: CANVAS, edge: INK, edge_width: 1.2 },
+          marker: { type: 'circle', size: 6, fill: marks.fill, edge: marks.edge, edge_width: 1.2 },
         },
       })
     }
@@ -435,9 +465,9 @@ export function mapSpec(state: MapState): Record<string, unknown> {
       y: NO_AXIS,
       aspect: 'equal',
       legend: false,
-      ...(sharesBar
+      ...(sharesBar(scales, units, index, columns)
         ? {}
-        : { colorbar: { scale, label: barLabel(readouts, units, index, columns) } }),
+        : { colorbar: { scale, label: barLabel(readouts, scales, units, index, columns) } }),
       elements,
     }
   })
