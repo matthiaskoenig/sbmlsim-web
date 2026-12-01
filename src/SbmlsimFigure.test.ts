@@ -825,7 +825,11 @@ describe('the regions of knobs of the figure', () => {
       await settled()
       expect(root(element).querySelector('.knob-pop')).not.toBeNull()
     } finally {
-      proto.getBBox = before
+      if (before === undefined) {
+        delete proto.getBBox
+      } else {
+        proto.getBBox = before
+      }
     }
   })
 
