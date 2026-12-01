@@ -564,9 +564,69 @@ describe('the shell of an app', () => {
     expect(simulated).toContain('model cccccccc')
   })
 
-  it('breaks a citation where it has to, so a long url does not scroll a phone sideways', async () => {
+  it('breaks the url of a citation and the DOI only after a slash or a dot, never inside a number (#62)', async () => {
+    declared = app({
+      citation: 'Author (2026). Model. Zenodo. https://doi.org/10.5281/zenodo.15427418.',
+      doi: '10.5281/zenodo.15427418',
+    })
     const element = await shell()
-    expect(getComputedStyle(part(element, '.citation')).overflowWrap).toBe('anywhere')
+    /** The segments of every url of a part, the text between two of its break opportunities. */
+    const segments = (selector: string): string[][] =>
+      [...element.shadowRoot.querySelectorAll(`${selector} .url`)].map((url) => {
+        const cut: string[] = []
+        let segment = ''
+        for (const node of url.childNodes) {
+          if (node.nodeName === 'WBR') {
+            cut.push(segment)
+            segment = ''
+          } else if (node.nodeType === Node.TEXT_NODE) {
+            segment += node.textContent ?? ''
+          }
+        }
+        return [...cut, segment]
+      })
+    const cut = ['https://doi.org/', '10.5281/', 'zenodo.', '15427418']
+    const doi = ['10.5281/', 'zenodo.', '15427418']
+    expect(segments('.footer .citation')).toEqual([cut])
+    expect(segments('.footer .facts')).toEqual([doi])
+    // the text reads as it is declared, the full stop after the url included
+    expect(part(element, '.footer .citation').textContent).toBe(
+      'Author (2026). Model. Zenodo. https://doi.org/10.5281/zenodo.15427418.',
+    )
+    expect(part(element, '.footer a').textContent).toBe('10.5281/zenodo.15427418')
+    // a url breaks inside a segment only where the segment alone is longer than the line
+    expect(getComputedStyle(part(element, '.footer .url')).overflowWrap).toBe('break-word')
+    expect(getComputedStyle(part(element, '.footer .citation')).overflowWrap).toBe('break-word')
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    expect(segments('.information .citation')).toEqual([cut])
+    expect(segments('.information-facts')).toEqual([doi])
+  })
+
+  it('keeps every word of a tab title whole, a word with a hyphen included (#63)', async () => {
+    const [page] = app().pages
+    if (page === undefined) {
+      throw new Error('the app of the tests has no page')
+    }
+    declared = app({
+      pages: [
+        { ...page, id: 'pageA', title: 'Renal impairment' },
+        { ...page, id: 'pageB', title: 'Whole-body model', panels: ['panelB', 'panelC'] },
+      ],
+    })
+    const element = await shell()
+    const words = tabs(element).map((tab) =>
+      [...tab.querySelectorAll('.word')].map((word) => word.textContent),
+    )
+    expect(words).toEqual([['Renal', 'impairment'], ['Whole-body', 'model'], []])
+    expect(tabs(element).map((tab) => tab.textContent.trim())).toEqual([
+      'Renal impairment',
+      'Whole-body model',
+      'Information',
+    ])
+    for (const word of element.shadowRoot.querySelectorAll('.tab .word')) {
+      expect(getComputedStyle(word).whiteSpace).toBe('nowrap')
+    }
   })
 
   it('takes a DOI written as a url and links nothing for a script', async () => {

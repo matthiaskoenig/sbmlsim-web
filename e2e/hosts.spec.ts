@@ -1810,7 +1810,11 @@ test.describe('the app shell', () => {
    * whole-body model, whose first page draws the figure of the model, a drawing of the size of
    * the whole-body figure of a package (1460 x 818 px) with one part which opens a panel.
    */
-  async function hctzPages(page: Page, svg: string = WHOLE_BODY): Promise<void> {
+  async function hctzPages(
+    page: Page,
+    svg: string = WHOLE_BODY,
+    more: Record<string, unknown> = {},
+  ): Promise<void> {
     await page.route(
       (url) => url.pathname === '/api/models/hctz/app',
       async (route) => {
@@ -1837,12 +1841,134 @@ test.describe('the app shell', () => {
           knobs: {},
           values: {},
         }
+        Object.assign(body, more)
         await route.fulfill({ response, json: body })
       },
     )
   }
 
-  for (const width of [600, 390, 300]) {
+  /** The citation of the HCTZ app of hctz-model 0.15.1, whose url broke inside its DOI (#62). */
+  const RELEASE_CITATION =
+    'Schwaiger, A. & König, M. (2026). Physiologically based pharmacokinetic/pharmacodynamic ' +
+    '(PBPK/PD) model of hydrochlorothiazide. Zenodo. https://doi.org/10.5281/zenodo.15427418'
+
+  /**
+   * Read where the lines of the view of the app which is shown break its texts: every break
+   * between two characters of a tab title and of a url which are drawn on two lines, the two
+   * characters around it and whether a space lies between them, the urls which are drawn, the
+   * most lines one of them takes, and how far the page scrolls sideways.
+   */
+  function breaks(app: Locator): Promise<{
+    titles: string[]
+    urls: string[]
+    shown: number
+    lines: number
+    overflow: number
+  }> {
+    return app.evaluate((element) => {
+      const root = element.shadowRoot
+      /**
+       * The breaks of the lines of an element, each as the character before it, a space where
+       * one lies between, and the character after it.
+       */
+      const broken = (within: Element): string[] => {
+        const found: string[] = []
+        let last: { char: string; top: number; before: string } | null = null
+        let space = false
+        const walker = document.createTreeWalker(within, NodeFilter.SHOW_TEXT)
+        for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+          const text = node.textContent ?? ''
+          for (let at = 0; at < text.length; at += 1) {
+            const char = text[at] ?? ''
+            if (/\s/.test(char)) {
+              space = true
+              continue
+            }
+            const range = document.createRange()
+            range.setStart(node, at)
+            range.setEnd(node, at + 1)
+            const box = range.getClientRects()[0]
+            if (box === undefined) {
+              continue
+            }
+            const before: string = last === null ? '' : last.char
+            if (last !== null && box.top > last.top + box.height / 2) {
+              found.push(`${last.before}${last.char}${space ? ' ' : ''}|${char}`)
+            }
+            last = { char, top: box.top, before }
+            space = false
+          }
+        }
+        return found
+      }
+      const urls = [...(root?.querySelectorAll<HTMLElement>('.url') ?? [])].filter(
+        (url) => url.getClientRects().length > 0,
+      )
+      const citations = [
+        ...(root?.querySelectorAll('.citation, .facts a, .information-facts a') ?? []),
+      ]
+      return {
+        // a title breaks at a space and nowhere else, never at the hyphen of `Whole-body` (#63)
+        titles: [...(root?.querySelectorAll('.nav .tab') ?? [])]
+          .flatMap((tab) => broken(tab))
+          .filter((one) => !one.includes(' |')),
+        // a url breaks at a space before it, after a slash, or after a dot which is not between
+        // two digits, and never inside a number of the DOI (#62)
+        urls: citations
+          .flatMap((one) => broken(one))
+          .filter((one) => !one.includes(' |') && !/^.[/]\|/.test(one) && !/^\D\.\|/.test(one)),
+        shown: urls.length,
+        lines: Math.max(
+          0,
+          ...urls.map(
+            (url) => new Set([...url.getClientRects()].map((box) => Math.round(box.top))).size,
+          ),
+        ),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      }
+    })
+  }
+
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const width of [320, 360, 390, 1440]) {
+      test(`keeps the tab titles whole and breaks a url only at a slash or a dot, at ${String(width)} px in ${scheme}`, async ({
+        page,
+      }) => {
+        await hctzPages(page, WHOLE_BODY, {
+          citation: RELEASE_CITATION,
+          doi: '10.5281/zenodo.15427418',
+        })
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 900 })
+        const app = await openApp(page)
+        await expect(app.locator('.nav .tab')).toHaveText([
+          'Renal impairment',
+          'Whole-body model',
+          'Information',
+        ])
+        for (const tab of ['Renal impairment', 'Whole-body model', 'Information']) {
+          await app.locator('.nav .tab', { hasText: tab }).click()
+          await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText(tab)
+          const found = await breaks(app)
+          // no title breaks inside a word, a word with a hyphen included (#63)
+          expect(found.titles, tab).toEqual([])
+          // the citation and the DOI are drawn as urls, in the footer of a page and in the
+          // information, and no line breaks one but after a slash or a dot (#62)
+          expect(found.shown, tab).toBe(2)
+          expect(found.urls, tab).toEqual([])
+          // the page never scrolls sideways
+          expect(found.overflow, tab).toBe(0)
+          if (width === 320 && tab === 'Information') {
+            // a phone of 320 px has no room for the url of the citation of the information on
+            // one line, so the test sees it break (the footer draws it smaller, where it fits)
+            expect(found.lines, tab).toBeGreaterThan(1)
+          }
+        }
+      })
+    }
+  }
+
+  for (const width of [600, 390, 320]) {
     test(`shows every tab of an app of three pages at ${String(width)} px`, async ({ page }) => {
       await hctzPages(page)
       await page.setViewportSize({ width, height: 844 })
@@ -1866,10 +1992,15 @@ test.describe('the app shell', () => {
           heights: [...one.querySelectorAll('.tab')].map(
             (tab) => tab.getBoundingClientRect().height,
           ),
+          // the words of the titles, none broken over two lines, `Whole-body` included (#63)
+          broken: [...one.querySelectorAll('.tab .word')]
+            .filter((word) => word.getClientRects().length > 1)
+            .map((word) => word.textContent),
         }
       })
       expect(row.inside).toBe(true)
       expect(row.scrolls).toBe(false)
+      expect(row.broken).toEqual([])
       // a row which fits has no buttons to step it, as in 0.7.5
       for (const one of await app.locator('.nav-step').all()) {
         await expect(one).toBeHidden()
@@ -1882,8 +2013,9 @@ test.describe('the app shell', () => {
       if (width === 600) {
         // the titles fit on one line there, as on a wide screen
         await expect(nav).not.toHaveClass(/wrap/)
-      } else if (width === 300) {
-        // the titles break onto a second line, which no font fits into one at that width
+      } else if (width === 320) {
+        // the titles break onto a second line between their words, which no font fits into one
+        // at that width
         await expect(nav).toHaveClass(/wrap/)
         expect(row.heights[0] ?? 0).toBeGreaterThan(50)
       }
@@ -1891,6 +2023,35 @@ test.describe('the app shell', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     })
   }
+
+  test('keeps the titles of the tabs whole at 300 px, where the row scrolls if they do not fit', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 300, height: 844 })
+    const app = await openApp(page)
+    const nav = app.locator('.nav')
+    const row = await nav.evaluate((one) => ({
+      scrolls: one.scrollWidth > one.clientWidth + 1,
+      heights: [...one.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect().height),
+      broken: [...one.querySelectorAll('.tab .word')]
+        .filter((word) => word.getClientRects().length > 1)
+        .map((word) => word.textContent),
+    }))
+    // a title is never broken inside a word, at the hyphen of `Whole-body` least of all (#63):
+    // where the words of the titles do not fit the row even on two lines, the row keeps them on
+    // one line and scrolls between its buttons, as in 0.7.7
+    expect(row.broken).toEqual([])
+    if (row.scrolls) {
+      await expect(app.locator('.tabs')).toHaveClass(/scrolls/)
+      await expect(nav).not.toHaveClass(/wrap/)
+      await expect(app.locator('.nav-step').first()).toBeVisible()
+      expect(new Set(row.heights).size).toBe(1)
+    } else {
+      await expect(nav).toHaveClass(/wrap/)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(300)
+  })
 
   test('keeps the head and the tabs where they are on every page, the one of the figure included', async ({
     page,
@@ -2890,6 +3051,44 @@ test.describe('the page of a patient', () => {
     // a test reads the page once nothing is on its way any more
     await page.waitForLoadState('networkidle')
     return app
+  }
+
+  for (const width of [320, 360, 390, 1440]) {
+    test(`keeps every card in its column and scrolls a wide table in its own box, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      const app = await openPage(page, 'hctz', 'patient')
+      await expect(app.locator('sbmlsim-panel').first().locator('table.pk')).toBeVisible()
+      const found = await app.evaluate((element) => {
+        const root = element.shadowRoot
+        return {
+          overflow: document.documentElement.scrollWidth - window.innerWidth,
+          // a panel wider than the content of its card runs over the border of the card (#64)
+          cards: [...(root?.querySelectorAll<HTMLElement>('.cell') ?? [])].map((cell) => {
+            const box = cell.getBoundingClientRect()
+            const panel = cell.querySelector('sbmlsim-panel')?.getBoundingClientRect()
+            return (panel?.right ?? 0) <= box.right - 1 + 0.5
+          }),
+          tables: [...(root?.querySelectorAll('sbmlsim-panel') ?? [])].flatMap((panel) => {
+            const scroll = panel.shadowRoot?.querySelector<HTMLElement>('.pk-scroll')
+            return scroll === null || scroll === undefined
+              ? []
+              : [{ inside: scroll.clientWidth, table: scroll.scrollWidth }]
+          }),
+        }
+      })
+      expect(found.overflow).toBe(0)
+      expect(found.cards.length).toBeGreaterThan(0)
+      expect(found.cards.every(Boolean)).toBe(true)
+      expect(found.tables.length).toBeGreaterThan(0)
+      if (width === 1440) {
+        // a wide card has room for the table, which scrolls nothing there
+        for (const one of found.tables) {
+          expect(one.table).toBeLessThanOrEqual(one.inside)
+        }
+      }
+    })
   }
 
   /** The frame of the figure of a panel: its axes and the labels of its legend, empty while it draws none. */

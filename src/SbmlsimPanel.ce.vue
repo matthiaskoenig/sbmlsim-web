@@ -3820,40 +3820,43 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
           {{ figureSummary }}
         </p>
         <!-- the table of the figure, or of the figure of the variant before a
-             switch, dimmed, inert and hidden from a reader as that figure is -->
-        <table
-          v-if="shownPk.length > 0"
-          part="pk"
-          class="pk"
-          :class="{ held: pkHeld }"
-          :inert="pkHeld"
-          :aria-hidden="pkHeld ? 'true' : undefined"
-        >
-          <caption>
-            Pharmacokinetic parameters of the curves shown
-          </caption>
-          <thead>
-            <tr>
-              <th scope="col">curve</th>
-              <th scope="col">C<sub>max</sub></th>
-              <th scope="col">t<sub>max</sub></th>
-              <th scope="col">AUC</th>
-              <th scope="col">t<sub>1/2</sub></th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr v-for="row of shownPk" :key="row.id">
-              <th scope="row">
-                <span class="pk-swatch" :style="{ background: row.colour }"></span>
-                <span>{{ row.label }}</span>
-              </th>
-              <td>{{ row.cmax }}</td>
-              <td>{{ row.tmax }}</td>
-              <td>{{ row.auc }}</td>
-              <td>{{ row.thalf }}</td>
-            </tr>
-          </tbody>
-        </table>
+             switch, dimmed, inert and hidden from a reader as that figure is; in a
+             box of its own which scrolls it sideways where its columns are wider
+             than the panel, so a card on a phone never widens the page (#64) -->
+        <div v-if="shownPk.length > 0" class="pk-scroll">
+          <table
+            part="pk"
+            class="pk"
+            :class="{ held: pkHeld }"
+            :inert="pkHeld"
+            :aria-hidden="pkHeld ? 'true' : undefined"
+          >
+            <caption>
+              Pharmacokinetic parameters of the curves shown
+            </caption>
+            <thead>
+              <tr>
+                <th scope="col">curve</th>
+                <th scope="col">C<sub>max</sub></th>
+                <th scope="col">t<sub>max</sub></th>
+                <th scope="col">AUC</th>
+                <th scope="col">t<sub>1/2</sub></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row of shownPk" :key="row.id">
+                <th scope="row">
+                  <span class="pk-swatch" :style="{ background: row.colour }"></span>
+                  <span>{{ row.label }}</span>
+                </th>
+                <td>{{ row.cmax }}</td>
+                <td>{{ row.tmax }}</td>
+                <td>{{ row.auc }}</td>
+                <td>{{ row.thalf }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
     <div
@@ -4000,6 +4003,15 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
+}
+
+/* the box of the table, which scrolls it sideways inside the panel where its columns do not fit,
+ * and never the page (#64): its width is the panel's and not the table's, since it contributes
+ * no width of its own to the panel (`contain: inline-size`), which a phone would widen */
+.pk-scroll {
+  contain: inline-size;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 
 /* the table of the pharmacokinetic parameters, under the figure: the numbers

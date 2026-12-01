@@ -206,6 +206,8 @@ import type {
 import KnobControl from './KnobControl.ce.vue'
 import { cardLevels } from './columns'
 import { tabReveal, tabStep, tabWindow } from './geometry'
+import { titleWords } from './breaks'
+import WrappedText from './WrappedText.ce.vue'
 import ResetButton from './ResetButton.ce.vue'
 import ScanControl from './ScanControl.ce.vue'
 import ScenarioControl from './ScenarioControl.ce.vue'
@@ -2073,7 +2075,10 @@ onBeforeUnmount(() => {
               :disabled="switching"
               @click="show(one.id)"
             >
-              {{ one.title }}
+              <template v-for="(word, index) in titleWords(one.title)" :key="index"
+                ><template v-if="index > 0">{{ ' ' }}</template
+                ><span class="word">{{ word }}</span></template
+              >
             </button>
             <button
               type="button"
@@ -2173,7 +2178,7 @@ onBeforeUnmount(() => {
         <!-- the head of the app above the tabs names its title and subtitle, so the view starts
              with the citation and does not repeat them -->
         <p v-if="app.citation !== ''" class="citation" part="information-citation">
-          {{ app.citation }}
+          <WrappedText :text="app.citation" />
         </p>
         <!-- the facts of the declaration as labels and values: a label is a column of its own,
              so it never runs into a value, whatever the value says, e.g. a license which names
@@ -2182,7 +2187,9 @@ onBeforeUnmount(() => {
           <div v-if="doiLink !== null" class="information-fact" part="information-doi">
             <dt>DOI</dt>
             <dd>
-              <a :href="doiLink" target="_blank" rel="noopener">{{ doiText }}</a>
+              <a :href="doiLink" target="_blank" rel="noopener"
+                ><WrappedText :text="doiText" url
+              /></a>
             </dd>
           </div>
           <div v-if="app.licenses.length > 0" class="information-fact" part="information-licenses">
@@ -2431,12 +2438,14 @@ onBeforeUnmount(() => {
       </div>
       <p class="live" aria-live="polite">{{ announced }}</p>
       <footer v-show="!information" class="footer" part="footer">
-        <p v-if="app.citation !== ''" class="citation">{{ app.citation }}</p>
+        <p v-if="app.citation !== ''" class="citation"><WrappedText :text="app.citation" /></p>
         <p class="facts">
           <template v-if="doiLink !== null">
             <span
-              >DOI <a :href="doiLink" target="_blank" rel="noopener">{{ doiText }}</a></span
-            >
+              >DOI
+              <a :href="doiLink" target="_blank" rel="noopener"
+                ><WrappedText :text="doiText" url /></a
+            ></span>
           </template>
           <span v-if="app.licenses.length > 0">{{ app.licenses.join(', ') }}</span>
         </p>
@@ -2648,6 +2657,10 @@ onBeforeUnmount(() => {
 .tab::after {
   display: block;
   height: 0;
+  /* the title is drawn as its words (`.word`), a text of its own each, which a browser lays out
+     up to 1/64 px wider than the one text of the label in bold, so the reserve is half a pixel
+     wider than the label, which no title of up to 32 words outgrows */
+  padding-inline-end: 0.5px;
   overflow: hidden;
   visibility: hidden;
   content: attr(data-label);
@@ -2666,12 +2679,19 @@ onBeforeUnmount(() => {
 }
 
 /* the titles break onto a second line of their tab where one line does not fit the row
-   (`fitNav` in the script), at a space or a hyphen and never inside a word, in lines of a like
-   length; every tab of the row is as tall as the tallest and its title is centred in it */
+   (`fitNav` in the script), at a space and never inside a word, a word with a hyphen included
+   (`.word`, #63), in lines of a like length; every tab of the row is as tall as the tallest and
+   its title is centred in it */
 .nav.wrap .tab {
   flex-shrink: 1;
   white-space: normal;
   text-wrap: balance;
+}
+
+/* a word of a title, which no line of its tab breaks: a title breaks only between its words,
+   never at the hyphen of `Whole-body` (#63) */
+.tab .word {
+  white-space: nowrap;
 }
 
 .tab[aria-current='page'] {
@@ -2977,10 +2997,18 @@ onBeforeUnmount(() => {
 }
 
 /* a citation carries a url, one word longer than a phone is wide at a large
-   font, which would scroll the page sideways: it breaks where it has to */
+   font, which would scroll the page sideways: it breaks after a slash or a dot of
+   the url (`.url`), and a word only where it is longer than the line */
 .footer p {
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
+}
+
+/* a url, a citation's or a DOI, which breaks after a slash or a dot (`WrappedText`) and inside
+   a segment only where the segment alone is longer than the line, never inside a number of a
+   DOI which a shorter line would hold (#62) */
+.url {
+  overflow-wrap: break-word;
 }
 
 .facts {
@@ -3283,9 +3311,10 @@ onBeforeUnmount(() => {
   margin: 0 0 8px;
 }
 
-/* a citation carries a url, which breaks where it has to on a phone as it does in the footer */
+/* a citation carries a url, which breaks after a slash or a dot on a phone as it does in the
+   footer */
 .information .citation {
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 /* a label in a column of its own and its values beside it, one a line; the column is as wide
