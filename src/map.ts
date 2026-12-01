@@ -71,7 +71,7 @@ export interface Fonts {
 export function fontsOf(width: number): Fonts {
   return width < NARROW
     ? { title: 14, plot_title: 13, label: 12, tick: 11, legend: 11 }
-    : { title: 15, plot_title: 14, label: 13, tick: 12, legend: 12 }
+    : { title: 14, plot_title: 13, label: 12, tick: 11, legend: 11 }
 }
 
 /**
@@ -423,6 +423,30 @@ export interface ZoneState {
   xUnit: string | null
   /** The width the figure is drawn in, in px. */
   width: number
+  /** The label of the y axis of the curves of a unit, by the unit; none without. */
+  labels?: Record<string, string>
+}
+
+/**
+ * Get the labels of the axes of the curves of the zones of a map: per unit of the curves, the
+ * labels of the readouts whose curves are of it.
+ *
+ * @param declaration the map panel
+ * @returns the label by the unit, `''` for the curves of no unit
+ */
+export function zoneLabels(declaration: MapDeclaration): Record<string, string> {
+  const named = new Map<string, string[]>()
+  for (const readout of declaration.readouts) {
+    for (const template of declaration.curves_of_zone) {
+      const unit = template.unit ?? readout.unit ?? ''
+      const labels = named.get(unit) ?? []
+      if (!labels.includes(readout.label)) {
+        labels.push(readout.label)
+      }
+      named.set(unit, labels)
+    }
+  }
+  return Object.fromEntries([...named].map(([unit, labels]) => [unit, labels.join(', ')]))
 }
 
 /**
@@ -433,7 +457,7 @@ export interface ZoneState {
  * @returns the spec
  */
 export function zoneSpec(state: ZoneState): Record<string, unknown> {
-  const { curves, run, time, xUnit, width } = state
+  const { curves, run, time, xUnit, width, labels = {} } = state
   const units = [...new Set(curves.map((curve) => curve.unit ?? ''))]
   const columns = columnsOf(width, units.length, ZONE_PLOT_WIDTH)
   const rows = Math.ceil(units.length / columns)
@@ -445,7 +469,7 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
     row: Math.floor(index / columns),
     column: index % columns,
     x: { label: 'time', ...(xUnit === null ? {} : { unit: xUnit }) },
-    y: { label: '', ...(unit === '' ? {} : { unit }) },
+    y: { label: labels[unit] ?? '', ...(unit === '' ? {} : { unit }) },
     legend: true,
     legend_loc: 'best',
     elements: [

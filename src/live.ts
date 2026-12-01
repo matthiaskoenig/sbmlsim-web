@@ -100,6 +100,14 @@ export function fittedSpec(spec: FigureSpec, width: number): FigureSpec {
   copy.width = drawn
   const fit = Math.max(1, Math.min(columns, Math.floor(drawn / PLOT_WIDTH)))
   const single = plots.every((one) => (one.row_span ?? 1) === 1 && (one.column_span ?? 1) === 1)
+  if (drawn < NARROW) {
+    // a legend beside a plot of a phone would take most of its width: the entries of every plot
+    // go below the figure
+    copy.legend = {
+      ...((copy.legend as Record<string, unknown> | undefined) ?? {}),
+      position: 'bottom',
+    }
+  }
   if (fit < columns && single && plots.length > 0) {
     const ordered = [...plots].sort((a, b) => a.row - b.row || a.column - b.column)
     ordered.forEach((one, index) => {

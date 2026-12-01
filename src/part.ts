@@ -110,3 +110,17 @@ export function runItems(provenance: Provenance, specHash: string): string[] {
     `${shortNumber(provenance.seconds, SECOND_DIGITS)} s`,
   ].filter((one) => one !== '' && one !== ' s')
 }
+
+/**
+ * Get how much wider than its box the renderer drew a figure: a legend which does not fit into
+ * its plot goes right of it and widens the figure, which the box would then scale down with its
+ * text. The caller draws the figure that much narrower again, so its text stays at its size.
+ *
+ * @param box the box the figure is drawn into
+ * @param width the width the spec asked for, in px
+ * @returns the px the drawn figure is wider, 0 for none
+ */
+export function drawnOverflow(box: HTMLElement | null, width: number): number {
+  const drawn = Number(box?.querySelector('svg')?.getAttribute('width') ?? Number.NaN)
+  return Number.isFinite(drawn) && drawn > width + 0.5 ? Math.ceil(drawn - width) : 0
+}

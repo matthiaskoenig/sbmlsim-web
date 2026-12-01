@@ -1137,7 +1137,7 @@ let nextRun = 1
  * on it, which has no curve to keep, and no more than the dashes of the renderer tell apart.
  */
 const canFreeze = computed<boolean>(
-  () => placed.value.length > 0 && frozenRuns.value.length < FROZEN_RUNS,
+  () => curvesPlaced.value && frozenRuns.value.length < FROZEN_RUNS,
 )
 
 /**
@@ -1304,6 +1304,14 @@ function tagOf(id: string): string {
       return panelTag
   }
 }
+
+/**
+ * Whether a panel of curves is placed: the scale of the y axis and the frozen runs are settings
+ * of its plots, which a map panel and a live figure, figures of the renderer, do not take.
+ */
+const curvesPlaced = computed<boolean>(() =>
+  placed.value.some((id) => kindOf(heads.value.get(id)) === 'panel'),
+)
 
 /** The knobs the regions of the figure open, the shared knobs of the page. */
 const figureKnobs = computed<PanelAxis[]>(() => sharedKnobs.value.map((one) => one.knob))
@@ -2042,7 +2050,7 @@ onBeforeUnmount(() => {
             role="group"
             aria-label="Settings of every plot"
           >
-            <label class="setting" part="settings-log">
+            <label v-show="curvesPlaced || placed.length === 0" class="setting" part="settings-log">
               <input
                 type="checkbox"
                 :checked="logState === 'all'"

@@ -391,7 +391,10 @@ const openKnobs = computed<PanelAxis[]>(() =>
   openRegion.value === null ? [] : (regionKnobs.value[openRegion.value] ?? []),
 )
 
-/** The name of the open region, the labels of its knobs. */
+/** The title of the knobs of the open region, whose controls name each knob. */
+const SETTINGS_TITLE = 'Settings'
+
+/** The accessible name of the knobs of the open region, the labels of its knobs. */
 const openTitle = computed<string>(() => openKnobs.value.map((one) => one.label).join(', '))
 
 /**
@@ -955,7 +958,7 @@ onBeforeUnmount(() => {
         @keydown="popoverKey"
       >
         <div class="knob-pop-head">
-          <span class="knob-pop-title">{{ openTitle }}</span>
+          <span class="knob-pop-title">{{ SETTINGS_TITLE }}</span>
           <button
             type="button"
             class="button"
@@ -1003,7 +1006,7 @@ onBeforeUnmount(() => {
       @keydown="keepControlKeys($event)"
     >
       <div class="knob-pop-head">
-        <span class="knob-pop-title">{{ openTitle }}</span>
+        <span class="knob-pop-title">{{ SETTINGS_TITLE }}</span>
         <button
           type="button"
           class="button"
@@ -1045,7 +1048,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style src="./theme.css"></style>
-<style src="./control.css"></style>
 
 <style>
 /* the value of a knob printed beside its region, in the accent of a value which can be changed */
@@ -1131,9 +1133,12 @@ onBeforeUnmount(() => {
   height: auto;
 }
 
-/* only what opens a panel is drawn as a control */
+/* only what opens a panel or knobs is drawn as a control; a part of a technical drawing is
+   often an outline without a fill, which is a control over the whole of its box and not only
+   over its lines */
 .drawing .k-live {
   cursor: pointer;
+  pointer-events: bounding-box;
 }
 
 /* a pointer over a control is a soft glow of the text colour, a hint and no state */

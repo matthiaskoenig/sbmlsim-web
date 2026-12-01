@@ -54,12 +54,14 @@ import {
   playStep,
   scaleOf,
   zoneCurves,
+  zoneLabels,
   zoneSpec,
 } from './map'
 import type { MapRun } from './map'
 import {
   DEFAULT_HEADING,
   RUN_SEPARATOR,
+  drawnOverflow,
   givenHead,
   headingTagOf,
   hostedValues,
@@ -77,6 +79,9 @@ const NO_RENDERER = 'The maps cannot be drawn in this page.'
 
 /** The hint of the card of a zone before a reader selected one. */
 const ZONE_HINT = 'Select a zone of a map to see its time courses.'
+
+/** The least width a spec is drawn at, in px. */
+const MIN_WIDTH = 160
 
 /** The least milliseconds the element waits for the page to register the renderer. */
 const MIN_RENDERER_WAIT = 2000
@@ -223,6 +228,10 @@ const units = computed<(string | null)[]>(
 /** The width the figures are drawn in. */
 const drawnWidth = computed<number>(() => (width.value > 0 ? width.value : DEFAULT_WIDTH))
 
+/** The px the renderer drew the maps and the curves of a zone wider than their box. */
+const mapsOverflow = ref(0)
+const zoneOverflow = ref(0)
+
 /** Whether the panel is laid out for a phone. */
 const narrow = computed<boolean>(() => drawnWidth.value < NARROW)
 
@@ -239,7 +248,7 @@ const mapsSpec = computed<Record<string, unknown> | null>(() => {
       scales.value.length > 0 ? scales.value : declared.readouts.map((one) => scaleOf(one, null)),
     row: row.value,
     selected: selected.value,
-    width: drawnWidth.value,
+    width: Math.max(MIN_WIDTH, drawnWidth.value - 2 - mapsOverflow.value),
     units: units.value,
   })
 })
@@ -260,7 +269,8 @@ const zonesSpec = computed<Record<string, unknown> | null>(() =>
         run: run.value,
         time: time.value,
         xUnit: xUnit.value,
-        width: drawnWidth.value - 2,
+        width: Math.max(MIN_WIDTH, drawnWidth.value - 2 - zoneOverflow.value),
+        labels: declaration.value === null ? {} : zoneLabels(declaration.value),
       }),
 )
 
@@ -377,14 +387,25 @@ function draw(
   }
 }
 
-/** Draw the maps. */
+/**
+ * Draw the maps, narrower where a legend or a bar right of a plot widened them beyond their box,
+ * so their text is drawn at its size and not scaled down with the figure.
+ */
 function drawMaps(): void {
   mapsHandle = draw(mapsBox.value, mapsHandle, mapsSpec.value)
+  const wider = drawnOverflow(mapsBox.value, drawnWidth.value - 2)
+  if (wider > 0 && drawnWidth.value - 2 - mapsOverflow.value - wider >= MIN_WIDTH) {
+    mapsOverflow.value += wider
+  }
 }
 
-/** Draw the curves of the zone. */
+/** Draw the curves of the zone, narrower where a legend widened them, as the maps. */
 function drawZone(): void {
   zoneHandle = draw(zoneBox.value, zoneHandle, zonesSpec.value)
+  const wider = drawnOverflow(zoneBox.value, drawnWidth.value - 2)
+  if (wider > 0 && drawnWidth.value - 2 - zoneOverflow.value - wider >= MIN_WIDTH) {
+    zoneOverflow.value += wider
+  }
 }
 
 /** Take a pick of a polygon: its zone is selected. */
@@ -609,6 +630,8 @@ const resized =
         const box = entries[0]?.contentRect.width ?? 0
         if (box > 0 && Math.abs(box - width.value) >= 1) {
           width.value = Math.floor(box)
+          mapsOverflow.value = 0
+          zoneOverflow.value = 0
         }
       })
 
@@ -741,13 +764,14 @@ defineExpose({ activate, freeze, reset, result })
               <span v-if="answer === null || pending" class="zone-state">waiting for the run</span>
               <button type="button" class="zone-clear" @click="clearZone()">Clear zone</button>
             </template>
-            <span v-else class="zone-hint">{{ ZONE_HINT }}</span>
+            <span v-else class="zone-title">Time courses of a zone</span>
           </div>
           <div
             class="zone-plot"
             :class="selected === null ? 'empty' : 'paper'"
             :style="{ minHeight: `${String(zoneHeight)}px` }"
           >
+            <p v-if="selected === null" class="zone-hint">{{ ZONE_HINT }}</p>
             <div ref="zoneBox" class="drawn"></div>
           </div>
         </section>
@@ -769,5 +793,4 @@ defineExpose({ activate, freeze, reset, result })
 </template>
 
 <style src="./theme.css"></style>
-<style src="./control.css"></style>
 <style src="./part.css"></style>

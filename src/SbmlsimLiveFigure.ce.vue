@@ -41,6 +41,7 @@ import { filledSpec, fittedSpec } from './live'
 import {
   DEFAULT_HEADING,
   RUN_SEPARATOR,
+  drawnOverflow,
   givenHead,
   headingTagOf,
   hostedValues,
@@ -55,6 +56,9 @@ type ThemeName = 'auto' | 'light' | 'dark'
 
 /** The message of a page which registered no renderer of the figures, or a broken one. */
 const NO_RENDERER = 'The figure cannot be drawn in this page.'
+
+/** The least width a spec is drawn at, in px. */
+const MIN_WIDTH = 160
 
 /** The least milliseconds the element waits for the page to register the renderer. */
 const MIN_RENDERER_WAIT = 2000
@@ -141,8 +145,14 @@ const pristine = computed(() =>
   ),
 )
 
-/** The width the figure is drawn in. */
-const drawnWidth = computed<number>(() => (width.value > 0 ? width.value : DEFAULT_WIDTH))
+/** The width of the box of the figure. */
+const boxWidth = computed<number>(() => (width.value > 0 ? width.value : DEFAULT_WIDTH))
+
+/** The px a legend right of a plot widened the figure by, which it is drawn narrower by. */
+const overflow = ref(0)
+
+/** The width the spec of the figure asks for, the box less what its legends widen it by. */
+const drawnWidth = computed<number>(() => Math.max(MIN_WIDTH, boxWidth.value - 2 - overflow.value))
 
 /** The spec drawn: the declaration's with the curves of the last run, fitted to the width. */
 const spec = computed(() => {
@@ -192,6 +202,10 @@ function draw(): void {
       adoptFigureStyle(host?.shadowRoot ?? null)
     } else {
       handle.update(next)
+    }
+    const wider = drawnOverflow(target, boxWidth.value - 2)
+    if (wider > 0 && drawnWidth.value - wider >= MIN_WIDTH) {
+      overflow.value += wider
     }
   } catch {
     failure.value = 'renderer'
@@ -375,6 +389,7 @@ const resized =
         const measured = entries[0]?.contentRect.width ?? 0
         if (measured > 0 && Math.abs(measured - width.value) >= 1) {
           width.value = Math.floor(measured)
+          overflow.value = 0
         }
       })
 
@@ -468,5 +483,4 @@ defineExpose({ activate, freeze, reset, result })
 </template>
 
 <style src="./theme.css"></style>
-<style src="./control.css"></style>
 <style src="./part.css"></style>

@@ -98,6 +98,13 @@
   height: auto;
 }
 
+/* the outline, the marks and the selected zone drawn over a map take no click from its zones */
+.drawn [data-element$='-outline'],
+.drawn [data-element$='-marks'],
+.drawn [data-element$='-selected'] {
+  pointer-events: none;
+}
+
 /* a run on its way: the maps of the state before are drawn dimmed until it arrives */
 .paper.waiting .drawn {
   opacity: 0.55;
@@ -247,9 +254,21 @@
   outline-offset: 2px;
 }
 
-/* the room of the curves of a zone before one is selected */
+/* the room of the curves of a zone before one is selected, which says how to fill it */
 .zone-plot.empty {
+  display: grid;
   box-sizing: border-box;
+  place-items: center;
+  padding: 16px;
   border: 1px dashed var(--_line);
   border-radius: 6px;
+}
+
+.zone-plot.empty .zone-hint {
+  margin: 0;
+  text-align: center;
+}
+
+.zone-plot.empty .drawn {
+  display: none;
 }
