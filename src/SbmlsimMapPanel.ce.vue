@@ -1031,8 +1031,11 @@ defineExpose({ activate, freeze, reset, result })
   </div>
 </template>
 
-<!-- the layout first: a style of a file of its own at a later position than the first is
-     resolved before its component by the plugin of vue in a test, which then fails -->
-<style src="./part.css"></style>
-<style src="./separated.css"></style>
-<style src="./theme.css"></style>
+<!-- the styles of the files the parts share, imported by one block: a block of a file of its own
+     (`src`) at a later position than the first is resolved before its component by the plugin of
+     vue now and then, in a test and in a build, which then fails reading its `scoped` -->
+<style>
+@import './part.css';
+@import './separated.css';
+@import './theme.css';
+</style>
