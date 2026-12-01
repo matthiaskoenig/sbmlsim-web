@@ -382,7 +382,10 @@ function asDeclaration(body: unknown): PanelDeclaration {
     !isLimit(body.panel.y_min) ||
     !isLimit(body.panel.y_max) ||
     !isLimit(body.panel.x_max) ||
-    !isTexts(body.simulation.derived)
+    !isTexts(body.simulation.derived) ||
+    typeof body.panel.pk !== 'boolean' ||
+    !(body.simulation.uncertainty === null || isObject(body.simulation.uncertainty)) ||
+    !Array.isArray(body.simulation.dosing)
   ) {
     throw new PanelRequestError('body')
   }
@@ -458,7 +461,8 @@ function isHeads(value: unknown): boolean {
             isObject(one) &&
             typeof one.id === 'string' &&
             typeof one.title === 'string' &&
-            typeof one.subtitle === 'string',
+            typeof one.subtitle === 'string' &&
+            typeof one.kind === 'string',
         ),
     )
   )
@@ -467,13 +471,13 @@ function isHeads(value: unknown): boolean {
 /**
  * Get whether the figure of an app can be read.
  *
- * @param value the `figure` of the body, absent in a payload before the figure
- * @returns whether it is absent or `null` (no figure), or a figure with its
- *   non-blank svg, a non-blank title, a credit and the lists of panel ids a key path opens
+ * @param value the `figure` of the body
+ * @returns whether it is `null` (no figure), or a figure with its non-blank svg, a non-blank
+ *   title, a credit, the lists of panel ids a key path opens, the lists of knobs a region opens
+ *   and the knob printed beside a region
  */
 function isFigure(value: unknown): boolean {
   return (
-    value === undefined ||
     value === null ||
     (isObject(value) &&
       typeof value.svg === 'string' &&
@@ -484,7 +488,13 @@ function isFigure(value: unknown): boolean {
       isObject(value.panels) &&
       Object.values(value.panels).every(
         (ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string'),
-      ))
+      ) &&
+      isObject(value.knobs) &&
+      Object.values(value.knobs).every(
+        (ids) => Array.isArray(ids) && ids.every((id) => typeof id === 'string'),
+      ) &&
+      isObject(value.values) &&
+      Object.values(value.values).every((id) => typeof id === 'string'))
   )
 }
 
@@ -492,13 +502,14 @@ function isFigure(value: unknown): boolean {
  * Get whether the figure fields of a page can be read.
  *
  * @param page a page of the body
- * @returns whether `figure` is absent or a boolean and `shown` absent or a list of ids
+ * @returns whether its `size` is `regular` or `small`, `figure` a boolean and `shown` a list of ids
  */
 function isFigurePage(page: Record<string, unknown>): boolean {
   return (
-    (page.figure === undefined || typeof page.figure === 'boolean') &&
-    (page.shown === undefined ||
-      (Array.isArray(page.shown) && page.shown.every((id) => typeof id === 'string')))
+    (page.size === 'regular' || page.size === 'small') &&
+    typeof page.figure === 'boolean' &&
+    Array.isArray(page.shown) &&
+    page.shown.every((id) => typeof id === 'string')
   )
 }
 

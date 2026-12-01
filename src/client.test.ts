@@ -46,11 +46,21 @@ function declaration(contract = 'panel/1'): PanelDeclaration {
       y_min: null,
       y_max: null,
       x_max: null,
+      pk: false,
     },
     axes: [],
     curves: [],
     data: [],
-    simulation: { variant: null, end: 10, points: 2, x_unit: null, preinit: {}, derived: {} },
+    simulation: {
+      variant: null,
+      end: 10,
+      points: 2,
+      x_unit: null,
+      preinit: {},
+      derived: {},
+      uncertainty: null,
+      dosing: [],
+    },
     limits: { end: 10000, points: 2000, knobs: 8, grid: 64, curves: 16 },
   }
 }
@@ -160,7 +170,17 @@ describe('the client of an endpoint', () => {
       contract: 'app/1',
       title: 'Model A',
       subtitle: '',
-      pages: [{ id: 'pageA', title: 'Page A', panels: ['panelA', 'panelB'], scenarios: [] }],
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA', 'panelB'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
       variants: [],
       variant: '',
       citation: '',
@@ -179,10 +199,11 @@ describe('the client of an endpoint', () => {
       },
       heads: {
         pageA: [
-          { id: 'panelA', title: 'Panel A', subtitle: 'what A answers' },
-          { id: 'panelB', title: 'Panel B', subtitle: '' },
+          { id: 'panelA', title: 'Panel A', subtitle: 'what A answers', kind: 'panel' },
+          { id: 'panelB', title: 'Panel B', subtitle: '', kind: 'panel' },
         ],
       },
+      figure: null,
     }
     let body: unknown = app
     serve(() => Promise.resolve(json(body)))
@@ -202,18 +223,32 @@ describe('the client of an endpoint', () => {
       { ...app, heads: undefined },
       { ...app, heads: [] },
       { ...app, heads: { pageA: [{ id: 'panelA', title: 'Panel A' }] } },
+      // a head without its kind, of a service before sbmlsim 0.60
+      {
+        ...app,
+        heads: { pageA: [{ id: 'panelA', title: 'Panel A', subtitle: 'what A answers' }] },
+      },
     ]) {
       body = broken
       expect(await kindOf(client.app('modelA'))).toBe('body')
     }
   })
 
-  it('reads the figure of an app, which an older payload lacks and a service may spell null', async () => {
+  it('reads the figure of an app, and refuses an app of a service before the figure', async () => {
+    const page = {
+      id: 'pageA',
+      title: 'Page A',
+      panels: ['li_gli'],
+      scenarios: [],
+      size: 'regular',
+      figure: false,
+      shown: [],
+    }
     const app = {
       contract: 'app/1',
       title: 'Model A',
       subtitle: '',
-      pages: [{ id: 'pageA', title: 'Page A', panels: ['li_gli'], scenarios: [] }],
+      pages: [page],
       variants: [],
       variant: '',
       citation: '',
@@ -221,51 +256,63 @@ describe('the client of an endpoint', () => {
       licenses: [],
       shared: {},
       heads: {},
+      figure: null,
     }
     const figure = {
       svg: '<svg/>',
       title: 'The model',
       credit: '',
       panels: { 'li/sub:gli': ['li_gli'] },
+      knobs: {},
+      values: {},
     }
     let body: unknown = app
     serve(() => Promise.resolve(json(body)))
     const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
-    // no key at all and null are the same, no figure
-    expect((await client.app('modelA')).figure).toBeUndefined()
-    body = { ...app, figure: null }
-    expect((await client.app('modelA')).figure).toBeNull()
+    // an app without a figure spells it null
+    const plain = await client.app('modelA')
+    expect(figureOf(plain)).toBeNull()
+    expect(showsFigure(only(plain.pages))).toBe(false)
+    expect(shownPanels(only(plain.pages))).toEqual([])
     body = {
       ...app,
-      pages: [{ ...app.pages[0], figure: true, shown: ['li_gli'] }],
+      pages: [{ ...page, figure: true, shown: ['li_gli'] }],
       figure,
     }
     const read = await client.app('modelA')
     expect(read.figure?.panels['li/sub:gli']).toEqual(['li_gli'])
     expect(read.pages[0]?.figure).toBe(true)
     expect(read.pages[0]?.shown).toEqual(['li_gli'])
+    expect(figureOf(read)?.title).toBe('The model')
+    expect(showsFigure(only(read.pages))).toBe(true)
     // a drawing of decoration alone selects nothing and is still a figure
     body = { ...app, figure: { ...figure, panels: {} } }
     expect((await client.app('modelA')).figure?.panels).toEqual({})
     // the client reads the ids as they come: the service checks them against the model
     body = {
       ...app,
-      pages: [{ ...app.pages[0], figure: true, shown: ['nowhere'] }],
+      pages: [{ ...page, figure: true, shown: ['nowhere'] }],
       figure: { ...figure, panels: { li: ['nowhere_else'] } },
     }
     const unchecked = await client.app('modelA')
     expect(shownPanels(only(unchecked.pages))).toEqual(['nowhere'])
     expect(figureOf(unchecked)?.panels.li).toEqual(['nowhere_else'])
-    // the accessors give two states where the payload has three
-    const plain = { ...app, pages: [{ ...app.pages[0] }] }
-    body = plain
-    const older = await client.app('modelA')
-    expect(figureOf(older)).toBeNull()
-    expect(showsFigure(only(older.pages))).toBe(false)
-    expect(shownPanels(only(older.pages))).toEqual([])
-    expect(figureOf(read)?.title).toBe('The model')
-    expect(showsFigure(only(read.pages))).toBe(true)
+    const without = (value: Record<string, unknown>, ...keys: string[]): Record<string, unknown> =>
+      Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)))
+    const withoutFigure = without(app, 'figure')
+    const olderPage = without(page, 'size', 'figure', 'shown')
+    const olderFigure = without(figure, 'knobs', 'values')
     for (const broken of [
+      // the payloads of a service before the figure, the size of a page and the knobs of a
+      // figure (sbmlsim before 0.28 and 0.60) are refused
+      withoutFigure,
+      { ...app, pages: [olderPage] },
+      { ...app, pages: [{ ...page, size: undefined }] },
+      { ...app, pages: [{ ...page, figure: undefined }] },
+      { ...app, pages: [{ ...page, shown: undefined }] },
+      { ...app, figure: olderFigure },
+      { ...app, figure: { ...figure, knobs: undefined } },
+      { ...app, figure: { ...figure, values: undefined } },
       { ...app, figure: [] },
       { ...app, figure: { ...figure, panels: [] } },
       { ...app, figure: { ...figure, svg: '' } },
@@ -277,8 +324,9 @@ describe('the client of an endpoint', () => {
       { ...app, figure: { ...figure, panels: { li: [1] } } },
       { ...app, figure: { ...figure, svg: 1 } },
       { ...app, figure: { ...figure, panels: { li: 'li_gli' } } },
-      { ...app, pages: [{ ...app.pages[0], figure: 'yes' }] },
-      { ...app, pages: [{ ...app.pages[0], shown: 'li_gli' }] },
+      { ...app, pages: [{ ...page, figure: 'yes' }] },
+      { ...app, pages: [{ ...page, shown: 'li_gli' }] },
+      { ...app, pages: [{ ...page, size: 'large' }] },
     ]) {
       body = broken
       expect(await kindOf(client.app('modelA'))).toBe('body')
@@ -329,10 +377,19 @@ describe('the client of an endpoint', () => {
       serve(() => Promise.resolve(json({ ...declaration(), panel })))
       expect(await kindOf(client.panel('modelA', 'panelA')), field).toBe('body')
     }
-    const simulation: Record<string, unknown> = { ...declaration().simulation }
-    delete simulation.derived
-    serve(() => Promise.resolve(json({ ...declaration(), simulation })))
-    expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('body')
+    // and so are `uncertainty` and `dosing` of the simulation and `pk` of the panel, which a
+    // service before sbmlsim 0.28, 0.30 and 0.35 left out
+    for (const field of ['derived', 'uncertainty', 'dosing']) {
+      const simulation = Object.fromEntries(
+        Object.entries(declaration().simulation).filter(([key]) => key !== field),
+      )
+      serve(() => Promise.resolve(json({ ...declaration(), simulation })))
+      expect(await kindOf(client.panel('modelA', 'panelA')), field).toBe('body')
+    }
+    const panel: Record<string, unknown> = { ...declaration().panel }
+    delete panel.pk
+    serve(() => Promise.resolve(json({ ...declaration(), panel })))
+    expect(await kindOf(client.panel('modelA', 'panelA')), 'pk').toBe('body')
   })
 
   it('refuses a declaration whose limits or derived values are of another type', async () => {
@@ -360,8 +417,19 @@ describe('the client of an endpoint', () => {
           scenarios: [
             { id: 'healthy', label: 'healthy, 25 mg', values: { knobA: 110, knobB: 25 } },
           ],
+          size: 'regular',
+          figure: false,
+          shown: [],
         },
-        { id: 'pageB', title: 'Page B', panels: ['panelA'], scenarios: [] },
+        {
+          id: 'pageB',
+          title: 'Page B',
+          panels: ['panelA'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
       ],
       variants: [],
       variant: '',
@@ -370,6 +438,7 @@ describe('the client of an endpoint', () => {
       licenses: [],
       shared: {},
       heads: {},
+      figure: null,
     }
     let body: unknown = app
     serve(() => Promise.resolve(json(body)))
@@ -700,11 +769,22 @@ describe('an endpoint inside the page', () => {
       citation: '',
       doi: '',
       licenses: [],
-      pages: [{ id: 'pageA', title: 'Page A', panels: ['panelA'], scenarios: [] }],
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
       variants: [],
       shared: { pageA: [] },
-      heads: { pageA: [{ id: 'panelA', title: 'Panel A', subtitle: '' }] },
+      heads: { pageA: [{ id: 'panelA', title: 'Panel A', subtitle: '', kind: 'panel' }] },
       variant: 'male',
+      figure: null,
     }
     registerEndpoint('local:reads', (url) =>
       Promise.resolve(answer(url.includes('/app') ? app : { contract: 'paneldata/1', series: [] })),

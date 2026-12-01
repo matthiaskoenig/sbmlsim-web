@@ -193,8 +193,8 @@ const app: AppDeclaration = {
   },
   heads: {
     pageA: [
-      { id: 'panelA', title: 'Panel A', subtitle: 'what panel A answers' },
-      { id: 'panelB', title: 'Panel B', subtitle: 'what panel B answers' },
+      { id: 'panelA', title: 'Panel A', subtitle: 'what panel A answers', kind: 'panel' },
+      { id: 'panelB', title: 'Panel B', subtitle: 'what panel B answers', kind: 'panel' },
     ],
   },
   variant: 'default',
@@ -206,6 +206,8 @@ const figure: AppFigure = {
   title: 'The model',
   credit: '',
   panels: { 'li/sub:gli': ['li_gli'] },
+  knobs: {},
+  values: {},
 }
 
 describe('the contracts', () => {
@@ -388,6 +390,6 @@ describe('the payloads of the service', () => {
       true,
     )
     // the fixture is the app of a model without a figure, so the keys of one are pinned here
-    expect(keys(figure)).toEqual(['credit', 'panels', 'svg', 'title'])
+    expect(keys(figure)).toEqual(['credit', 'knobs', 'panels', 'svg', 'title', 'values'])
   })
 })

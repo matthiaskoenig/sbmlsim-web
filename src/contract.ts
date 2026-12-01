@@ -279,14 +279,14 @@ export interface PanelSimulation {
   derived: Record<string, string>
   /**
    * The uncertainty of its parameters its curves carry a band of: `null` for a
-   * panel whose model carries none, absent from a service before sbmlsim 0.30.
+   * panel whose model carries none.
    */
-  uncertainty?: PanelUncertainty | null
+  uncertainty: PanelUncertainty | null
   /**
    * The dosing protocols of the panel, which the endpoint gives; empty for a
-   * panel which doses none, absent from a service before sbmlsim 0.28.
+   * panel which doses none.
    */
-  dosing?: PanelDosing[]
+  dosing: PanelDosing[]
   /** The time the simulation starts at, in the unit of the time of the model; 0 where absent. */
   start?: number
   /**
@@ -366,8 +366,7 @@ export interface PanelTexts {
    */
   x_max: number | null
   /**
-   * Whether the panel states the pharmacokinetic parameters of its curves,
-   * absent from a service before sbmlsim 0.35.
+   * Whether the panel states the pharmacokinetic parameters of its curves.
    *
    * A renderer reads them off the curves it draws (`pkOf`, the peak, its time,
    * the area under the curve and the half-life of the terminal phase) and
@@ -376,7 +375,7 @@ export interface PanelTexts {
    * the panel and not of its model: a panel whose curves are no concentration
    * - an amount in the urine, a pressure - declares none.
    */
-  pk?: boolean
+  pk: boolean
 }
 
 /** The declaration of a panel, the `panel/1` payload a renderer draws from. */
@@ -597,22 +596,21 @@ export interface AppPage {
   scenarios: Scenario[]
   /**
    * The size of the panels of the page: `regular`, or `small` for a page of many readouts side
-   * by side; absent, as from a service before sbmlsim 0.28, is `regular`.
+   * by side.
    */
-  size?: PanelSize
+  size: PanelSize
   /**
-   * Whether the page shows the figure of the app next to its panels; absent, as from a service
-   * before the figure, is `false`.
+   * Whether the page shows the figure of the app next to its panels.
    */
-  figure?: boolean
+  figure: boolean
   /**
-   * The ids of the panels of the page a reader sees before any click on the figure; absent is
-   * empty.
+   * The ids of the panels of the page a reader sees before any click on the figure, empty for
+   * none.
    */
-  shown?: string[]
+  shown: string[]
   /**
    * The knobs of the page a reader may scan, one at a time, with the values each runs over;
-   * absent, as for a page without a scan and from a service before sbmlsim 0.62, is none.
+   * absent, as for a page without a scan, is none.
    */
   scan?: PageScan[]
 }
@@ -665,42 +663,40 @@ export interface AppFigure {
    * The knobs a click opens, by the key of a region of the drawing: a key path as for `panels`,
    * or the id of an element of a drawing of the renderer of sbmlsim-core (`data-element`). The
    * knobs are knobs of every page which shows the figure, which the shell of the page owns.
-   * Absent from an app before sbmlsim 0.60.
    */
-  knobs?: Record<string, string[]>
+  knobs: Record<string, string[]>
   /** The knob whose value is printed beside a region, by the key of the region, as `knobs`. */
-  values?: Record<string, string>
+  values: Record<string, string>
 }
 
 /**
  * Get the figure of an app.
  *
  * @param app the app
- * @returns its figure, `null` for an app without one, whether the payload spells `figure` as
- *   `null` or lacks the key as one before the figure does
+ * @returns its figure, `null` for an app without one
  */
 export function figureOf(app: AppDeclaration): AppFigure | null {
-  return app.figure ?? null
+  return app.figure
 }
 
 /**
  * Get whether a page shows the figure of the app.
  *
  * @param page the page
- * @returns `false` for a page which says so or does not say
+ * @returns whether it shows the figure
  */
 export function showsFigure(page: AppPage): boolean {
-  return page.figure ?? false
+  return page.figure
 }
 
 /**
  * Get the ids of the panels a page shows before any click on the figure.
  *
  * @param page the page
- * @returns the ids, empty for a page which names none or does not say
+ * @returns the ids, empty for a page which names none
  */
 export function shownPanels(page: AppPage): string[] {
-  return page.shown ?? []
+  return page.shown
 }
 
 /** The size of the panels of a page, see `AppPage.size`. */
@@ -771,10 +767,9 @@ export interface AppDeclaration {
    */
   variant: string
   /**
-   * The figure of the app: `null` for an app without, and absent, as from a service before the
-   * figure, is the same.
+   * The figure of the app: `null` for an app without.
    */
-  figure?: AppFigure | null
+  figure: AppFigure | null
 }
 
 /** A model the endpoint serves, as it is listed. */
@@ -803,9 +798,9 @@ export interface PanelSummary {
   subtitle: string
   /**
    * What the id names: a panel of curves (`panel`), a map panel (`map`) or a live figure
-   * (`figure`); a panel where absent, which an app before sbmlsim 0.60 is.
+   * (`figure`).
    */
-  kind?: PartKind
+  kind: PartKind
 }
 
 /** What a part of a page is, which decides the element a shell places for it. */
@@ -815,7 +810,7 @@ export type PartKind = 'panel' | 'map' | 'figure'
  * Get what a part of a page is.
  *
  * @param head the head of the part the app names, `undefined` for none
- * @returns its kind, a panel for a head without one and for a kind this library does not know
+ * @returns its kind, a panel for no head and for a kind this library does not know
  */
 export function kindOf(head: PanelSummary | undefined): PartKind {
   const kind = head?.kind
