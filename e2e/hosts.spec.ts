@@ -1968,7 +1968,7 @@ test.describe('the app shell', () => {
     }
   }
 
-  for (const width of [600, 390, 320]) {
+  for (const width of [600, 390]) {
     test(`shows every tab of an app of three pages at ${String(width)} px`, async ({ page }) => {
       await hctzPages(page)
       await page.setViewportSize({ width, height: 844 })
@@ -2013,45 +2013,45 @@ test.describe('the app shell', () => {
       if (width === 600) {
         // the titles fit on one line there, as on a wide screen
         await expect(nav).not.toHaveClass(/wrap/)
-      } else if (width === 320) {
-        // the titles break onto a second line between their words, which no font fits into one
-        // at that width
-        await expect(nav).toHaveClass(/wrap/)
-        expect(row.heights[0] ?? 0).toBeGreaterThan(50)
       }
       // whichever it is, the page does not scroll sideways
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     })
   }
 
-  test('keeps the titles of the tabs whole at 300 px, where the row scrolls if they do not fit', async ({
-    page,
-  }) => {
-    await hctzPages(page)
-    await page.setViewportSize({ width: 300, height: 844 })
-    const app = await openApp(page)
-    const nav = app.locator('.nav')
-    const row = await nav.evaluate((one) => ({
-      scrolls: one.scrollWidth > one.clientWidth + 1,
-      heights: [...one.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect().height),
-      broken: [...one.querySelectorAll('.tab .word')]
-        .filter((word) => word.getClientRects().length > 1)
-        .map((word) => word.textContent),
-    }))
-    // a title is never broken inside a word, at the hyphen of `Whole-body` least of all (#63):
-    // where the words of the titles do not fit the row even on two lines, the row keeps them on
-    // one line and scrolls between its buttons, as in 0.7.7
-    expect(row.broken).toEqual([])
-    if (row.scrolls) {
-      await expect(app.locator('.tabs')).toHaveClass(/scrolls/)
-      await expect(nav).not.toHaveClass(/wrap/)
-      await expect(app.locator('.nav-step').first()).toBeVisible()
-      expect(new Set(row.heights).size).toBe(1)
-    } else {
-      await expect(nav).toHaveClass(/wrap/)
-    }
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(300)
-  })
+  for (const width of [320, 300]) {
+    test(`keeps the titles of the tabs whole at ${String(width)} px, where the row scrolls if they do not fit`, async ({
+      page,
+    }) => {
+      await hctzPages(page)
+      await page.setViewportSize({ width, height: 844 })
+      const app = await openApp(page)
+      const nav = app.locator('.nav')
+      const row = await nav.evaluate((one) => ({
+        scrolls: one.scrollWidth > one.clientWidth + 1,
+        heights: [...one.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect().height),
+        broken: [...one.querySelectorAll('.tab .word')]
+          .filter((word) => word.getClientRects().length > 1)
+          .map((word) => word.textContent),
+      }))
+      // a title is never broken inside a word, at the hyphen of `Whole-body` least of all (#63):
+      // the titles break between their words where that fits the row, which depends on the font
+      // (Roboto at 320 px), and where it does not, the row keeps them on one line and scrolls
+      // between its buttons, as in 0.7.7
+      expect(row.broken).toEqual([])
+      if (row.scrolls) {
+        await expect(app.locator('.tabs')).toHaveClass(/scrolls/)
+        await expect(nav).not.toHaveClass(/wrap/)
+        await expect(app.locator('.nav-step').first()).toBeVisible()
+        expect(new Set(row.heights).size).toBe(1)
+      } else {
+        await expect(nav).toHaveClass(/wrap/)
+        expect(row.heights[0] ?? 0).toBeGreaterThan(50)
+        expect(new Set(row.heights).size).toBe(1)
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    })
+  }
 
   test('keeps the head and the tabs where they are on every page, the one of the figure included', async ({
     page,
