@@ -61,3 +61,51 @@ export function placedFigureTag(): string {
 export function placeFigureTag(tagName: string): void {
   placedFigure = tagName
 }
+
+/** The tag a map panel is registered under by default. */
+export const MAP_TAG = 'sbmlsim-map-panel'
+
+/** The tag a live figure is registered under by default. */
+export const LIVE_TAG = 'sbmlsim-live-figure'
+
+/** The tag the shells place a map panel under. */
+let placedMap: string = MAP_TAG
+
+/** The tag the shells place a live figure under. */
+let placedLive: string = LIVE_TAG
+
+/**
+ * Get the tag a shell places a map panel under, which `register` set.
+ *
+ * @returns the tag
+ */
+export function placedMapTag(): string {
+  return placedMap
+}
+
+/**
+ * Set the tag a shell places a map panel under.
+ *
+ * @param tagName the tag
+ */
+export function placeMapTag(tagName: string): void {
+  placedMap = tagName
+}
+
+/**
+ * Get the tag a shell places a live figure under, which `register` set.
+ *
+ * @returns the tag
+ */
+export function placedLiveTag(): string {
+  return placedLive
+}
+
+/**
+ * Set the tag a shell places a live figure under.
+ *
+ * @param tagName the tag
+ */
+export function placeLiveTag(tagName: string): void {
+  placedLive = tagName
+}

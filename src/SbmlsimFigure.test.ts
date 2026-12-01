@@ -679,3 +679,132 @@ describe('the figure element', () => {
     expect(marked(element)).toEqual(['li'])
   })
 })
+
+describe('the regions of knobs of the figure', () => {
+  const FLOW = {
+    id: 'flow',
+    label: 'perfusate flow',
+    target: 'Q',
+    unit: 'ml/min',
+    kind: 'range' as const,
+    min: 0.25,
+    max: 2,
+    steps: 8,
+    choices: [],
+    default: 1,
+  }
+
+  /** The drawing of a circuit: a pump of `data-k`, an oxygenator of the renderer and a liver. */
+  const CIRCUIT = `<svg viewBox="0 0 320 120">
+    <g data-k="pump" id="pump"><circle cx="40" cy="60" r="22"></circle><text font-size="11">pump</text></g>
+    <g class="sbmlsim-element" data-element="oxygenator" id="oxy"><rect x="110" y="38" width="50" height="44"></rect></g>
+    <g data-k="liver" id="liver"><path d="M220 40 h60 l10 20 l-10 20 h-60 z"></path></g>
+  </svg>`
+
+  const knobEvents: { knob: string; value: number; release: boolean }[] = []
+
+  /** Put the figure of the circuit in the page, the frame of the figure of a width. */
+  async function circuit(width: number): Promise<SbmlsimFigureHTMLElement> {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      const measured = this.classList.contains('frame') ? width : 40
+      return new DOMRect(0, 0, measured, 120)
+    })
+    const element = document.createElement(FIGURE_TAG)
+    element.addEventListener('sbmlsim-figure-select', (event) => {
+      selections.push((event as CustomEvent<{ key: string }>).detail.key)
+    })
+    element.addEventListener('sbmlsim-figure-knob', (event) => {
+      knobEvents.push((event as CustomEvent<(typeof knobEvents)[number]>).detail)
+    })
+    document.body.append(element)
+    element.figure = {
+      svg: CIRCUIT,
+      title: 'Perfusion circuit',
+      credit: '',
+      panels: { liver: ['lobule'] },
+      knobs: { pump: ['flow'], oxygenator: ['flow'] },
+      values: { pump: 'flow' },
+    }
+    ;(element as unknown as { knobs: unknown }).knobs = [FLOW]
+    ;(element as unknown as { settings: unknown }).settings = { flow: 1 }
+    await settled()
+    return element
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    knobEvents.length = 0
+  })
+
+  it('a knob region opens its knobs in a popover at desktop width', async () => {
+    const element = await circuit(900)
+    const pump = root(element).querySelector('[data-k="pump"]')
+    expect(pump?.getAttribute('role')).toBe('button')
+    expect(pump?.getAttribute('aria-haspopup')).toBe('dialog')
+    expect(pump?.getAttribute('aria-label')).toBe('Settings: perfusate flow')
+    click(element, '#pump circle')
+    await settled()
+    const pop = root(element).querySelector('.knob-pop')
+    expect(pop).not.toBeNull()
+    expect(pop?.getAttribute('role')).toBe('dialog')
+    expect(pop?.querySelector('input[type="range"]')).not.toBeNull()
+    expect(root(element).querySelector<HTMLDialogElement>('.knob-sheet')?.open).toBe(false)
+    // the popover stays inside the figure
+    const left = Number.parseFloat((pop as HTMLElement).style.left)
+    expect(left).toBeGreaterThanOrEqual(0)
+    expect(left).toBeLessThanOrEqual(900 - 280)
+    // a click on the pump opens no panel
+    expect(selections).toEqual([])
+  })
+
+  it('a knob region opens its knobs in a sheet at phone width', async () => {
+    const element = await circuit(360)
+    click(element, '#pump circle')
+    await settled()
+    expect(root(element).querySelector('.knob-pop')).toBeNull()
+    const sheet = root(element).querySelector<HTMLDialogElement>('.knob-sheet')
+    expect(sheet?.open).toBe(true)
+    expect(sheet?.querySelector('input[type="range"]')).not.toBeNull()
+  })
+
+  it('opens the knobs of a region of a drawing of the renderer by its element id', async () => {
+    const element = await circuit(900)
+    expect(root(element).querySelector('#oxy')?.getAttribute('role')).toBe('button')
+    click(element, '#oxy rect')
+    await settled()
+    expect(root(element).querySelector('.knob-pop')).not.toBeNull()
+  })
+
+  it('reports a movement of a control of a region as a knob of the page', async () => {
+    const element = await circuit(900)
+    click(element, '#pump circle')
+    await settled()
+    const slider = root(element).querySelector<HTMLInputElement>('.knob-pop input[type="range"]')
+    if (slider === null) {
+      throw new Error('no control')
+    }
+    slider.value = '1.5'
+    slider.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(knobEvents.at(-1)).toMatchObject({ knob: 'flow', release: true })
+    expect(knobEvents.at(-1)?.value).toBeCloseTo(1.5, 1)
+  })
+
+  it('prints the value of a knob beside its region and updates it live', async () => {
+    const element = await circuit(900)
+    const value = (): string =>
+      root(element).querySelector('[data-k="pump"] .k-value')?.textContent ?? ''
+    expect(value()).toBe('1 ml/min')
+    ;(element as unknown as { settings: unknown }).settings = { flow: 1.75 }
+    await settled()
+    expect(value()).toBe('1.75 ml/min')
+    expect(root(element).querySelectorAll('.k-value')).toHaveLength(1)
+  })
+
+  it('keeps the regions of panels as they are', async () => {
+    const element = await circuit(900)
+    click(element, '#liver path')
+    expect(selections).toEqual(['liver'])
+  })
+})

@@ -26,6 +26,9 @@
 import { CONTRACTS, ContractError, checkContract } from './contract'
 import type {
   AppDeclaration,
+  LiveDeclaration,
+  LiveSimulateResponse,
+  MapDeclaration,
   PanelDataResponse,
   PanelDataSeries,
   PanelDeclaration,
@@ -616,6 +619,114 @@ function asGrid(body: unknown): SimulateResponse {
  * @returns the series
  * @throws PanelRequestError of the kind `body` for a body which is no study data
  */
+/**
+ * Read the declaration of a map panel out of a body of `mappanel/1`.
+ *
+ * @param body the parsed body
+ * @returns the declaration
+ * @throws PanelRequestError of the kind `body` for a body which lacks what a map draws: its texts,
+ *   a geometry of as many ids as polygons, readouts of a target per polygon, knobs, the templates
+ *   of the zones and a simulation
+ */
+function asMap(body: unknown): MapDeclaration {
+  const polygons =
+    isObject(body) && isObject(body.geometry) && Array.isArray(body.geometry.ids)
+      ? body.geometry.ids.length
+      : -1
+  if (
+    !isObject(body) ||
+    !isObject(body.map) ||
+    typeof body.map.id !== 'string' ||
+    typeof body.map.title !== 'string' ||
+    typeof body.map.subtitle !== 'string' ||
+    !isLimit(body.map.time) ||
+    !isObject(body.geometry) ||
+    !Array.isArray(body.geometry.rings) ||
+    !Array.isArray(body.geometry.ids) ||
+    body.geometry.rings.length !== body.geometry.ids.length ||
+    !Array.isArray(body.geometry.outline) ||
+    !Array.isArray(body.geometry.marks) ||
+    !Array.isArray(body.readouts) ||
+    body.readouts.length === 0 ||
+    !allIdentified(body.readouts) ||
+    !body.readouts.every(
+      (one) =>
+        Array.isArray((one as Record<string, unknown>).targets) &&
+        ((one as Record<string, unknown>).targets as unknown[]).length === polygons,
+    ) ||
+    !Array.isArray(body.axes) ||
+    !allIdentified(body.axes) ||
+    !Array.isArray(body.curves_of_zone) ||
+    !allIdentified(body.curves_of_zone) ||
+    !isObject(body.simulation) ||
+    !isObject(body.limits)
+  ) {
+    throw new PanelRequestError('body')
+  }
+  return body as unknown as MapDeclaration
+}
+
+/**
+ * Read the declaration of a live figure out of a body of `livefigure/1`.
+ *
+ * @param body the parsed body
+ * @returns the declaration
+ * @throws PanelRequestError of the kind `body` for a body without a spec of plots, bindings,
+ *   simulations or knobs
+ */
+function asLive(body: unknown): LiveDeclaration {
+  if (
+    !isObject(body) ||
+    !isObject(body.figure) ||
+    typeof body.figure.id !== 'string' ||
+    typeof body.figure.title !== 'string' ||
+    !isObject(body.spec) ||
+    !Array.isArray(body.spec.plots) ||
+    !Array.isArray(body.bindings) ||
+    !body.bindings.every(
+      (one) =>
+        isObject(one) &&
+        typeof one.element === 'string' &&
+        typeof one.simulation === 'string' &&
+        typeof one.y === 'string',
+    ) ||
+    !isObject(body.simulations) ||
+    !Array.isArray(body.axes) ||
+    !allIdentified(body.axes) ||
+    !isObject(body.limits)
+  ) {
+    throw new PanelRequestError('body')
+  }
+  return body as unknown as LiveDeclaration
+}
+
+/**
+ * Read the answer of a simulation of a live figure.
+ *
+ * @param body the parsed body
+ * @returns the answer
+ * @throws PanelRequestError of the kind `body` for a body without the curve of its elements, a
+ *   status or a provenance
+ */
+function asLiveAnswer(body: unknown): LiveSimulateResponse {
+  if (
+    !isObject(body) ||
+    typeof body.spec_hash !== 'string' ||
+    !isObject(body.elements) ||
+    !Object.values(body.elements).every(
+      (one) => isObject(one) && Array.isArray(one.x) && Array.isArray(one.y),
+    ) ||
+    !isObject(body.status) ||
+    !Array.isArray(body.status.failed) ||
+    !isObject(body.provenance) ||
+    typeof body.provenance.engine !== 'string' ||
+    typeof body.provenance.seconds !== 'number'
+  ) {
+    throw new PanelRequestError('body')
+  }
+  return body as unknown as LiveSimulateResponse
+}
+
 function asSeries(body: unknown): PanelDataSeries[] {
   if (!isObject(body) || !Array.isArray(body.series)) {
     throw new PanelRequestError('body')
@@ -782,6 +893,113 @@ export class PanelClient {
    * @returns the path, with both ids encoded, so an id is a path component and
    *   never a path
    */
+  /**
+   * Read the declaration of a map panel.
+   *
+   * @param model the id of the model
+   * @param map the id of the map panel
+   * @param signal stops the request
+   * @param variant the variant whose declaration it is, the default one for ''
+   * @returns the declaration, `mappanel/1`
+   */
+  async map(
+    model: string,
+    map: string,
+    signal?: AbortSignal,
+    variant = '',
+  ): Promise<MapDeclaration> {
+    const body = await this.read(
+      `${this.partPath(model, 'maps', map)}${variantQuery(variant)}`,
+      CONTRACTS.map,
+      signal,
+    )
+    return asMap(body)
+  }
+
+  /**
+   * Run a map panel at one state of its knobs, which is the run of the panel of every selection
+   * it reads: the answer is a `panel/1` answer of one point.
+   *
+   * @param model the id of the model
+   * @param map the id of the map panel
+   * @param body the values of the knobs and the variant, never a grid or draws
+   * @param signal stops the request
+   * @returns the answer
+   */
+  async simulateMap(
+    model: string,
+    map: string,
+    body: SimulateRequest,
+    signal?: AbortSignal,
+  ): Promise<SimulateResponse> {
+    const answer = await this.read(
+      `${this.partPath(model, 'maps', map)}/simulate`,
+      CONTRACTS.panel,
+      signal,
+      body,
+    )
+    return asGrid(answer)
+  }
+
+  /**
+   * Read the declaration of a live figure.
+   *
+   * @param model the id of the model
+   * @param figure the id of the live figure
+   * @param signal stops the request
+   * @param variant the variant whose declaration it is, the default one for ''
+   * @returns the declaration, `livefigure/1`
+   */
+  async live(
+    model: string,
+    figure: string,
+    signal?: AbortSignal,
+    variant = '',
+  ): Promise<LiveDeclaration> {
+    const body = await this.read(
+      `${this.partPath(model, 'figures', figure)}${variantQuery(variant)}`,
+      CONTRACTS.live,
+      signal,
+    )
+    return asLive(body)
+  }
+
+  /**
+   * Run the simulations of a live figure at one state of its knobs.
+   *
+   * @param model the id of the model
+   * @param figure the id of the live figure
+   * @param body the values of the knobs and the variant, never a grid or draws
+   * @param signal stops the request
+   * @returns the curve of every bound element
+   */
+  async simulateLive(
+    model: string,
+    figure: string,
+    body: SimulateRequest,
+    signal?: AbortSignal,
+  ): Promise<LiveSimulateResponse> {
+    const answer = await this.read(
+      `${this.partPath(model, 'figures', figure)}/simulate`,
+      CONTRACTS.live,
+      signal,
+      body,
+    )
+    return asLiveAnswer(answer)
+  }
+
+  /**
+   * Get the path of a map panel or a live figure.
+   *
+   * @param model the id of the model
+   * @param kind `maps` or `figures`
+   * @param id the id of the part
+   * @returns the path from `/api/` on
+   */
+  private partPath(model: string, kind: 'maps' | 'figures', id: string): string {
+    return `/api/models/${encodeURIComponent(model)}/${kind}/${encodeURIComponent(id)}`
+  }
+
   private panelPath(model: string, panel: string): string {
     return `/api/models/${encodeURIComponent(model)}/panels/${encodeURIComponent(panel)}`
   }

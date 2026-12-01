@@ -1,0 +1,255 @@
+/*
+ * The layout of a map panel and of a live figure, which are laid out as a panel of curves is
+ * (`SbmlsimPanel.ce.vue`): a column of a head, a body and a foot, each naming the row it is, so
+ * the shell of an app lays them out on the rows of its grid (`::part(panel)`) beside panels.
+ *
+ * Their figures are drawn by the renderer of sbmlsim-core, which draws a figure on a white page,
+ * as the figures of a report and of a paper are: a figure sits on that page (`.paper`) in either
+ * scheme, a sheet with the corner and the line of a box of the design, so the colours of a map
+ * are the colours of its colour bar and of its static figure, whatever the page around it is.
+ */
+:host {
+  display: block;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: var(--_bg);
+  color: var(--_fg);
+  font-family: var(--_font);
+  font-size: var(--_font-size);
+  font-style: normal;
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  text-transform: none;
+  letter-spacing: normal;
+}
+
+.head {
+  display: flex;
+  grid-row: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.title {
+  margin: 0;
+  color: var(--_fg);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.subtitle {
+  margin: 0;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size);
+}
+
+.body {
+  display: flex;
+  grid-row: 2;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.foot {
+  display: flex;
+  grid-row: 3;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.options .control-line {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  height: var(--_control-height);
+}
+
+.figure {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+/* the page of a figure of the renderer, white in either scheme */
+.paper {
+  box-sizing: border-box;
+  overflow: hidden;
+  border: 1px solid light-dark(transparent, var(--_line));
+  border-radius: 6px;
+  background: rgb(255 255 255);
+  color-scheme: light;
+}
+
+.drawn {
+  position: relative;
+  line-height: 0;
+}
+
+.drawn > svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+/* a run on its way: the maps of the state before are drawn dimmed until it arrives */
+.paper.waiting .drawn {
+  opacity: 0.55;
+  transition: opacity 120ms linear 150ms;
+}
+
+.time {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: var(--_control-height);
+}
+
+.play {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--_control-height);
+  height: var(--_control-height);
+  padding: 0;
+  border: 1px solid var(--_line);
+  border-radius: 6px;
+  background: var(--_bg-soft);
+  color: var(--_fg);
+  cursor: pointer;
+}
+
+.play svg {
+  width: 14px;
+  height: 14px;
+  fill: currentcolor;
+}
+
+.play:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.slider {
+  flex: 1 1 auto;
+  min-width: 80px;
+  margin: 0;
+  accent-color: var(--_accent);
+}
+
+.now {
+  flex: none;
+  min-width: 6.5em;
+  color: var(--_fg);
+  font-family: var(--_font-mono);
+  font-size: var(--_font-size-small);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.speed {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+}
+
+.speed select {
+  height: var(--_control-height);
+  border: 1px solid var(--_line);
+  border-radius: 6px;
+  background: var(--_bg);
+  color: var(--_fg);
+  font: inherit;
+  font-size: var(--_font-size);
+}
+
+/* a phone: the time and its speed above a slider of the whole width */
+.narrow .time {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.narrow .slider {
+  flex-basis: 100%;
+  order: 3;
+}
+
+.narrow .now {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.zone-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  align-items: center;
+  min-height: var(--_control-height);
+}
+
+.zone-hint,
+.zone-state {
+  color: var(--_fg-soft);
+  font-size: var(--_font-size);
+}
+
+.zone-title {
+  font-weight: 600;
+}
+
+.zone-clear {
+  height: var(--_control-height);
+  margin-left: auto;
+  padding: 0 10px;
+  border: 1px solid var(--_line);
+  border-radius: 6px;
+  background: var(--_bg-soft);
+  color: var(--_fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.error {
+  margin: 0;
+  color: var(--_error);
+  font-size: var(--_font-size);
+}
+
+.provenance {
+  margin: 0;
+  color: var(--_fg-soft);
+  font-family: var(--_font-mono);
+  font-size: var(--_font-size-small);
+  text-wrap: balance;
+}
+
+.provenance-part {
+  white-space: nowrap;
+}
+
+:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 2px;
+}
+
+/* the room of the curves of a zone before one is selected */
+.zone-plot.empty {
+  box-sizing: border-box;
+  border: 1px dashed var(--_line);
+  border-radius: 6px;
+}

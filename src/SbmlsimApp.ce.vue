@@ -173,7 +173,7 @@ import {
 } from './client'
 import type { FailureKind } from './client'
 import type { AppFigure } from './contract'
-import { figureOf, showsFigure, shownPanels as shownOf } from './contract'
+import { figureOf, kindOf, showsFigure, shownPanels as shownOf } from './contract'
 import type {
   AppDeclaration,
   AppPage,
@@ -199,7 +199,7 @@ import {
   validValue,
 } from './knob'
 import { FROZEN_RUNS, frozenDash } from './plot'
-import { placedFigureTag, placedPanelTag } from './tags'
+import { placedFigureTag, placedLiveTag, placedMapTag, placedPanelTag } from './tags'
 
 /** Which values of the design tokens the element asks for. */
 type ThemeName = 'auto' | 'light' | 'dark'
@@ -1284,6 +1284,52 @@ const panelLevel = computed<number>(() => {
  */
 const panelTag = placedPanelTag()
 const figureTag = placedFigureTag()
+const mapTag = placedMapTag()
+const liveTag = placedLiveTag()
+
+/**
+ * Get the tag of the element of a part of the page: a map panel, a live figure or a panel of
+ * curves, as the app names its kind in the heads of the page.
+ *
+ * @param id the id of the part
+ * @returns the tag
+ */
+function tagOf(id: string): string {
+  switch (kindOf(heads.value.get(id))) {
+    case 'map':
+      return mapTag
+    case 'figure':
+      return liveTag
+    default:
+      return panelTag
+  }
+}
+
+/** The knobs the regions of the figure open, the shared knobs of the page. */
+const figureKnobs = computed<PanelAxis[]>(() => sharedKnobs.value.map((one) => one.knob))
+
+/** The values of the shared knobs of the page, by their ids. */
+const sharedValues = computed<Record<string, number>>(() =>
+  Object.fromEntries(
+    sharedKnobs.value.map((one): [string, number] => [
+      one.knob.id,
+      ownValue(shared.value, one.knob.id) ?? one.knob.default,
+    ]),
+  ),
+)
+
+/**
+ * Take a movement of a control of a region of the figure, a shared knob of the page.
+ *
+ * @param event the `sbmlsim-figure-knob` of the figure
+ */
+function moveFromFigure(event: Event): void {
+  const { knob, value } = (event as CustomEvent<{ knob: string; value: number }>).detail
+  const one = sharedKnobs.value.find((shared) => shared.knob.id === knob)
+  if (one !== undefined && typeof value === 'number' && Number.isFinite(value)) {
+    moveShared(one.knob, value)
+  }
+}
 
 /** The link of the DOI, `null` for an app which declares none. */
 const doiLink = computed<string | null>(() => {
@@ -1499,7 +1545,9 @@ async function switchTo(variant: string): Promise<void> {
 
 /** Get the panels in the grid, the elements the shell itself placed. */
 function shownPanels(): HTMLElement[] {
-  return grid.value === null ? [] : [...grid.value.querySelectorAll<HTMLElement>(panelTag)]
+  return grid.value === null
+    ? []
+    : [...grid.value.querySelectorAll<HTMLElement>(`${panelTag}, ${mapTag}, ${liveTag}`)]
 }
 
 /**
@@ -1748,6 +1796,31 @@ watch(
   },
 )
 
+/**
+ * Whether the first page of the app is laid out. Until it is, what the page slots in below the app
+ * is laid out and not drawn, so it does not stand under the head of the app first and jump down
+ * when the page is drawn above it; an app which cannot be read shows it with its error.
+ */
+const laidOut = ref(false)
+
+watch(
+  () => current.value !== null || failure.value !== null,
+  (ready) => {
+    if (ready && !laidOut.value) {
+      // the frame after the one which lays out the page and its panels, which reserve their room
+      const reveal = (): void => {
+        laidOut.value = true
+      }
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(reveal))
+      } else {
+        reveal()
+      }
+    }
+  },
+  { flush: 'post' },
+)
+
 onMounted(() => {
   void load()
 })
@@ -1955,7 +2028,10 @@ onBeforeUnmount(() => {
           :figure.prop="figureOnPage"
           :marked.prop="marked"
           :labels.prop="labels"
+          :knobs.prop="figureKnobs"
+          :settings.prop="sharedValues"
           @sbmlsim-figure-select="pick"
+          @sbmlsim-figure-knob="moveFromFigure"
         ></component>
         <div class="main">
           <div
@@ -2092,7 +2168,7 @@ onBeforeUnmount(() => {
           >
             <div v-for="one in placed" :key="one" class="cell">
               <component
-                :is="panelTag"
+                :is="tagOf(one)"
                 auto
                 :endpoint="props.endpoint"
                 :model="props.model"
@@ -2145,7 +2221,9 @@ onBeforeUnmount(() => {
          information view and a failure included: a note of the page on how it is built or a
          disclaimer, which belongs to the column of the app and not to the width of the window.
          The slot draws its content as items of the column, so an empty slot adds no gap -->
-    <slot name="footer"></slot>
+    <div class="footer-slot" :class="{ veiled: !laidOut }">
+      <slot name="footer"></slot>
+    </div>
   </div>
 </template>
 
@@ -2937,6 +3015,15 @@ onBeforeUnmount(() => {
 
 /* what the page slots in below the app: the soft text of the provenance footer, as items of the
    column; a rule of the page which sets the same wins, as on any slotted content */
+/* the block of what the page slots in below the app, laid out in the column as its content is */
+.footer-slot {
+  display: contents;
+}
+
+.footer-slot.veiled {
+  visibility: hidden;
+}
+
 ::slotted([slot='footer']) {
   margin: 0;
   color: var(--_fg-soft);

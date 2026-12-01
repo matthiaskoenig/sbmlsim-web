@@ -1,0 +1,396 @@
+{
+ "contract": "livefigure/1",
+ "figure": {
+  "id": "flow_figure",
+  "title": "Flow and oxygen"
+ },
+ "spec": {
+  "contract": "figure/1",
+  "width": 1008.0,
+  "height": 360.0,
+  "fonts": {
+   "title": 20.0,
+   "label": 18.0,
+   "tick": 15.0,
+   "tick_y": 15.0,
+   "legend": 13.0,
+   "title_weight": "bold",
+   "label_weight": "bold"
+  },
+  "grid": {
+   "rows": 1,
+   "columns": 2,
+   "wspace": 0.3,
+   "hspace": 0.3
+  },
+  "legend": {
+   "scope": "plot",
+   "position": "inside"
+  },
+  "plots": [
+   {
+    "id": "p0",
+    "row": 0,
+    "column": 0,
+    "row_span": 1,
+    "column_span": 1,
+    "title": "zone 1",
+    "x": {
+     "label": "time",
+     "unit": "min",
+     "scale": "linear",
+     "reverse": false,
+     "grid": false,
+     "label_visible": true,
+     "ticks_visible": true,
+     "tick_rotation": 0.0
+    },
+    "y": {
+     "label": "oxygen",
+     "unit": "\u03bcM",
+     "scale": "linear",
+     "reverse": false,
+     "grid": false,
+     "label_visible": true,
+     "ticks_visible": true,
+     "tick_rotation": 0.0
+    },
+    "legend": true,
+    "elements": [
+     {
+      "id": "e0",
+      "kind": "curve",
+      "label": "O2_z1, Q = 0.5 ml/min",
+      "legend": "O2_z1, Q = 0.5 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#440154",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
+     },
+     {
+      "id": "e1",
+      "kind": "curve",
+      "label": "O2_z1, Q = 1 ml/min",
+      "legend": "O2_z1, Q = 1 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#375b8d",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
+     },
+     {
+      "id": "e2",
+      "kind": "curve",
+      "label": "O2_z1, Q = 2 ml/min",
+      "legend": "O2_z1, Q = 2 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#9bd93c",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
+     }
+    ]
+   },
+   {
+    "id": "p1",
+    "row": 0,
+    "column": 1,
+    "row_span": 1,
+    "column_span": 1,
+    "title": "zone 20",
+    "x": {
+     "label": "time",
+     "unit": "min",
+     "scale": "linear",
+     "reverse": false,
+     "grid": false,
+     "label_visible": true,
+     "ticks_visible": true,
+     "tick_rotation": 0.0
+    },
+    "y": {
+     "label": "oxygen",
+     "unit": "\u03bcM",
+     "scale": "linear",
+     "reverse": false,
+     "grid": false,
+     "label_visible": true,
+     "ticks_visible": true,
+     "tick_rotation": 0.0
+    },
+    "legend": true,
+    "elements": [
+     {
+      "id": "e3",
+      "kind": "curve",
+      "label": "O2_z20, Q = 0.5 ml/min",
+      "legend": "O2_z20, Q = 0.5 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#440154",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
+     },
+     {
+      "id": "e4",
+      "kind": "curve",
+      "label": "O2_z20, Q = 1 ml/min",
+      "legend": "O2_z20, Q = 1 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#375b8d",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
+     },
+     {
+      "id": "e5",
+      "kind": "curve",
+      "label": "O2_z20, Q = 2 ml/min",
+      "legend": "O2_z20, Q = 2 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#9bd93c",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
+     },
+     {
+      "id": "e6",
+      "kind": "curve",
+      "label": "study",
+      "legend": "study",
+      "axis": "y",
+      "style": {
+       "color": "#000000",
+       "opacity": 1.0,
+       "line": {
+        "type": "dashed",
+        "width": 1.0
+       },
+       "marker": {
+        "type": "square",
+        "size": 6.0,
+        "fill": "#000000",
+        "edge_width": 1.0
+       }
+      },
+      "x": [
+       20.0,
+       60.0,
+       120.0
+      ],
+      "y": [
+       30.0,
+       20.0,
+       20.0
+      ],
+      "yerr": [
+       5.0,
+       4.0,
+       4.0
+      ]
+     }
+    ]
+   }
+  ]
+ },
+ "bindings": [
+  {
+   "element": "e0",
+   "simulation": "task_flows[0]",
+   "x": "time",
+   "y": "[O2_z1]",
+   "unit": "micromolar",
+   "yerr": null
+  },
+  {
+   "element": "e1",
+   "simulation": "task_flows[1]",
+   "x": "time",
+   "y": "[O2_z1]",
+   "unit": "micromolar",
+   "yerr": null
+  },
+  {
+   "element": "e2",
+   "simulation": "task_flows[2]",
+   "x": "time",
+   "y": "[O2_z1]",
+   "unit": "micromolar",
+   "yerr": null
+  },
+  {
+   "element": "e3",
+   "simulation": "task_flows[0]",
+   "x": "time",
+   "y": "[O2_z20]",
+   "unit": "micromolar",
+   "yerr": null
+  },
+  {
+   "element": "e4",
+   "simulation": "task_flows[1]",
+   "x": "time",
+   "y": "[O2_z20]",
+   "unit": "micromolar",
+   "yerr": null
+  },
+  {
+   "element": "e5",
+   "simulation": "task_flows[2]",
+   "x": "time",
+   "y": "[O2_z20]",
+   "unit": "micromolar",
+   "yerr": null
+  }
+ ],
+ "simulations": {
+  "task_flows[0]": {
+   "variant": "lobule",
+   "end": 120.0,
+   "points": 200,
+   "x_unit": "minute",
+   "preinit": {
+    "Q": 0.0005
+   },
+   "derived": {},
+   "dosing": [],
+   "uncertainty": null,
+   "changes": [
+    {
+     "time": 60.0,
+     "target": "vmax",
+     "value": 2.4e-05
+    }
+   ],
+   "output": "steps"
+  },
+  "task_flows[1]": {
+   "variant": "lobule",
+   "end": 120.0,
+   "points": 200,
+   "x_unit": "minute",
+   "preinit": {
+    "Q": 0.001
+   },
+   "derived": {},
+   "dosing": [],
+   "uncertainty": null,
+   "changes": [
+    {
+     "time": 60.0,
+     "target": "vmax",
+     "value": 2.4e-05
+    }
+   ],
+   "output": "steps"
+  },
+  "task_flows[2]": {
+   "variant": "lobule",
+   "end": 120.0,
+   "points": 200,
+   "x_unit": "minute",
+   "preinit": {
+    "Q": 0.002
+   },
+   "derived": {},
+   "dosing": [],
+   "uncertainty": null,
+   "changes": [
+    {
+     "time": 60.0,
+     "target": "vmax",
+     "value": 2.4e-05
+    }
+   ],
+   "output": "steps"
+  }
+ },
+ "axes": [
+  {
+   "id": "o2_in",
+   "label": "inflow oxygen",
+   "target": "O2_in",
+   "unit": "mM",
+   "kind": "range",
+   "min": 0.05,
+   "max": 0.4,
+   "steps": 8,
+   "choices": [],
+   "default": 0.2
+  }
+ ],
+ "limits": {
+  "end": 10000.0,
+  "points": 2000,
+  "knobs": 8,
+  "simulations": 256,
+  "bindings": 1024
+ }
+}

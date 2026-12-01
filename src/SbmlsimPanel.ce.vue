@@ -394,6 +394,9 @@ const MOST_HEADING = 6
 const GENERIC_Y = 'value'
 /** The separator of the parts of the provenance footer. */
 const FOOTER_SEPARATOR = ' · '
+
+/** The mark of `FOOTER_SEPARATOR` and its space, which are drawn with the part after it. */
+const FOOTER_LEAD = '· '
 /*
  * The numbers the box of the readout is built of. The box carries every one of
  * them into its own style as a custom property, so the number which places it
@@ -3639,19 +3642,26 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
     >
       <p v-if="errorMessage !== ''" class="error" role="alert">{{ errorMessage }}</p>
       <!-- the parts of the line break between them and never inside one, so a narrow card
-           wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s` -->
+           wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s`; a
+           separator is drawn with the part after it, so a line never ends in one -->
       <p v-if="shownFooter !== ''" class="provenance">
         <template v-for="(one, index) in footerParts(shownFooter)" :key="index"
-          ><template v-if="index > 0">{{ FOOTER_SEPARATOR }}</template
-          ><span class="provenance-part">{{ one }}</span></template
+          ><template v-if="index > 0">{{ ' ' }}</template
+          ><span class="provenance-part"
+            ><template v-if="index > 0">{{ FOOTER_LEAD }}</template
+            >{{ one }}</span
+          ></template
         >
       </p>
       <!-- the provenance of the figure of the variant before a switch, which the
            panel holds, dimmed and hidden from a reader as that figure is -->
       <p v-else-if="shownHeldFoot !== ''" class="provenance held" aria-hidden="true">
         <template v-for="(one, index) in footerParts(shownHeldFoot)" :key="index"
-          ><template v-if="index > 0">{{ FOOTER_SEPARATOR }}</template
-          ><span class="provenance-part">{{ one }}</span></template
+          ><template v-if="index > 0">{{ ' ' }}</template
+          ><span class="provenance-part"
+            ><template v-if="index > 0">{{ FOOTER_LEAD }}</template
+            >{{ one }}</span
+          ></template
         >
       </p>
     </div>

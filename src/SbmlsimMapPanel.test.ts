@@ -1,0 +1,500 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { attachFigure } from 'sbmlsim-core/figure'
+import { loadPlot } from 'sbmlsim-core/plot'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
+
+import { registerEndpoint } from './client'
+import type {
+  LiveDeclaration,
+  LiveSimulateResponse,
+  MapDeclaration,
+  SimulateResponse,
+} from './contract'
+import liveFixture from './fixtures/livefigure.json'
+import mapFixture from './fixtures/mappanel.json'
+import { LIVE_TAG, MAP_TAG } from './index'
+import type { SbmlsimPartHTMLElement } from './index'
+import { MISSING, playStep } from './map'
+import { registerRenderer, resetRenderer } from './renderer'
+import type { Plot } from './renderer'
+
+const MAP = mapFixture as unknown as MapDeclaration
+const LIVE = liveFixture as unknown as LiveDeclaration
+
+/** The rows of a run of the tests, 0 to 10 minutes. */
+const TIMES = Array.from({ length: 11 }, (_, row) => row)
+
+let plot: Plot
+
+beforeAll(async () => {
+  const path = fileURLToPath(import.meta.resolve('sbmlsim-core/runtime/plot.wasm'))
+  plot = await loadPlot(new Uint8Array(readFileSync(path)))
+})
+
+/** A value of the run of a test: of a target of index `k`, at a row, at the flow of a request. */
+function valueOf(k: number, row: number, flow: number): number | null {
+  return (k + 1) * (row + 1) * flow
+}
+
+/**
+ * The answer of a map run of the tests: the value of the zone `k` of a readout at `row` is
+ * `valueOf(k, row, flow)`, and a target of `missing` is no number.
+ */
+function mapAnswer(flow: number, missing: string[] = []): SimulateResponse {
+  const curves: Record<string, (number | null)[][]> = {}
+  for (const readout of MAP.readouts) {
+    readout.targets.forEach((target, k) => {
+      curves[target] = [
+        TIMES.map((row) => (missing.includes(target) ? null : valueOf(k, row, flow))),
+      ]
+    })
+  }
+  return {
+    contract: 'panel/1',
+    spec_hash: `hash-${String(flow)}`,
+    x: TIMES,
+    dims: [],
+    curves,
+    units: { x: 'min' },
+    provenance: {
+      model: 'lobule',
+      panel: 'lobule',
+      model_sha256: 'abc',
+      variant: 'lobule',
+      engine: 'sbmlsim-core 0.53.0',
+      sbmlsim: '0.60.0',
+      seconds: 0.25,
+      created: '2026-12-01T00:00:00Z',
+    },
+    status: { ok: true, points: 1, failed: [] },
+  }
+}
+
+/** The answer of a live figure of the tests: every element a line of the inflow oxygen. */
+function liveAnswer(o2: number): LiveSimulateResponse {
+  const elements: LiveSimulateResponse['elements'] = {}
+  LIVE.bindings.forEach((binding, k) => {
+    elements[binding.element] = {
+      simulation: binding.simulation,
+      x: [0, 60, 120],
+      y: [o2 * 1000, o2 * 500 + k, k === 1 ? null : o2 * 250],
+      x_unit: 'min',
+      unit: 'µM',
+    }
+  })
+  return {
+    contract: 'livefigure/1',
+    spec_hash: `live-${String(o2)}`,
+    elements,
+    provenance: { ...mapAnswer(1).provenance, panel: 'flow_figure' },
+    status: { ok: true, simulations: 3, failed: [] },
+  }
+}
+
+interface Pending {
+  body: Record<string, unknown>
+  resolve: () => void
+}
+
+/** The requests of simulations the endpoint of a test got. */
+const simulations: Record<string, unknown>[] = []
+/** The simulations held back until a test releases them. */
+let held: Pending[] = []
+/** Whether the endpoint holds the simulations back. */
+let holding = false
+/** The targets the map runs leave without a number. */
+let missingTargets: string[] = []
+
+/** Answer a request of the endpoint `local:maps`. */
+function answer(url: string, init: RequestInit): Promise<Response> {
+  const path = url.slice(url.indexOf('/api/'))
+  const respond = (body: unknown): Response =>
+    new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
+  if (path.startsWith('/api/models/lobule/maps/lobule/simulate')) {
+    const body = JSON.parse(init.body as string) as { values: Record<string, number> }
+    simulations.push(body)
+    const flow = body.values.flow ?? 1
+    const reply = (): Response => respond(mapAnswer(flow, missingTargets))
+    if (!holding) {
+      return Promise.resolve(reply())
+    }
+    return new Promise((resolve) => {
+      held.push({
+        body,
+        resolve: () => {
+          resolve(reply())
+        },
+      })
+    })
+  }
+  if (path.startsWith('/api/models/lobule/maps/lobule')) {
+    return Promise.resolve(respond(MAP))
+  }
+  if (path.startsWith('/api/models/lobule/figures/flow_figure/simulate')) {
+    const body = JSON.parse(init.body as string) as { values: Record<string, number> }
+    simulations.push(body)
+    return Promise.resolve(respond(liveAnswer(body.values.o2_in ?? 0.2)))
+  }
+  if (path.startsWith('/api/models/lobule/figures/flow_figure')) {
+    return Promise.resolve(respond(LIVE))
+  }
+  return Promise.resolve(new Response('{}', { status: 404 }))
+}
+
+registerEndpoint('local:maps', answer)
+
+/** Let the element read, run and draw. */
+async function settled(): Promise<void> {
+  for (let round = 0; round < 12; round += 1) {
+    await Promise.resolve()
+    await nextTick()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  }
+}
+
+/** Put a map panel or a live figure in the page and let it draw. */
+async function part(tag: string, id: string, values?: string): Promise<SbmlsimPartHTMLElement> {
+  registerRenderer({ plot, attachFigure })
+  const element = document.createElement(tag) as SbmlsimPartHTMLElement
+  element.setAttribute('endpoint', 'local:maps')
+  element.setAttribute('model', 'lobule')
+  element.setAttribute('panel', id)
+  element.setAttribute('auto', '')
+  if (values !== undefined) {
+    element.setAttribute('values', values)
+  }
+  document.body.append(element)
+  await settled()
+  return element
+}
+
+/** The shadow root of an element. */
+function root(element: HTMLElement): ShadowRoot {
+  if (element.shadowRoot === null) {
+    throw new Error('the element has no shadow root')
+  }
+  return element.shadowRoot
+}
+
+/** The fills of the polygons of a readout as drawn. */
+function fills(element: HTMLElement, readout: string): string[] {
+  return [...root(element).querySelectorAll(`[data-element="${readout}-map"] [data-index]`)].map(
+    (one) => one.getAttribute('fill') ?? '',
+  )
+}
+
+/** The colours the renderer gives the polygons of a readout at a row of a run. */
+function expectedFills(readout: string, row: number, flow: number, low = 0, high = 0): string[] {
+  const declared = MAP.readouts.find((one) => one.id === readout)
+  if (declared === undefined) {
+    throw new Error(`no readout ${readout}`)
+  }
+  const values = declared.targets.map((target, k) =>
+    missingTargets.includes(target) ? null : valueOf(k, row, flow),
+  )
+  const finite = declared.targets.flatMap((target, k) =>
+    missingTargets.includes(target) ? [] : TIMES.map((r) => valueOf(k, r, flow) ?? 0),
+  )
+  const scale =
+    declared.scale === null
+      ? {
+          name: 'viridis',
+          low: low || Math.min(...finite),
+          high: high || Math.max(...finite),
+          start: 0,
+          end: 1,
+        }
+      : {
+          name: declared.scale.name,
+          low: declared.scale.low,
+          high: declared.scale.high,
+          start: 0,
+          end: 1,
+        }
+  return plot.colors({ scale, values, missing: MISSING })
+}
+
+/** Move the slider of the time to a frame. */
+async function slide(element: HTMLElement, frame: number): Promise<void> {
+  const slider = root(element).querySelector<HTMLInputElement>('input.slider')
+  if (slider === null) {
+    throw new Error('no slider')
+  }
+  slider.value = String(frame)
+  slider.dispatchEvent(new Event('input', { bubbles: true }))
+  await settled()
+}
+
+/** Click a polygon of a map. */
+async function clickZone(element: HTMLElement, zone: string): Promise<void> {
+  const polygon = root(element).querySelector(`[data-element="o2-map"] [data-polygon="${zone}"]`)
+  if (polygon === null) {
+    throw new Error(`no polygon ${zone}`)
+  }
+  polygon.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+  await settled()
+}
+
+/** The time the element shows. */
+function shownTime(element: HTMLElement): string {
+  return root(element).querySelector('output.now')?.textContent.trim() ?? ''
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+  document.body.replaceChildren()
+  simulations.length = 0
+  held = []
+  holding = false
+  missingTargets = []
+  resetRenderer()
+})
+
+describe('the map panel', () => {
+  it('draws one map per readout with a colour bar each, at the end of the run first', async () => {
+    const element = await part(MAP_TAG, 'lobule')
+    expect(root(element).querySelector('.title')?.textContent.trim()).toBe(MAP.map.title)
+    for (const readout of MAP.readouts) {
+      expect(fills(element, readout.id)).toHaveLength(MAP.geometry.ids.length)
+    }
+    expect(root(element).querySelectorAll('.sbmlsim-colorbar')).toHaveLength(2)
+    expect(shownTime(element)).toBe('10 min')
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 10, 1))
+    expect(fills(element, 'atp')).toEqual(expectedFills('atp', 10, 1))
+  })
+
+  it('a map panel recolours on the time slider without a new simulation', async () => {
+    const element = await part(MAP_TAG, 'lobule')
+    expect(simulations).toHaveLength(1)
+    const paths = [...root(element).querySelectorAll('[data-element="o2-map"] [data-index]')]
+    await slide(element, 3)
+    expect(shownTime(element)).toBe('3 min')
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 3, 1))
+    // recoloured in place: the same paths, and no run
+    expect([...root(element).querySelectorAll('[data-element="o2-map"] [data-index]')]).toEqual(
+      paths,
+    )
+    expect(simulations).toHaveLength(1)
+  })
+
+  it('play redraws at the frames of the results', async () => {
+    const element = await part(MAP_TAG, 'lobule')
+    await slide(element, 0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    root(element).querySelector<HTMLButtonElement>('button.play')?.click()
+    await nextTick()
+    const { interval } = playStep(TIMES.length, 1)
+    for (let frame = 1; frame < TIMES.length; frame += 1) {
+      vi.advanceTimersByTime(interval)
+      await nextTick()
+      await nextTick()
+      expect(shownTime(element)).toBe(`${String(frame)} min`)
+      expect(fills(element, 'o2')).toEqual(expectedFills('o2', frame, 1))
+    }
+    // the last frame ends play
+    expect(root(element).querySelector('button.play')?.getAttribute('aria-pressed')).toBe('false')
+    expect(simulations).toHaveLength(1)
+  })
+
+  it('a value which is not finite is drawn missing', async () => {
+    missingTargets = ['[O2_z3]']
+    const element = await part(MAP_TAG, 'lobule')
+    const drawn = fills(element, 'o2')
+    expect(drawn[2]).toBe(MISSING)
+    expect(drawn).toEqual(expectedFills('o2', 10, 1))
+    expect(drawn.filter((one) => one === MISSING)).toHaveLength(1)
+  })
+
+  it('draws the geometry before the first run, every polygon missing', async () => {
+    holding = true
+    const element = await part(MAP_TAG, 'lobule')
+    expect(fills(element, 'o2').every((one) => one === MISSING)).toBe(true)
+    held[0]?.resolve()
+    await settled()
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 10, 1))
+  })
+
+  it('a click on a zone shows its curves', async () => {
+    const element = await part(MAP_TAG, 'lobule')
+    await clickZone(element, 'z3')
+    expect(root(element).querySelector('.zone-title')?.textContent).toBe('Zone z3')
+    // the zone is outlined on every map
+    for (const readout of MAP.readouts) {
+      expect(root(element).querySelector(`[data-element="${readout.id}-selected"]`)).not.toBeNull()
+    }
+    const zone = root(element).querySelector('.zone-plot')
+    for (const target of ['[O2_z3]', '[ATP_z3]']) {
+      const curve = zone?.querySelector(`[data-element="zone-${target}"]`)
+      expect(curve).not.toBeNull()
+      expect(curve?.querySelector('path')?.getAttribute('d') ?? '').not.toBe('')
+    }
+    // the legend names the readout and the zone, as the templates fill them
+    expect(zone?.textContent).toContain('oxygen, z3')
+    expect(zone?.textContent).toContain('ATP, z3')
+  })
+
+  it('a zone clicked during a run fills in when the result arrives', async () => {
+    holding = true
+    const element = await part(MAP_TAG, 'lobule')
+    expect(held).toHaveLength(1)
+    await clickZone(element, 'z5')
+    expect(root(element).querySelector('.zone-title')?.textContent).toBe('Zone z5')
+    expect(root(element).querySelector('.zone-state')?.textContent).toContain('waiting')
+    expect(root(element).querySelector('[role="alert"]')).toBeNull()
+    held[0]?.resolve()
+    await settled()
+    expect(root(element).querySelector('.zone-state')).toBeNull()
+    const curve = root(element).querySelector('.zone-plot [data-element="zone-[O2_z5]"] path')
+    expect(curve?.getAttribute('d') ?? '').not.toBe('')
+    // the zone stays selected over a change of the knobs
+    element.setAttribute('values', JSON.stringify({ flow: 2 }))
+    await settled()
+    held[1]?.resolve()
+    await settled()
+    expect(root(element).querySelector('.zone-title')?.textContent).toBe('Zone z5')
+    expect(root(element).querySelector('[data-element="o2-selected"]')).not.toBeNull()
+  })
+
+  it('a scenario change during play restarts at t = 0', async () => {
+    const element = await part(MAP_TAG, 'lobule', JSON.stringify({ flow: 1, o2_in: 0.2 }))
+    await slide(element, 0)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    root(element).querySelector<HTMLButtonElement>('button.play')?.click()
+    await nextTick()
+    const { interval } = playStep(TIMES.length, 1)
+    vi.advanceTimersByTime(interval * 4)
+    await nextTick()
+    expect(shownTime(element)).toBe('4 min')
+    holding = true
+    // the shell sets the knobs of a scenario
+    element.setAttribute('values', JSON.stringify({ flow: 2, o2_in: 0.2 }))
+    for (let round = 0; round < 6; round += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    expect(held).toHaveLength(1)
+    const before = fills(element, 'o2')
+    // no frame of the run before is drawn while the new one is on its way
+    vi.advanceTimersByTime(interval * 3)
+    await nextTick()
+    expect(shownTime(element)).toBe('4 min')
+    expect(fills(element, 'o2')).toEqual(before)
+    held[0]?.resolve()
+    for (let round = 0; round < 12; round += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    // the new run plays from its first frame
+    expect(shownTime(element)).toBe('0 min')
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 0, 2))
+    vi.advanceTimersByTime(interval)
+    await nextTick()
+    await nextTick()
+    expect(shownTime(element)).toBe('1 min')
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 1, 2))
+  })
+
+  it('a constant readout draws the middle colour with one tick of its colour bar', async () => {
+    const element = await part(MAP_TAG, 'lobule')
+    // every value of every zone and time one number
+    const constant = mapAnswer(1)
+    for (const target of MAP.readouts[0]?.targets ?? []) {
+      constant.curves[target] = [TIMES.map(() => 0.5)]
+    }
+    const spec = (await import('./map')).mapSpec({
+      declaration: MAP,
+      run: constant,
+      scales: MAP.readouts.map((one) => ({
+        ...(one.scale ?? {
+          name: 'viridis',
+          stops: [],
+          low: null,
+          high: null,
+          center: null,
+          log: false,
+          gamma: null,
+          start: 0,
+          end: 1,
+        }),
+        low: one.scale?.low ?? 0.5,
+        high: one.scale?.high ?? 0.5,
+      })),
+      row: 0,
+      selected: null,
+      width: 640,
+      units: ['mM', 'mM'],
+    })
+    const host = document.createElement('div')
+    document.body.append(host)
+    host.innerHTML = plot.render(spec)
+    const middle = plot.colors({
+      scale: { name: 'viridis', low: 0, high: 1 },
+      values: [0.5],
+    })[0]
+    const paths = [...host.querySelectorAll('[data-element="o2-map"] [data-index]')]
+    expect(paths.every((one) => one.getAttribute('fill') === middle)).toBe(true)
+    const bar = host.querySelector('.sbmlsim-colorbar')
+    expect(bar?.querySelectorAll('.sbmlsim-colorbar-tick-labels text')).toHaveLength(1)
+    expect(element).toBeTruthy()
+  })
+})
+
+describe('the live figure', () => {
+  it('draws the spec with its study data before and its bound curves after a run', async () => {
+    const element = await part(LIVE_TAG, 'flow_figure')
+    expect(root(element).querySelector('.title')?.textContent.trim()).toBe(LIVE.figure.title)
+    // the study data of the experiment, which no simulation draws
+    expect(root(element).querySelector('[data-element="e6"]')).not.toBeNull()
+    expect(root(element).querySelector('[data-element="e0"] path')?.getAttribute('d')).toBeTruthy()
+  })
+
+  it('a live figure updates its bound curves after a knob change', async () => {
+    const element = await part(LIVE_TAG, 'flow_figure')
+    expect(simulations).toEqual([{ values: { o2_in: 0.2 } }])
+    const before = root(element).querySelector('[data-element="e0"] path')?.getAttribute('d')
+    const slider = root(element).querySelector<HTMLInputElement>('input[type="range"]')
+    if (slider === null) {
+      throw new Error('no control of the knob')
+    }
+    slider.value = '0.4'
+    slider.dispatchEvent(new Event('change', { bubbles: true }))
+    await settled()
+    expect(simulations).toEqual([{ values: { o2_in: 0.2 } }, { values: { o2_in: 0.4 } }])
+    const after = root(element).querySelector('[data-element="e0"] path')?.getAttribute('d')
+    expect(after).toBeTruthy()
+    expect(after).not.toBe(before)
+  })
+
+  it('draws a value which is not finite as a gap of its curve', async () => {
+    const element = await part(LIVE_TAG, 'flow_figure')
+    // the element e1 of the answer has no number at its last time: its line ends before it
+    const drawn = root(element).querySelector('[data-element="e1"] path')?.getAttribute('d') ?? ''
+    const full = root(element).querySelector('[data-element="e0"] path')?.getAttribute('d') ?? ''
+    expect(drawn.split(/[ML]/).length).toBeLessThan(full.split(/[ML]/).length)
+  })
+
+  it('says the figure cannot be drawn in a page which registers no renderer', async () => {
+    resetRenderer()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const element = document.createElement(LIVE_TAG)
+    element.setAttribute('endpoint', 'local:maps')
+    element.setAttribute('model', 'lobule')
+    element.setAttribute('panel', 'flow_figure')
+    element.setAttribute('auto', '')
+    document.body.append(element)
+    for (let round = 0; round < 6; round += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    vi.advanceTimersByTime(10_000)
+    vi.useRealTimers()
+    await settled()
+    expect(root(element).querySelector('[role="alert"]')?.textContent).toBe(
+      'The figure cannot be drawn in this page.',
+    )
+  })
+})

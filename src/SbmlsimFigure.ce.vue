@@ -55,12 +55,29 @@
  * the enlarged drawing, which opens centred on where the tap landed (`isPreview`). A press of the keyboard and a click of a
  * screen reader, a click of no pointer (`detail` 0), still pick the control
  * they are on, since they name it and do not aim at it.
+ *
+ * ## Regions of knobs
+ *
+ * A region of the drawing may open knobs instead of panels (`AppFigure.knobs`): the pump of a
+ * perfusion circuit opens the control of the flow. A region is named by a key path, as a panel
+ * is opened, or by the id of an element of a drawing of the renderer of sbmlsim-core
+ * (`data-element`), which carries no `data-k`. A click on it (Enter and Space on it focused)
+ * opens the controls of its knobs, the controls a panel draws, next to it in a popover; where the
+ * figure is narrower than `NARROW`, a phone, they open in a sheet at the bottom of the window
+ * with controls of the full width, never in a popover which would leave the screen. The knobs are
+ * the knobs of the page, which the shell owns: the element is given their declarations
+ * (`knobs`) and their values (`settings`) and reports a movement of a control as
+ * `sbmlsim-figure-knob`, `detail: { knob, value, release }`, so the controls of the region and
+ * the ones of the page are one state. The value of a knob a region names (`AppFigure.values`) is
+ * printed beside the region, above it, and follows every movement.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useHost, watch } from 'vue'
 import type { PropType } from 'vue'
 
-import type { AppFigure } from './contract'
+import type { AppFigure, PanelAxis } from './contract'
 import { contentCentre, isPreview, readableScale } from './geometry'
+import KnobControl from './KnobControl.ce.vue'
+import { keepControlKeys, knobValueText, ownValue } from './knob'
 
 /** The attribute of the drawing which carries the key of an element. */
 const KEY = 'data-k'
@@ -74,6 +91,18 @@ const LIVE = 'k-live'
 /** The class of an element whose path is on screen. */
 const MARKED = 'k-marked'
 
+/** The attribute of an element of a drawing of the renderer of sbmlsim-core, its id. */
+const ELEMENT = 'data-element'
+
+/** The class of the text of the value of a knob beside its region. */
+const VALUE = 'k-value'
+
+/** The room between a region and the popover of its knobs, in px. */
+const POPOVER_GAP = 8
+
+/** The width of the popover of the knobs of a region, in px. */
+const POPOVER_WIDTH = 280
+
 const props = defineProps({
   /** The figure of the app, `null` for none: the element draws nothing then. */
   figure: { type: Object as PropType<AppFigure | null>, default: null },
@@ -84,6 +113,10 @@ const props = defineProps({
    * a control, the key path where there is none.
    */
   labels: { type: Object as PropType<Record<string, string>>, default: () => ({}) },
+  /** The declarations of the knobs the regions of the drawing open, the knobs of the page. */
+  knobs: { type: Array as PropType<PanelAxis[]>, default: () => [] },
+  /** The values of those knobs, by their ids; the default of a knob without one. */
+  settings: { type: Object as PropType<Record<string, number>>, default: () => ({}) },
 })
 
 const host = useHost()
@@ -274,6 +307,259 @@ function opened(element: Element | null): string | null {
   return null
 }
 
+/** The knobs of the page by their ids. */
+const knobById = computed<Map<string, PanelAxis>>(
+  () => new Map(props.knobs.map((one) => [one.id, one])),
+)
+
+/** The knobs a region opens, by the key of the region, cut to the knobs of the page. */
+const regionKnobs = computed<Record<string, PanelAxis[]>>(() =>
+  Object.fromEntries(
+    Object.entries(props.figure?.knobs ?? {}).flatMap(([key, ids]) => {
+      const axes = ids.flatMap((id) => {
+        const one = knobById.value.get(id)
+        return one === undefined ? [] : [one]
+      })
+      return axes.length === 0 ? [] : [[key, axes]]
+    }),
+  ),
+)
+
+/** The knob whose value is printed beside a region, by the key of the region. */
+const regionValues = computed<Record<string, PanelAxis>>(() =>
+  Object.fromEntries(
+    Object.entries(props.figure?.values ?? {}).flatMap(([key, id]) => {
+      const one = knobById.value.get(id)
+      return one === undefined ? [] : [[key, one]]
+    }),
+  ),
+)
+
+/**
+ * Get the region of knobs an element is in: the longest key path of it which opens knobs, else the
+ * nearest element of a drawing of the renderer whose id opens knobs.
+ *
+ * @param element the element
+ * @param keys the regions to look for, by their keys
+ * @returns the key of the region and its element, `null` for none
+ */
+function regionOf(
+  element: Element | null,
+  keys: Record<string, unknown>,
+): { key: string; element: Element } | null {
+  const chain: Element[] = []
+  for (let one = element; one !== null && one !== drawing.value; one = one.parentElement) {
+    chain.unshift(one)
+  }
+  const keyed = chain.filter((one) => one.hasAttribute(KEY))
+  for (let length = keyed.length; length > 0; length -= 1) {
+    const path = keyed
+      .slice(0, length)
+      .map((one) => one.getAttribute(KEY))
+      .join(SEPARATOR)
+    const last = keyed[length - 1]
+    if (last !== undefined && Object.hasOwn(keys, path)) {
+      return { key: path, element: last }
+    }
+  }
+  for (const one of [...chain].reverse()) {
+    const id = one.getAttribute(ELEMENT)
+    if (id !== null && Object.hasOwn(keys, id)) {
+      return { key: id, element: one }
+    }
+  }
+  return null
+}
+
+/** The region whose knobs are open, `null` for none. */
+const openRegion = ref<string | null>(null)
+
+/** Whether the knobs of the open region are drawn in a sheet, on a phone, else a popover. */
+const sheet = ref(false)
+
+/** Where the popover is drawn in the frame, in px. */
+const popoverAt = ref<{ left: number; top: number }>({ left: 0, top: 0 })
+
+/** The sheet of the knobs of a region on a phone. */
+const sheetDialog = ref<HTMLDialogElement | null>(null)
+
+/** The popover of the knobs of a region. */
+const popover = ref<HTMLElement | null>(null)
+
+/** The knobs of the open region. */
+const openKnobs = computed<PanelAxis[]>(() =>
+  openRegion.value === null ? [] : (regionKnobs.value[openRegion.value] ?? []),
+)
+
+/** The name of the open region, the labels of its knobs. */
+const openTitle = computed<string>(() => openKnobs.value.map((one) => one.label).join(', '))
+
+/**
+ * Get the value of a knob of the page.
+ *
+ * @param axis the knob
+ * @returns its value, its default without one
+ */
+function knobValue(axis: PanelAxis): number {
+  return ownValue(props.settings, axis.id) ?? axis.default
+}
+
+/**
+ * Open the knobs of a region: in a sheet on a phone, else in a popover beside the region.
+ *
+ * @param key the key of the region
+ * @param element the element of the region, which the popover is placed beside
+ */
+function openKnobsOf(key: string, element: Element): void {
+  shrink()
+  const width = frame.value?.getBoundingClientRect().width ?? 0
+  sheet.value = width > 0 && width < NARROW
+  openRegion.value = key
+  if (!sheet.value) {
+    const box = frame.value?.getBoundingClientRect()
+    const region = element.getBoundingClientRect()
+    if (box !== undefined) {
+      const room = Math.max(0, box.width - Math.min(POPOVER_WIDTH, box.width))
+      const left = Math.min(Math.max(0, region.left - box.left), room)
+      popoverAt.value = { left, top: Math.max(0, region.bottom - box.top + POPOVER_GAP) }
+    }
+  }
+  void nextTick(() => {
+    if (sheet.value) {
+      const dialog = sheetDialog.value
+      if (dialog !== null && !dialog.open) {
+        dialog.showModal()
+      }
+    } else {
+      popover.value?.querySelector<HTMLElement>('input, select')?.focus()
+    }
+  })
+}
+
+/** Close the knobs of the open region, and put the focus back on the region. */
+function closeKnobs(): void {
+  const key = openRegion.value
+  openRegion.value = null
+  if (sheetDialog.value?.open === true) {
+    sheetDialog.value.close()
+  }
+  if (key !== null) {
+    const region = [...(drawing.value?.querySelectorAll<HTMLElement>('[role=button]') ?? [])].find(
+      (one) => one.dataset.region === key,
+    )
+    region?.focus()
+  }
+}
+
+/**
+ * Report a movement of a control of a region.
+ *
+ * @param axis the knob
+ * @param value its value
+ * @param release whether the control was released, which runs
+ */
+function moveKnob(axis: PanelAxis, value: number, release: boolean): void {
+  host?.dispatchEvent(
+    new CustomEvent('sbmlsim-figure-knob', {
+      detail: { knob: axis.id, value, release },
+      bubbles: true,
+      composed: true,
+    }),
+  )
+}
+
+/** Close the popover on a press of Escape. */
+function popoverKey(event: KeyboardEvent): void {
+  if (event.key === 'Escape') {
+    event.preventDefault()
+    closeKnobs()
+    return
+  }
+  keepControlKeys(event)
+}
+
+/** Close the popover on a click outside of it and of its region. */
+function outside(event: Event): void {
+  if (openRegion.value === null || sheet.value) {
+    return
+  }
+  const path = event.composedPath()
+  if (popover.value !== null && path.includes(popover.value)) {
+    return
+  }
+  const target = path[0] instanceof Element ? path[0] : null
+  if (target !== null && regionOf(target, regionKnobs.value)?.key === openRegion.value) {
+    return
+  }
+  openRegion.value = null
+}
+
+/** Take a click of the sheet itself, which is the room beside its controls. */
+function besideSheet(event: MouseEvent): void {
+  if (event.target === sheetDialog.value) {
+    closeKnobs()
+  }
+}
+
+/** Print the value of every knob a region names beside it, and update it. */
+function printValues(): void {
+  const root = drawing.value
+  if (root === null) {
+    return
+  }
+  for (const old of root.querySelectorAll(`.${VALUE}`)) {
+    old.remove()
+  }
+  const svg = root.querySelector('svg')
+  if (svg === null) {
+    return
+  }
+  for (const [key, axis] of Object.entries(regionValues.value)) {
+    const found = findRegion(key)
+    if (found === null) {
+      continue
+    }
+    const graphic = found as SVGGraphicsElement
+    const box = typeof graphic.getBBox === 'function' ? graphic.getBBox() : { x: 0, y: 0, width: 0 }
+    const own = found.querySelector('text')
+    const size = Number.parseFloat(own?.getAttribute('font-size') ?? '') || 11
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text')
+    text.setAttribute('class', VALUE)
+    text.setAttribute('x', String(box.x + box.width / 2))
+    text.setAttribute('y', String(box.y - size * 0.45))
+    text.setAttribute('text-anchor', 'middle')
+    text.setAttribute('font-size', String(size))
+    text.setAttribute('data-knob', axis.id)
+    text.textContent = knobValueText(axis, knobValue(axis))
+    const parent = found.localName === 'g' ? found : (found.parentNode as Element | null)
+    parent?.appendChild(text)
+  }
+}
+
+/**
+ * Find the element of a region by its key.
+ *
+ * @param key the key path or the id of an element of the renderer
+ * @returns the element, `null` for none
+ */
+function findRegion(key: string): Element | null {
+  const root = drawing.value
+  if (root === null) {
+    return null
+  }
+  for (const element of root.querySelectorAll(`[${KEY}]`)) {
+    if (keysOf(element).join(SEPARATOR) === key) {
+      return element
+    }
+  }
+  for (const element of root.querySelectorAll(`[${ELEMENT}]`)) {
+    if (element.getAttribute(ELEMENT) === key) {
+      return element
+    }
+  }
+  return null
+}
+
 /**
  * Report a path to the page.
  *
@@ -387,7 +673,13 @@ function click(event: MouseEvent): void {
       return
     }
   }
-  const key = opened(event.target instanceof Element ? event.target : null)
+  const target = event.target instanceof Element ? event.target : null
+  const region = regionOf(target, regionKnobs.value)
+  if (region !== null) {
+    openKnobsOf(region.key, region.element)
+    return
+  }
+  const key = opened(target)
   if (key === null) {
     if (enlarged.value) {
       shrink()
@@ -421,6 +713,13 @@ function press(event: KeyboardEvent): void {
     return
   }
   const target = event.target instanceof Element ? event.target : null
+  const region =
+    target?.classList.contains(LIVE) === true ? regionOf(target, regionKnobs.value) : null
+  if (region !== null) {
+    event.preventDefault()
+    openKnobsOf(region.key, region.element)
+    return
+  }
   const key = target?.classList.contains(LIVE) === true ? opened(target) : null
   if (key !== null) {
     event.preventDefault()
@@ -436,8 +735,32 @@ function decorate(): void {
     return
   }
   const marked = new Set(props.marked)
-  for (const element of root.querySelectorAll(`[${KEY}]`)) {
-    const path = keysOf(element).join(SEPARATOR)
+  for (const element of root.querySelectorAll<HTMLElement>(`[${KEY}], [${ELEMENT}]`)) {
+    const keyed = element.hasAttribute(KEY)
+    const path = keyed ? keysOf(element).join(SEPARATOR) : (element.getAttribute(ELEMENT) ?? '')
+    const knobs = regionKnobs.value[path]
+    if (knobs !== undefined) {
+      element.classList.add(LIVE)
+      element.classList.remove(MARKED)
+      element.dataset.region = path
+      element.setAttribute('role', 'button')
+      element.setAttribute('tabindex', '0')
+      element.setAttribute('aria-haspopup', 'dialog')
+      element.setAttribute('aria-label', `Settings: ${knobs.map((one) => one.label).join(', ')}`)
+      element.removeAttribute('aria-pressed')
+      continue
+    }
+    if (element.dataset.region !== undefined) {
+      delete element.dataset.region
+      element.removeAttribute('aria-haspopup')
+    }
+    if (!keyed) {
+      element.classList.remove(LIVE)
+      for (const attribute of ['role', 'tabindex', 'aria-label']) {
+        element.removeAttribute(attribute)
+      }
+      continue
+    }
     const live = opening.value.has(path)
     element.classList.toggle(LIVE, live)
     element.classList.toggle(MARKED, live && marked.has(path))
@@ -454,8 +777,28 @@ function decorate(): void {
   }
 }
 
-// shallow: the app replaces the three, and a deep watch would walk the whole svg string
-watch(() => [props.figure, props.marked, props.labels] as const, decorate, { flush: 'post' })
+// shallow: the app replaces them, and a deep watch would walk the whole svg string
+watch(
+  () => [props.figure, props.marked, props.labels, props.knobs] as const,
+  () => {
+    decorate()
+    printValues()
+  },
+  { flush: 'post' },
+)
+
+// the values beside the regions follow every movement of a knob
+watch(() => props.settings, printValues, { flush: 'post' })
+
+// a figure taken away or replaced closes the knobs of a region
+watch(
+  () => props.figure,
+  () => {
+    if (openRegion.value !== null && regionKnobs.value[openRegion.value] === undefined) {
+      closeKnobs()
+    }
+  },
+)
 
 // after the drawing moved, so the dialog is shown with the drawing already in it
 watch(
@@ -505,11 +848,14 @@ watch(() => props.figure, measure, { flush: 'post' })
 
 onMounted(() => {
   decorate()
+  printValues()
   measure()
+  document.addEventListener('pointerdown', outside, true)
 })
 
 onBeforeUnmount(() => {
   resized?.disconnect()
+  document.removeEventListener('pointerdown', outside, true)
 })
 </script>
 
@@ -598,6 +944,39 @@ onBeforeUnmount(() => {
         ></div>
         <!-- eslint-enable vue/no-v-html -->
       </Teleport>
+      <div
+        v-if="openRegion !== null && !sheet"
+        ref="popover"
+        class="knob-pop"
+        part="knobs"
+        role="dialog"
+        :aria-label="openTitle"
+        :style="{ left: `${popoverAt.left}px`, top: `${popoverAt.top}px` }"
+        @keydown="popoverKey"
+      >
+        <div class="knob-pop-head">
+          <span class="knob-pop-title">{{ openTitle }}</span>
+          <button
+            type="button"
+            class="button"
+            aria-label="Close the settings"
+            title="Close the settings"
+            @click="closeKnobs"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+            </svg>
+          </button>
+        </div>
+        <KnobControl
+          v-for="axis of openKnobs"
+          :key="axis.id"
+          :axis="axis"
+          :value="knobValue(axis)"
+          @input="moveKnob(axis, $event, false)"
+          @change="moveKnob(axis, $event, true)"
+        />
+      </div>
       <button
         type="button"
         class="button zoom"
@@ -612,6 +991,42 @@ onBeforeUnmount(() => {
         </svg>
       </button>
     </div>
+    <!-- the knobs of a region on a phone: a sheet at the bottom of the window, of controls of
+         the full width -->
+    <dialog
+      ref="sheetDialog"
+      class="knob-sheet"
+      part="knob-sheet"
+      :aria-label="openTitle"
+      @close="openRegion = null"
+      @click="besideSheet"
+      @keydown="keepControlKeys($event)"
+    >
+      <div class="knob-pop-head">
+        <span class="knob-pop-title">{{ openTitle }}</span>
+        <button
+          type="button"
+          class="button"
+          aria-label="Close the settings"
+          title="Close the settings"
+          @click="closeKnobs"
+        >
+          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+            <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+          </svg>
+        </button>
+      </div>
+      <div v-if="sheet" class="knob-sheet-controls">
+        <KnobControl
+          v-for="axis of openKnobs"
+          :key="axis.id"
+          :axis="axis"
+          :value="knobValue(axis)"
+          @input="moveKnob(axis, $event, false)"
+          @change="moveKnob(axis, $event, true)"
+        />
+      </div>
+    </dialog>
     <figcaption class="caption">
       <span class="title">{{ props.figure.title }}</span>
       <span v-if="props.figure.credit" class="credit">{{ props.figure.credit }}</span>
@@ -630,8 +1045,78 @@ onBeforeUnmount(() => {
 </template>
 
 <style src="./theme.css"></style>
+<style src="./control.css"></style>
 
 <style>
+/* the value of a knob printed beside its region, in the accent of a value which can be changed */
+.drawing .k-value {
+  fill: var(--_accent);
+  font-family: var(--_font);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+/* the knobs of a region beside it, a card over the drawing */
+.knob-pop {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 8px;
+  width: min(280px, 100%);
+  padding: 10px 12px 12px;
+  border: 1px solid var(--_line);
+  border-radius: var(--_radius);
+  background: var(--_bg-card);
+  box-shadow:
+    0 4px 12px light-dark(rgb(16 24 40 / 14%), rgb(0 0 0 / 50%)),
+    0 1px 3px light-dark(rgb(16 24 40 / 10%), rgb(0 0 0 / 40%));
+  color: var(--_fg);
+  font-size: var(--_font-size);
+  line-height: 1.45;
+}
+
+.knob-pop-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.knob-pop-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* the knobs of a region on a phone: a sheet of the width of the window at its bottom */
+.knob-sheet {
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: 100vw;
+  margin: auto 0 0;
+  padding: 14px 16px calc(18px + env(safe-area-inset-bottom, 0px));
+  border: 0;
+  border-top: 1px solid var(--_line);
+  border-radius: var(--_radius) var(--_radius) 0 0;
+  background: var(--_bg-card);
+  color: var(--_fg);
+  font-family: var(--_font);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.knob-sheet::backdrop {
+  background: rgb(0 0 0 / 35%);
+}
+
+.knob-sheet-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+}
+
 .figure {
   display: block;
   margin: 0;

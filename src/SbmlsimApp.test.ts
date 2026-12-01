@@ -196,7 +196,8 @@ function headsOf(given: Given): AppDeclaration['heads'] {
       page.id,
       page.panels.map((id) => {
         const { title, subtitle } = panelDeclaration(id).panel
-        return { id, title, subtitle }
+        const kind = kindsOf[id]
+        return kind === undefined ? { id, title, subtitle } : { id, title, subtitle, kind }
       }),
     ]),
   )
@@ -207,6 +208,9 @@ let declared: Given | null = app()
 
 /** The subtitle of a panel by its id, for a panel which declares one. */
 let subtitlesOf: Record<string, string> = {}
+
+/** The kind the heads name a part by its id, for a map panel or a live figure. */
+let kindsOf: Record<string, 'panel' | 'map' | 'figure'> = {}
 
 /** The knobs of a panel by its id, for a panel which declares others than `knobA`. */
 let knobsOf: Record<string, PanelAxis[]> = {}
@@ -336,6 +340,7 @@ beforeEach(() => {
   variantKnobs = {}
   appGate = null
   subtitlesOf = {}
+  kindsOf = {}
   calls = []
   hang = null
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -2552,9 +2557,13 @@ describe('the settings and the information of an app', () => {
     element.append(note)
     await settled()
     const slot = part(element, 'slot[name="footer"]') as HTMLSlotElement
-    // the last item of the column of the shell, after the provenance footer
-    expect(slot.parentElement?.classList.contains('shell')).toBe(true)
-    expect(slot.parentElement?.lastElementChild).toBe(slot)
+    // the last item of the column of the shell, after the provenance footer, in a block which
+    // lays it out as an item of the column
+    const block = slot.parentElement
+    expect(block?.classList.contains('footer-slot')).toBe(true)
+    expect(block?.parentElement?.classList.contains('shell')).toBe(true)
+    expect(block?.parentElement?.lastElementChild).toBe(block)
+    expect(getComputedStyle(block as Element).display).toBe('contents')
     expect(slot.assignedNodes()).toEqual([note])
     ;(part(element, '.information-tab') as HTMLButtonElement).click()
     await settled()
@@ -2855,5 +2864,94 @@ describe('the settings and the information of an app', () => {
     await settled()
     expect(element.shadowRoot.querySelector('.information')).toBeNull()
     expect(panels(element)).toEqual(['panelB'])
+  })
+})
+
+describe('the map panels and live figures of a page', () => {
+  it('places a map panel and a live figure by the kind the heads name', async () => {
+    kindsOf = { panelB: 'map', panelC: 'figure' }
+    const element = await shell({ page: 'pageB' })
+    const map = element.shadowRoot.querySelector('sbmlsim-map-panel')
+    const live = element.shadowRoot.querySelector('sbmlsim-live-figure')
+    expect(map?.getAttribute('panel')).toBe('panelB')
+    expect(live?.getAttribute('panel')).toBe('panelC')
+    expect(element.shadowRoot.querySelector('sbmlsim-panel')).toBeNull()
+    // each with the attributes of a panel of the page, the knobs it shares among them
+    expect(JSON.parse(map?.getAttribute('values') ?? '{}')).toEqual({ knobA: 1 })
+    expect(map?.getAttribute('head')).toContain('Title of panelB')
+    // a head without a kind is a panel, which an app before sbmlsim 0.60 is
+    kindsOf = {}
+    const before = await shell({ page: 'pageA' })
+    expect(before.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelA')
+  })
+
+  it('sets a shared knob of the page from a control of a region of the figure', async () => {
+    declared = app({
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelB', 'panelC'],
+          scenarios: [],
+          figure: true,
+          shown: ['panelB', 'panelC'],
+        },
+      ],
+      figure: {
+        svg: '<svg viewBox="0 0 10 10"><g data-k="pump"><rect></rect></g></svg>',
+        title: 'Circuit',
+        credit: '',
+        panels: {},
+        knobs: { pump: ['knobA'] },
+        values: { pump: 'knobA' },
+      },
+    })
+    const element = await shell()
+    const figure = part(element, 'sbmlsim-figure') as HTMLElement & {
+      knobs: PanelAxis[]
+      settings: Record<string, number>
+    }
+    expect(figure.knobs.map((one) => one.id)).toEqual(['knobA'])
+    expect(figure.settings).toEqual({ knobA: 1 })
+    figure.dispatchEvent(
+      new CustomEvent('sbmlsim-figure-knob', {
+        detail: { knob: 'knobA', value: 0.5, release: true },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    await settled()
+    expect(figure.settings).toEqual({ knobA: 0.5 })
+    for (const one of element.shadowRoot.querySelectorAll('sbmlsim-panel')) {
+      expect(JSON.parse(one.getAttribute('values') ?? '{}')).toEqual({ knobA: 0.5 })
+    }
+  })
+})
+
+describe('the footer of the page below the app', () => {
+  it('is laid out and not drawn until the first page is laid out', async () => {
+    let gate: () => void = () => undefined
+    appGate = new Promise((resolve) => {
+      gate = resolve
+    })
+    const frames: FrameRequestCallback[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+      frames.push(callback)
+      return frames.length
+    })
+    const element = await shell({ variant: 'variantA' })
+    const block = part(element, '.footer-slot')
+    // the app is on its way: the footer would stand under the head of the app
+    expect(block.classList.contains('veiled')).toBe(true)
+    expect(getComputedStyle(block).visibility).toBe('hidden')
+    gate()
+    await settled()
+    expect(block.classList.contains('veiled')).toBe(true)
+    // the frame after the one which lays out the page draws it
+    while (frames.length > 0) {
+      frames.shift()?.(0)
+      await nextTick()
+    }
+    expect(block.classList.contains('veiled')).toBe(false)
   })
 })

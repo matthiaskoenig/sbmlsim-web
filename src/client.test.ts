@@ -10,7 +10,14 @@ import {
 } from './client'
 import type { EndpointFetch, FailureKind } from './client'
 import { figureOf, shownPanels, showsFigure } from './contract'
-import type { PanelDeclaration, SimulateResponse } from './contract'
+import type {
+  LiveDeclaration,
+  MapDeclaration,
+  PanelDeclaration,
+  SimulateResponse,
+} from './contract'
+import liveFixture from './fixtures/livefigure.json'
+import mapFixture from './fixtures/mappanel.json'
 
 // Every id below is a neutral one: a model, a panel, a knob, a curve and a
 // series are data of a payload and never of this library.
@@ -805,5 +812,74 @@ describe('an endpoint inside the page', () => {
     expect(() => {
       registerEndpoint('local:nofunction', 'fetch' as unknown as EndpointFetch)
     }).toThrow(TypeError)
+  })
+})
+
+describe('the map panels and live figures of an endpoint', () => {
+  const MAP = mapFixture as unknown as MapDeclaration
+  const LIVE = liveFixture as unknown as LiveDeclaration
+
+  it('reads a map panel and runs it off the routes of its ids', async () => {
+    const seen: { url: string; body: unknown }[] = []
+    serve((url, init) => {
+      seen.push({ url, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null })
+      return Promise.resolve(json(url.endsWith('/simulate') ? run() : MAP))
+    })
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    const declared = await client.map('modelA', 'lobule', undefined, 'male')
+    expect(declared.readouts.map((one) => one.id)).toEqual(['o2', 'atp'])
+    const answer = await client.simulateMap('modelA', 'lobule', { values: { flow: 2 } })
+    expect(answer.curves.curveA).toEqual([[1, 2]])
+    expect(seen).toEqual([
+      { url: `${ENDPOINT}/api/models/modelA/maps/lobule?variant=male`, body: null },
+      { url: `${ENDPOINT}/api/models/modelA/maps/lobule/simulate`, body: { values: { flow: 2 } } },
+    ])
+  })
+
+  it('refuses a map whose readouts have not one target per polygon', async () => {
+    const broken = { ...MAP, readouts: [{ ...MAP.readouts[0], targets: ['[O2_z1]'] }] }
+    serve(() => Promise.resolve(json(broken)))
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    expect(await kindOf(client.map('modelA', 'lobule'))).toBe('body')
+    serve(() => Promise.resolve(json({ ...MAP, contract: 'mappanel/2' })))
+    expect(await kindOf(client.map('modelA', 'lobule'))).toBe('contract')
+  })
+
+  it('reads a live figure and runs it off the routes of its ids', async () => {
+    const seen: string[] = []
+    const elements = { e0: { simulation: 's', x: [0], y: [1], x_unit: 'min', unit: 'uM' } }
+    serve((url) => {
+      seen.push(url)
+      return Promise.resolve(
+        json(
+          url.endsWith('/simulate')
+            ? {
+                contract: 'livefigure/1',
+                spec_hash: 'c'.repeat(64),
+                elements,
+                provenance: run().provenance,
+                status: { ok: true, simulations: 3, failed: [] },
+              }
+            : LIVE,
+        ),
+      )
+    })
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    const declared = await client.live('modelA', 'flow_figure')
+    expect(declared.bindings).toHaveLength(6)
+    const answer = await client.simulateLive('modelA', 'flow_figure', { values: { o2_in: 0.3 } })
+    expect(answer.elements).toEqual(elements)
+    expect(seen).toEqual([
+      `${ENDPOINT}/api/models/modelA/figures/flow_figure`,
+      `${ENDPOINT}/api/models/modelA/figures/flow_figure/simulate`,
+    ])
+  })
+
+  it('refuses a live figure without a spec of plots, and an answer without its elements', async () => {
+    serve(() => Promise.resolve(json({ ...LIVE, spec: { contract: 'figure/1' } })))
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    expect(await kindOf(client.live('modelA', 'flow_figure'))).toBe('body')
+    serve(() => Promise.resolve(json({ contract: 'livefigure/1', spec_hash: 'x' })))
+    expect(await kindOf(client.simulateLive('modelA', 'flow_figure', {}))).toBe('body')
   })
 })
