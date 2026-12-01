@@ -104,7 +104,7 @@ export function fittedSpec(spec: FigureSpec, width: number): FigureSpec {
     // a legend beside a plot of a phone would take most of its width: the entries of every plot
     // go below the figure
     copy.legend = {
-      ...((copy.legend as Record<string, unknown> | undefined) ?? {}),
+      ...(copy.legend ?? {}),
       position: 'bottom',
     }
   }

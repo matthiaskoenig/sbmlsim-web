@@ -37,7 +37,7 @@ async function fills(page: Page, readout: string): Promise<string[]> {
 async function smallestText(figure: Locator): Promise<number> {
   return figure.evaluate((svg) => {
     const sizes = [...svg.querySelectorAll('text')]
-      .filter((one) => one.getBoundingClientRect().height > 0 && (one.textContent ?? '') !== '')
+      .filter((one) => one.getBoundingClientRect().height > 0 && one.textContent !== '')
       .map((one) => Number.parseFloat(getComputedStyle(one).fontSize) || 0)
     const scale = svg.getBoundingClientRect().width / Number(svg.getAttribute('width'))
     return Math.min(...sizes) * scale
