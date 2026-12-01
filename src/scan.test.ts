@@ -66,6 +66,23 @@ describe('the legend of a scan', () => {
     expect(scanLabel(DOSE, 12.5)).toBe('12.5 mg')
     expect(scanLabel({ ...CLEARANCE, unit: 'dimensionless', choices: [] }, 0.4)).toBe('0.4')
   })
+
+  it('writes a named value of a knob without a unit as its label alone', () => {
+    const stages: PanelAxis = {
+      ...DOSE,
+      id: 'stage',
+      unit: null,
+      choices: [
+        { label: 'none', value: 0 },
+        { label: 'at 60 min', value: 1 },
+      ],
+    }
+    expect(scanLabel(stages, 0)).toBe('none')
+    expect(scanLabel(stages, 1)).toBe('at 60 min')
+    expect(scanLabel({ ...stages, unit: 'dimensionless' }, 1)).toBe('at 60 min')
+    // a number which no choice names is its number
+    expect(scanLabel({ ...stages, kind: 'range', min: 0, max: 2, choices: [] }, 0.5)).toBe('0.5')
+  })
 })
 
 describe('the attribute `scan`', () => {

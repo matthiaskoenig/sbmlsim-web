@@ -61,7 +61,7 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await expect(scanLines(urine)).toHaveCount(3)
       // the legend of the page names the stages with their values
       const chips = shell(page).locator('.scan-legend:not(.hidden) .scan-chip')
-      await expect(chips).toHaveText(['impaired · 0.4', 'mildly impaired · 0.7', 'normal · 1'])
+      await expect(chips).toHaveText(['impaired', 'mildly impaired', 'normal'])
       // nothing of the card moves or grows when the scan is switched on
       expect(await cardBox(page)).toEqual(before)
       // the control of the renal function takes no movement while it is scanned

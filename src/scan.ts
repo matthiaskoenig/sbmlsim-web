@@ -73,8 +73,10 @@ export function scanShares(count: number): number[] {
  * Write a value of a scan as a reader reads it in its legend: its value and its unit.
  *
  * A choice and a named stop are their labels (`knobValueText`), which say what the value is,
- * followed by the number and the unit when the label does not carry them, `normal · 110
- * ml/min`; every other value is its number and its unit.
+ * followed by the number and the unit when the label does not carry them and the knob has a unit,
+ * `normal · 110 ml/min`; a named value of a knob without a unit is its label alone, `impaired` and
+ * not `impaired · 0.4`, since its number is a code and not a quantity a reader reads. Every other
+ * value is its number and its unit.
  *
  * @param axis the knob of the scan
  * @param value the value
@@ -85,7 +87,10 @@ export function scanLabel(axis: PanelAxis, value: number): string {
   const number = shortNumber(value, SCAN_DIGITS)
   const unit = axis.unit === null || NO_UNITS.has(axis.unit.trim()) ? '' : axis.unit
   const plain = unit === '' ? number : `${number} ${unit}`
-  return named === plain || named.includes(number) ? named : `${named} · ${plain}`
+  if (named === plain || named.includes(number)) {
+    return named
+  }
+  return unit === '' ? named : `${named} · ${plain}`
 }
 
 /**
