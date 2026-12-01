@@ -2103,6 +2103,7 @@ onBeforeUnmount(() => {
                 Clear selection
               </button>
               <button
+                v-show="curvesPlaced || placed.length === 0"
                 type="button"
                 class="action"
                 part="settings-freeze"

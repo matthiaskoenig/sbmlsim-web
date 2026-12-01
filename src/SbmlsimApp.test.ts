@@ -2885,6 +2885,18 @@ describe('the map panels and live figures of a page', () => {
     expect(before.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelA')
   })
 
+  it('leaves the scale of the y axis and the frozen runs out of a page of figures alone', async () => {
+    kindsOf = { panelB: 'map', panelC: 'figure' }
+    const element = await shell({ page: 'pageB' })
+    // settings of the plots of panels of curves, which a map and a live figure do not take
+    expect((part(element, '[part=settings-log]') as HTMLElement).style.display).toBe('none')
+    expect((part(element, '[part=settings-freeze]') as HTMLElement).style.display).toBe('none')
+    kindsOf = { panelB: 'map' }
+    const mixed = await shell({ page: 'pageB' })
+    expect((part(mixed, '[part=settings-log]') as HTMLElement).style.display).toBe('')
+    expect((part(mixed, '[part=settings-freeze]') as HTMLElement).style.display).toBe('')
+  })
+
   it('sets a shared knob of the page from a control of a region of the figure', async () => {
     declared = app({
       pages: [
