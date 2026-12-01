@@ -74,4 +74,12 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 | `heads`                       | the panels of each page with their `id`, `title` and `subtitle`, by page, which the shell lays the cards out with before a panel has read anything |
 | `variant`                     | the id of the variant the app answers: the one of `?variant=`, else the default variant of the model                                               |
 
-`shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app.
+`shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app. Since sbmlsim 0.60 a head carries the `kind` of its part, `panel`, `map` or `figure`, which decides the element the shell places (a head without one is a panel), and the figure of the app carries `knobs` (the ids of the knobs a region opens, by the key of the region) and `values` (the knob whose value is printed beside a region).
+
+## `mappanel/1`
+
+`GET /api/models/{model}/maps/{map}?variant=` answers the declaration of a map panel: `map` (`id`, `title`, `subtitle` and the `time` its maps show first, `null` for the end), the `geometry` (`rings` of every polygon, their `ids`, the `outline` and the `marks`), the `readouts` (each `id`, `label`, `unit`, a target per polygon in the order of the ids and a `scale`, a `ColorScale` of the renderer whose `null` ends are the range of the data), the knobs as `axes`, the `simulation`, the templates `curves_of_zone` and the `limits`. `POST .../maps/{map}/simulate` with `{ values?, variant? }` answers a `panel/1` simulation of one point, the curve of every selection the map reads; a grid or draws are a 422.
+
+## `livefigure/1`
+
+`GET /api/models/{model}/figures/{figure}?variant=` answers the declaration of a live figure: `figure` (`id`, `title`), the `spec` (`figure/1`, whose bound elements carry no data), the `bindings` (each `element`, `simulation`, `x`, `y`, `unit`, `yerr`), the `simulations` by their keys, the knobs as `axes` and the `limits`. `POST .../figures/{figure}/simulate` with `{ values?, variant? }` answers `{ contract, spec_hash, elements, provenance, status }`: per bound element the `simulation`, its `x` and `y` (`null` for a value which is no finite number), `x_unit` and `unit`, and `status` `{ ok, simulations, failed }`, the keys of the simulations which did not run.
