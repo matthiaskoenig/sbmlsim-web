@@ -80,6 +80,14 @@ const NO_RENDERER = 'The maps cannot be drawn in this page.'
 /** The hint of the card of a zone before a reader selected one. */
 const ZONE_HINT = 'Select a zone of a map to see its time courses.'
 
+/** The measures of the estimate of the height of a panel before its declaration (`reserved`). */
+const MAP_ROOM = 200
+const BAR_ROOM = 72
+const HEXAGON = Math.sqrt(3) / 2
+const ROW_ROOM = 38
+const TIME_ROOM = 42
+const ZONE_ROOM = 46
+
 /** The least width a spec is drawn at, in px. */
 const MIN_WIDTH = 160
 
@@ -276,6 +284,21 @@ const zonesSpec = computed<Record<string, unknown> | null>(() =>
 
 /** The height the card of a zone keeps, so a click moves nothing below it. */
 const zoneHeight = computed<number>(() => (narrow.value ? 200 : 230))
+
+/**
+ * The height the figure keeps before the declaration is read: the maps of two readouts side by
+ * side at the width of the panel, the slider and the card of a zone, so the panel does not grow
+ * by them when they are drawn, for the maps of a lobule exactly and of others about.
+ */
+const reserved = computed<number>(() => {
+  if (declaration.value !== null) {
+    return 0
+  }
+  const columns = drawnWidth.value < 2 * MAP_ROOM ? 1 : 2
+  const map = Math.max(40, drawnWidth.value / columns - BAR_ROOM)
+  const rows = 2 / columns
+  return Math.round(rows * (map * HEXAGON + ROW_ROOM) + TIME_ROOM + zoneHeight.value + ZONE_ROOM)
+})
 
 /** The items of the line of the run. */
 const runLine = computed<string[]>(() => {
@@ -709,6 +732,7 @@ defineExpose({ activate, freeze, reset, result })
         part="figure"
         class="figure"
         :class="{ narrow }"
+        :style="{ minHeight: `${String(reserved)}px` }"
         :aria-busy="pending ? 'true' : 'false'"
       >
         <div
@@ -718,7 +742,7 @@ defineExpose({ activate, freeze, reset, result })
         >
           <div ref="mapsBox" class="drawn"></div>
         </div>
-        <div class="time" role="group" aria-label="Time of the maps">
+        <div v-if="declaration !== null" class="time" role="group" aria-label="Time of the maps">
           <button
             type="button"
             class="play"
@@ -757,7 +781,11 @@ defineExpose({ activate, freeze, reset, result })
             </select>
           </label>
         </div>
-        <section class="zone" :aria-label="selected === null ? 'Zone' : `Zone ${selected}`">
+        <section
+          v-if="declaration !== null"
+          class="zone"
+          :aria-label="selected === null ? 'Zone' : `Zone ${selected}`"
+        >
           <div class="zone-head">
             <template v-if="selected !== null">
               <span class="zone-title">Zone {{ selected }}</span>

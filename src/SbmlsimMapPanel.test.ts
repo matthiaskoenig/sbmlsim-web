@@ -108,6 +108,10 @@ let held: Pending[] = []
 let holding = false
 /** The targets the map runs leave without a number. */
 let missingTargets: string[] = []
+/** The declaration held back until a test releases it, `null` for one answered at once. */
+let heldDeclaration: (() => void) | null = null
+/** Whether the endpoint holds the declaration back. */
+let holdingDeclaration = false
 
 /** Answer a request of the endpoint `local:maps`. */
 function answer(url: string, init: RequestInit): Promise<Response> {
@@ -132,6 +136,13 @@ function answer(url: string, init: RequestInit): Promise<Response> {
     })
   }
   if (path.startsWith('/api/models/lobule/maps/lobule')) {
+    if (holdingDeclaration) {
+      return new Promise((resolve) => {
+        heldDeclaration = () => {
+          resolve(respond(MAP))
+        }
+      })
+    }
     return Promise.resolve(respond(MAP))
   }
   if (path.startsWith('/api/models/lobule/figures/flow_figure/simulate')) {
@@ -251,6 +262,8 @@ afterEach(() => {
   held = []
   holding = false
   missingTargets = []
+  heldDeclaration = null
+  holdingDeclaration = false
   resetRenderer()
 })
 
@@ -307,6 +320,19 @@ describe('the map panel', () => {
     expect(drawn[2]).toBe(MISSING)
     expect(drawn).toEqual(expectedFills('o2', 10, 1))
     expect(drawn.filter((one) => one === MISSING)).toHaveLength(1)
+  })
+
+  it('keeps the room of its figure before its declaration is read', async () => {
+    holdingDeclaration = true
+    const element = await part(MAP_TAG, 'lobule')
+    const figure = root(element).querySelector<HTMLElement>('.figure')
+    // the maps of two readouts side by side, the slider and the card of a zone, at 640 px
+    expect(Number.parseFloat(figure?.style.minHeight ?? '0')).toBeGreaterThan(400)
+    expect(root(element).querySelector('.time')).toBeNull()
+    heldDeclaration?.()
+    await settled()
+    expect(figure?.style.minHeight).toBe('0px')
+    expect(root(element).querySelector('.time')).not.toBeNull()
   })
 
   it('draws the geometry before the first run, every polygon missing', async () => {
