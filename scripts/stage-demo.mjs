@@ -33,6 +33,14 @@ await cp(join(root, 'demo'), join(site, 'demo'), { recursive: true })
 await cp(join(root, 'node_modules/reveal.js/dist'), join(site, 'node_modules/reveal.js/dist'), {
   recursive: true,
 })
+// the renderer of the figures of sbmlsim-core, which the page of the map panels registers
+for (const file of ['plot.mjs', 'figure.mjs', 'runtime/plot.wasm']) {
+  await cp(
+    join(root, 'node_modules/sbmlsim-core', file),
+    join(site, 'node_modules/sbmlsim-core', file),
+    { recursive: true },
+  )
+}
 
 // the glimepiride example, the page of the documentation which is static files: the example
 // itself and the bundle of this checkout, which its page loads as the pages of the site do

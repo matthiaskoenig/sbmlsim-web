@@ -32,7 +32,7 @@ env:
   # here, in the pull request which moves the pin to that head. The pin moves to
   # the head of develop with every release of this library as well. GitHub turns
   # the schedule of a repository off after 60 days without a commit, and says so.
-  SBMLSIM_REF: 'b13ac6b9309bb1efbbc4e53066cc9bd24dc45286'
+  SBMLSIM_REF: '26dad95445120fc195cda66cea1b5ed83cb2b910'
 
 jobs:
   build:

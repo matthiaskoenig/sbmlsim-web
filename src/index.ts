@@ -1,15 +1,17 @@
 /**
  * sbmlsim-web: the renderer of the interactive panels of an SBML model.
  *
- * Importing this module registers the custom elements `<sbmlsim-panel>`, `<sbmlsim-app>` and
- * `<sbmlsim-figure>`, so a page loads one script and writes one tag. The registration is a no-op where
+ * Importing this module registers the custom elements `<sbmlsim-panel>`, `<sbmlsim-app>`,
+ * `<sbmlsim-figure>`, `<sbmlsim-map-panel>` and `<sbmlsim-live-figure>`, so a page loads one script and writes one tag. The registration is a no-op where
  * the tag name is taken already, which is what a page which loads the library
  * twice does, and it does nothing at all where there is no `customElements` at
  * all, which is what node and a server side render are; `register(tagName)` is
  * there for a page which wants the element under a name of its own.
  *
- * The library speaks the three versioned contracts of an sbmlsim endpoint
- * (`panel/1`, `paneldata/1`, `app/1`) and nothing else: see `./contract`.
+ * The library speaks the versioned contracts of an sbmlsim endpoint
+ * (`panel/1`, `paneldata/1`, `app/1`, `mappanel/1`, `livefigure/1`) and nothing
+ * else: see `./contract`. A map panel and a live figure are drawn by the
+ * renderer of sbmlsim-core, which a page registers (`registerRenderer`).
  * `PanelClient` is the one place which calls `fetch`, or the function a page
  * registered for an endpoint `local:<name>` (`registerEndpoint`), which
  * answers the routes inside the page, e.g. on a simulator in a Web Worker;
@@ -21,18 +23,31 @@
 
 import { defineCustomElement } from 'vue'
 
-import type { AppFigure, SimulateResponse } from './contract'
+import type { AppFigure, PanelAxis, SimulateResponse } from './contract'
 import type { DrawnFigure } from './interpolate'
 import SbmlsimApp from './SbmlsimApp.ce.vue'
 import SbmlsimFigure from './SbmlsimFigure.ce.vue'
+import SbmlsimLiveFigure from './SbmlsimLiveFigure.ce.vue'
+import SbmlsimMapPanel from './SbmlsimMapPanel.ce.vue'
 import SbmlsimPanel from './SbmlsimPanel.ce.vue'
-import { APP_TAG, FIGURE_TAG, PANEL_TAG, placeFigureTag, placePanelTag } from './tags'
+import {
+  APP_TAG,
+  FIGURE_TAG,
+  LIVE_TAG,
+  MAP_TAG,
+  PANEL_TAG,
+  placeFigureTag,
+  placeLiveTag,
+  placeMapTag,
+  placePanelTag,
+} from './tags'
 
 export {
   CONTRACTS,
   ContractError,
   checkContract,
   figureOf,
+  kindOf,
   shownPanels,
   showsFigure,
 } from './contract'
@@ -43,14 +58,25 @@ export type {
   AppVariant,
   Band,
   ContractVersion,
+  ColorScale,
   CurveScale,
+  FigureSpec,
   Grid,
   GridAxis,
   HealthResponse,
   KnobKind,
+  LiveBinding,
+  LiveDeclaration,
+  LiveElement,
+  LiveSimulateResponse,
+  MapDeclaration,
+  MapGeometry,
+  MapMark,
+  MapReadout,
   ModelSummary,
   ModelsResponse,
   PanelAxis,
+  PanelChange,
   PanelChoice,
   PanelCurve,
   PanelDataDeclaration,
@@ -63,6 +89,7 @@ export type {
   PanelTexts,
   PanelUncertainty,
   PanelsResponse,
+  PartKind,
   Provenance,
   Scenario,
   SharedKnob,
@@ -83,6 +110,22 @@ export {
 } from './client'
 export type { EndpointFetch, FailureKind } from './client'
 export { interpolate, interpolateBands } from './interpolate'
+export { filledSpec, fittedSpec } from './live'
+export {
+  MISSING,
+  SPEEDS,
+  frameAt,
+  framesOf,
+  mapSpec,
+  playStep,
+  scaleOf,
+  valuesAt,
+  zoneCurves,
+  zoneSpec,
+} from './map'
+export type { MapRun, MapState, ZoneState } from './map'
+export { PICK_EVENT, registerRenderer } from './renderer'
+export type { FigureHandle, Plot, Renderer } from './renderer'
 export type { DrawnBand, DrawnFigure } from './interpolate'
 export { canvasMeasure, fontOf } from './measure'
 export type { FigureFont } from './measure'
@@ -100,7 +143,7 @@ export type {
   TextMeasure,
 } from './plot'
 
-export { APP_TAG, FIGURE_TAG, PANEL_TAG }
+export { APP_TAG, FIGURE_TAG, LIVE_TAG, MAP_TAG, PANEL_TAG }
 
 /**
  * `<sbmlsim-panel>` as a page sees it: an element with its methods, which
@@ -141,8 +184,9 @@ export interface SbmlsimPanelHTMLElement extends HTMLElement {
 export type SbmlsimAppHTMLElement = HTMLElement
 
 /**
- * `<sbmlsim-figure>` as a page sees it: the drawing of a model, which is driven by its two
- * properties and reports a click as `sbmlsim-figure-select`, `detail: { key }`.
+ * `<sbmlsim-figure>` as a page sees it: the drawing of a model, which is driven by its
+ * properties and reports a click as `sbmlsim-figure-select`, `detail: { key }`, and a movement
+ * of a control of a region of knobs as `sbmlsim-figure-knob`, `detail: { knob, value, release }`.
  */
 export interface SbmlsimFigureHTMLElement extends HTMLElement {
   /** The figure of the app, `null` for none. */
@@ -151,6 +195,25 @@ export interface SbmlsimFigureHTMLElement extends HTMLElement {
   marked: string[]
   /** The names of the key paths, the accessible names of the controls; the key path without one. */
   labels: Record<string, string>
+  /** The declarations of the knobs the regions of the drawing open (`AppFigure.knobs`). */
+  knobs: PanelAxis[]
+  /** The values of those knobs by their ids, which the regions print and their controls show. */
+  settings: Record<string, number>
+}
+
+/**
+ * `<sbmlsim-map-panel>` and `<sbmlsim-live-figure>` as a page sees them: elements of the
+ * attributes of a panel (`endpoint`, `model`, `panel`, `variant`, `values`, `head`, `timeout`,
+ * `heading-level`, `auto`) and its methods `activate()`, `freeze()` and `reset()`, which dispatch
+ * `sbmlsim-result` and `sbmlsim-error` as a panel does.
+ */
+export interface SbmlsimPartHTMLElement extends HTMLElement {
+  /** Start the element, or lift a freeze. */
+  activate(): Promise<void>
+  /** Stop every pending request, and the play of a map. */
+  freeze(): void
+  /** Put every knob the element draws back to its default. */
+  reset(): void
 }
 
 /**
@@ -181,6 +244,8 @@ declare global {
     'sbmlsim-panel': SbmlsimPanelHTMLElement
     'sbmlsim-app': SbmlsimAppHTMLElement
     'sbmlsim-figure': SbmlsimFigureHTMLElement
+    'sbmlsim-map-panel': SbmlsimPartHTMLElement
+    'sbmlsim-live-figure': SbmlsimPartHTMLElement
   }
 }
 
@@ -222,6 +287,16 @@ export const SbmlsimFigureElement = elementClass<SbmlsimFigureHTMLElement>(
   defineCustomElement(SbmlsimFigure),
 )
 
+/** The class of `<sbmlsim-map-panel>`, the map panel of a model (`mappanel/1`). */
+export const SbmlsimMapPanelElement = elementClass<SbmlsimPartHTMLElement>(
+  defineCustomElement(SbmlsimMapPanel),
+)
+
+/** The class of `<sbmlsim-live-figure>`, a live figure of a model (`livefigure/1`). */
+export const SbmlsimLiveFigureElement = elementClass<SbmlsimPartHTMLElement>(
+  defineCustomElement(SbmlsimLiveFigure),
+)
+
 /**
  * Define one element, unless its tag is taken or there is nothing to define it in.
  *
@@ -249,6 +324,8 @@ function define(tagName: string, build: () => CustomElementConstructor): boolean
  *   second call changes what the shells built after it place and leaves the
  *   ones already on the page as they are
  * @param figureTagName the tag to register the figure of a model under, `FIGURE_TAG` without
+ * @param mapTagName the tag to register a map panel under, `MAP_TAG` without
+ * @param liveTagName the tag to register a live figure under, `LIVE_TAG` without
  * @returns whether this call registered any of them; `false` for tags which
  *   are taken already and for an environment without custom elements, in both
  *   of which the call changes nothing
@@ -257,9 +334,13 @@ export function register(
   tagName: string = PANEL_TAG,
   appTagName: string = APP_TAG,
   figureTagName: string = FIGURE_TAG,
+  mapTagName: string = MAP_TAG,
+  liveTagName: string = LIVE_TAG,
 ): boolean {
   placePanelTag(tagName)
   placeFigureTag(figureTagName)
+  placeMapTag(mapTagName)
+  placeLiveTag(liveTagName)
   const panel = define(tagName, () =>
     tagName === PANEL_TAG ? SbmlsimPanelElement : defineCustomElement(SbmlsimPanel),
   )
@@ -269,7 +350,13 @@ export function register(
   const figure = define(figureTagName, () =>
     figureTagName === FIGURE_TAG ? SbmlsimFigureElement : defineCustomElement(SbmlsimFigure),
   )
-  return panel || shell || figure
+  const map = define(mapTagName, () =>
+    mapTagName === MAP_TAG ? SbmlsimMapPanelElement : defineCustomElement(SbmlsimMapPanel),
+  )
+  const live = define(liveTagName, () =>
+    liveTagName === LIVE_TAG ? SbmlsimLiveFigureElement : defineCustomElement(SbmlsimLiveFigure),
+  )
+  return panel || shell || figure || map || live
 }
 
 register()

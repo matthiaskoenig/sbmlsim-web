@@ -143,7 +143,7 @@ The drawing of a model, which a reader clicks to choose what the app shows: an o
 
 | property | type                     | what it is                                                                                                                                                                      |
 | -------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `figure` | `AppFigure \| null`      | the figure of the app (`svg`, `title`, `credit`, `panels`); `null` draws nothing                                                                                                |
+| `figure` | `AppFigure \| null`      | the figure of the app (`svg`, `title`, `credit`, `panels`, `knobs`, `values`); `null` draws nothing                                                                             |
 | `marked` | `string[]`               | the key paths whose readouts are on screen, drawn as an accent halo around the element so the figure shows the state of the dashboard; a path which opens nothing is not marked |
 | `labels` | `Record<string, string>` | the names of the key paths, the accessible names of the controls (`aria-label`); the key path itself where there is none                                                        |
 
@@ -159,15 +159,65 @@ On a phone the drawing in the page is a preview of itself: where the figure is n
 
 ### Events
 
-| event                   | `detail`  | when                                                                 |
-| ----------------------- | --------- | -------------------------------------------------------------------- |
-| `sbmlsim-figure-select` | `{ key }` | a reader clicked or pressed a control; `key` is its path in `panels` |
+| event                   | `detail`                   | when                                                                 |
+| ----------------------- | -------------------------- | -------------------------------------------------------------------- |
+| `sbmlsim-figure-select` | `{ key }`                  | a reader clicked or pressed a control; `key` is its path in `panels` |
+| `sbmlsim-figure-knob`   | `{ knob, value, release }` | a reader moved a control of a region of knobs                        |
 
 It bubbles and is composed.
 
 ### Parts
 
 `figure` (the whole figure), `drawing` (the svg), `zoom` (the button which enlarges it), `overlay` (the dialog of the enlarged drawing), `stage` (the box inside it the drawing moves into), `close` (the button which closes it), `hint` (the hint of a preview in the caption).
+
+### Drawing for both schemes
+
+The drawing is shown in the colour scheme of the page, light or dark, and the element draws it in the colour of its text (`color` of the figure, the `--sbmlsim-fg` of the scheme). A drawing which draws its lines and its texts in `currentColor` (`stroke="currentColor"`, `fill="currentColor"`) therefore reads in both schemes, while a colour written into the drawing (`stroke="#333"`, a text without a fill, which SVG draws black) stays that colour on the dark surface, where it cannot be read. Draw the parts which carry meaning in their own colours where both schemes keep them legible, and every outline and label in `currentColor`.
+
+### Regions of knobs
+
+A region of the drawing may open knobs instead of panels (`figure.knobs`, by the key of the region to the ids of its knobs): the pump of a perfusion circuit opens the control of the flow. The key of a region is a key path, as for `panels`, or the id of an element of a drawing of the renderer of sbmlsim-core (`data-element`), which carries no `data-k`. A click on a region (Enter and Space on it focused, `aria-haspopup="dialog"`) opens the controls of its knobs, the control a panel draws, in a popover beside the region inside the figure; where the figure is narrower than 480 px, a phone, they open in a sheet at the bottom of the window with controls of its full width, never in a popover off the screen. Escape, the close button and a click outside close them. The value of the knob a region names in `figure.values` is printed above the region, in the accent of a value which can be changed, and follows every movement. A part of a drawing is a control over the whole of its box, so an outline without a fill is clicked inside as well as on its lines, in every browser: a group which is a control gets a transparent box over its parts which takes its clicks, a single shape takes them on its inside.
+
+| property   | type                     | what it is                                                                                  |
+| ---------- | ------------------------ | ------------------------------------------------------------------------------------------- |
+| `knobs`    | `PanelAxis[]`            | the declarations of the knobs the regions open, the knobs of the page, which the shell owns |
+| `settings` | `Record<string, number>` | the values of those knobs by their ids, which the regions print and their controls show     |
+
+A movement of a control of a region is `sbmlsim-figure-knob`, `detail: { knob, value, release }` (`release` for the end of a drag or a pick): the shell sets the knob of the page from it, so the controls of the region and the ones of the page are one state.
+
+## `<sbmlsim-map-panel>`
+
+A map panel of a model (`mappanel/1`): one map per readout, the polygons of a geometry (the zones of a lobule) coloured by the value of the target of each polygon at the time of a slider, side by side over one slider, each with the colour bar of its scale (one bar for maps of one scale and unit side by side). The maps are drawn by the renderer of sbmlsim-core, which the page registers ([The renderer of sbmlsim-core](#the-renderer-of-sbmlsim-core)), so a map in a page and the map of a static figure are one drawing.
+
+```html
+<sbmlsim-map-panel endpoint="local:lobule" model="lobule" panel="lobule" auto></sbmlsim-map-panel>
+```
+
+It takes the attributes `endpoint`, `model`, `panel` (the id of the map panel), `variant`, `values`, `head`, `theme`, `timeout`, `heading-level` and `auto` of a panel, and has `activate()`, `freeze()`, `reset()` and `result()`. A run is one simulation at the state of the knobs, a map runs no grid and no draws. The slider moves over the frames of the run, a time of a change being the state after it, and recolours the polygons in place without a new simulation. Play steps through the frames at the speed of the select (0.5 to 4 times a play of 8 s), every tick a frame of the results, at most 30 per second; a run a change of the knobs starts during play, also the knobs of a scenario, stops it, draws no frame of the run before and plays the new run from its first frame, so frames of two states never mix. A value which is no finite number is a polygon of the colour of a missing value (`MISSING`), never black or transparent, and a readout whose scale leaves its ends to the data takes them over every zone and time of the run, so the colours do not change while the slider moves; a readout of one value draws the middle colour.
+
+A click on a polygon (Enter and Space on a focused one) selects its zone, outlined on every map, and shows the curves of that zone (`curves_of_zone`, filled in as `MapPanel.zone_curves` of sbmlsim fills them) in the card below the maps, with a dashed line at the time of the slider. The zone stays selected over a change of the knobs, and a zone selected while a run is on its way shows its curves when it arrives. Before the first run the maps are drawn in the colour of a missing value, so the geometry is there and can be clicked at once. The maps are laid out for the width of the element (side by side where each has 200 px, one below the other on a phone, no text under 11 px), and the element keeps the room of its figure before its declaration is read.
+
+## `<sbmlsim-live-figure>`
+
+A live figure of a model (`livefigure/1`): the spec `figure/1` of a figure of a simulation experiment whose bound elements carry no data, which the runs of its simulations fill in. It is drawn by the renderer of sbmlsim-core, so the live figure and the static figure are one drawing; its study data and every element no simulation draws are drawn as the experiment drew them, before the first run as well. It takes the attributes of a map panel (`panel` the id of the live figure), draws the controls of its knobs unless its host owns them, and a release of a control runs every simulation of the figure on the endpoint, a pool of workers of the page for an endpoint `local:<name>`, and draws the answer into the bound elements, its legend, toggles and read-out kept. A value which is no finite number is a gap of its curve. The figure is laid out for the width of the element, its fonts at their sizes, smaller in a narrow box and never below 11 px, on a phone its plots one below the other with their legends below the figure.
+
+## The renderer of sbmlsim-core
+
+A map panel and a live figure are drawn by the renderer of sbmlsim-core, `plot.wasm` and its interaction layer `figure.mjs`, which this library does not carry: the page loads it and registers it, as it registers an endpoint, and an element waits for the registration as long as its timeout lets it (at least 2 s) before it says that its figure cannot be drawn in the page.
+
+```html
+<script type="module">
+  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.53.0/plot.mjs'
+  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.53.0/figure.mjs'
+  sbmlsimWeb.registerRenderer(
+    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.53.0/runtime/plot.wasm')).then(
+      (plot) => ({ plot, attachFigure }),
+    ),
+  )
+</script>
+```
+
+The app of a model which sbmlsim writes registers the renderer of its inline build (`sbmlsimCore.loadPlot` of the bytes of `plot.wasm`, `sbmlsimCore.attachFigure`). A figure of the renderer is drawn on its white page in either scheme, as the figures of a report and of a paper are, so the colours of a map are the ones of its colour bar and of its static figure.
 
 ## Failure kinds
 
@@ -189,17 +239,19 @@ A request which was stopped (`aborted`), superseded by a newer one or stopped by
 
 The module, and the global `sbmlsimWeb` of the IIFE bundle, export:
 
-| export                                                                                           | what it is                                                                                                                                                                                   |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `register(tagName?, appTagName?, figureTagName?)`                                                | registers the elements under other tags (`sbmlsim-panel`, `sbmlsim-app` and `sbmlsim-figure` without); the shells place their panels under `tagName`; answers whether it registered anything |
-| `registerEndpoint(endpoint, fetcher)`                                                            | registers the function which answers an endpoint `local:<name>` inside the page ([Endpoints](endpoints.md#an-endpoint-inside-the-page))                                                      |
-| `PANEL_TAG`, `APP_TAG`, `FIGURE_TAG`                                                             | the default tags                                                                                                                                                                             |
-| `SbmlsimPanelElement`, `SbmlsimAppElement`, `SbmlsimFigureElement`                               | the classes of the elements                                                                                                                                                                  |
-| `figureOf(app)`, `showsFigure(page)`, `shownPanels(page)`                                        | read the figure of an app (`null` for none), whether a page shows it and the ids of the panels the page shows before any click                                                               |
-| `PanelClient`                                                                                    | the client of an endpoint, the one place which calls `fetch` or a registered function, with `app`, `panel`, `data`, `simulate` and `stored`                                                  |
-| `PanelRequestError`, `failureKind`, `FAILURE_MESSAGES`, `DEFAULT_TIMEOUT`, `LOCAL_PREFIX`        | the failures of a request, their lines, the default timeout and the prefix `local:`                                                                                                          |
-| `CONTRACTS`, `checkContract`, `ContractError`                                                    | the versions of the contracts and their check                                                                                                                                                |
-| `interpolate(grid, at)`                                                                          | reads a position between the points of a grid, multilinear and clamped                                                                                                                       |
-| `plotSvg(spec)`, `plotGeometry(spec)`, `seriesColour`, `tableMeasure`, `canvasMeasure`, `fontOf` | the renderer of a figure as one inline SVG string and its geometry                                                                                                                           |
+| export                                                                                                        | what it is                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `register(tagName?, appTagName?, figureTagName?, mapTagName?, liveTagName?)`                                  | registers the elements under other tags (`sbmlsim-panel`, `sbmlsim-app`, `sbmlsim-figure`, `sbmlsim-map-panel` and `sbmlsim-live-figure` without); the shells place their parts under them; answers whether it registered anything |
+| `registerRenderer(renderer)`                                                                                  | registers the renderer of sbmlsim-core (`{ plot, attachFigure }` or a promise of it), which map panels and live figures draw with                                                                                                  |
+| `mapSpec`, `zoneSpec`, `zoneCurves`, `scaleOf`, `framesOf`, `frameAt`, `playStep`, `filledSpec`, `fittedSpec` | the specs `figure/1` of the maps, of the curves of a zone and of a live figure, and the rules of their frames and of play                                                                                                          |
+| `registerEndpoint(endpoint, fetcher)`                                                                         | registers the function which answers an endpoint `local:<name>` inside the page ([Endpoints](endpoints.md#an-endpoint-inside-the-page))                                                                                            |
+| `PANEL_TAG`, `APP_TAG`, `FIGURE_TAG`, `MAP_TAG`, `LIVE_TAG`                                                   | the default tags                                                                                                                                                                                                                   |
+| `SbmlsimPanelElement`, `SbmlsimAppElement`, `SbmlsimFigureElement`                                            | the classes of the elements                                                                                                                                                                                                        |
+| `figureOf(app)`, `showsFigure(page)`, `shownPanels(page)`                                                     | read the figure of an app (`null` for none), whether a page shows it and the ids of the panels the page shows before any click                                                                                                     |
+| `PanelClient`                                                                                                 | the client of an endpoint, the one place which calls `fetch` or a registered function, with `app`, `panel`, `data`, `simulate` and `stored`                                                                                        |
+| `PanelRequestError`, `failureKind`, `FAILURE_MESSAGES`, `DEFAULT_TIMEOUT`, `LOCAL_PREFIX`                     | the failures of a request, their lines, the default timeout and the prefix `local:`                                                                                                                                                |
+| `CONTRACTS`, `checkContract`, `ContractError`                                                                 | the versions of the contracts and their check                                                                                                                                                                                      |
+| `interpolate(grid, at)`                                                                                       | reads a position between the points of a grid, multilinear and clamped                                                                                                                                                             |
+| `plotSvg(spec)`, `plotGeometry(spec)`, `seriesColour`, `tableMeasure`, `canvasMeasure`, `fontOf`              | the renderer of a figure as one inline SVG string and its geometry                                                                                                                                                                 |
 
 The types of every payload (`PanelDeclaration`, `SimulateResponse`, `AppDeclaration`, ...), `EndpointFetch` and the element types `SbmlsimPanelHTMLElement`, `SbmlsimAppHTMLElement` and `SbmlsimFigureHTMLElement` are exported for TypeScript.

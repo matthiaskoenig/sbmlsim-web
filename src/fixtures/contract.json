@@ -414,48 +414,56 @@
         {
           "id": "renal_plasma",
           "title": "Plasma concentration over the renal function",
-          "subtitle": "hydrochlorothiazide in the venous plasma and in the kidney"
+          "subtitle": "hydrochlorothiazide in the venous plasma and in the kidney",
+          "kind": "panel"
         },
         {
           "id": "renal_urine",
           "title": "Urinary excretion over the renal function",
-          "subtitle": "the cumulative amount of hydrochlorothiazide in the urine"
+          "subtitle": "the cumulative amount of hydrochlorothiazide in the urine",
+          "kind": "panel"
         }
       ],
       "dose": [
         {
           "id": "dose_plasma",
           "title": "Plasma concentration over the dose",
-          "subtitle": "hydrochlorothiazide in plasma"
+          "subtitle": "hydrochlorothiazide in plasma",
+          "kind": "panel"
         },
         {
           "id": "dose_urine",
           "title": "Urinary excretion over the dose",
-          "subtitle": "the cumulative amount of hydrochlorothiazide in the urine"
+          "subtitle": "the cumulative amount of hydrochlorothiazide in the urine",
+          "kind": "panel"
         }
       ],
       "patient": [
         {
           "id": "patient_plasma",
           "title": "Plasma concentration of a patient",
-          "subtitle": "hydrochlorothiazide over the creatinine clearance of a patient"
+          "subtitle": "hydrochlorothiazide over the creatinine clearance of a patient",
+          "kind": "panel"
         },
         {
           "id": "patient_urine",
           "title": "Urinary excretion of a patient",
-          "subtitle": "the cumulative amount over the creatinine clearance of a patient"
+          "subtitle": "the cumulative amount over the creatinine clearance of a patient",
+          "kind": "panel"
         }
       ],
       "dosing": [
         {
           "id": "dosing_plasma",
           "title": "Plasma concentration of repeated doses",
-          "subtitle": "hydrochlorothiazide in plasma"
+          "subtitle": "hydrochlorothiazide in plasma",
+          "kind": "panel"
         },
         {
           "id": "dosing_urine",
           "title": "Urinary excretion of repeated doses",
-          "subtitle": "the cumulative amount of hydrochlorothiazide in the urine"
+          "subtitle": "the cumulative amount of hydrochlorothiazide in the urine",
+          "kind": "panel"
         }
       ]
     },
@@ -611,7 +619,7 @@
   },
   "run": {
     "contract": "panel/1",
-    "spec_hash": "dceea178927b12109b447149607cc0b32401e37836f321f248fc286986a21bb1",
+    "spec_hash": "f411d470e73a6f2470903c5bb48acee520b5d0c8dd6bf94ee02963af0ee0aad5",
     "x": [
       0,
       28.8,

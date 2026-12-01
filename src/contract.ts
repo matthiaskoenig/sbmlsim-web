@@ -1,5 +1,6 @@
 /**
- * The wire contracts of an sbmlsim endpoint: `panel/1`, `paneldata/1`, `app/1`.
+ * The wire contracts of an sbmlsim endpoint: `panel/1`, `paneldata/1`, `app/1`,
+ * `mappanel/1` and `livefigure/1`.
  *
  * This module is the only place in this library which knows the shape of a
  * payload, and it knows nothing else: it imports nothing, it names no model and
@@ -16,11 +17,13 @@
  * version, which `checkContract` refuses.
  */
 
-/** The version of each of the three contracts, as a payload carries it. */
+/** The version of each of the contracts, as a payload carries it. */
 export const CONTRACTS = {
   panel: 'panel/1',
   data: 'paneldata/1',
   app: 'app/1',
+  map: 'mappanel/1',
+  live: 'livefigure/1',
 } as const
 
 /** The version of one of the contracts, the `contract` of a payload. */
@@ -284,6 +287,30 @@ export interface PanelSimulation {
    * panel which doses none, absent from a service before sbmlsim 0.28.
    */
   dosing?: PanelDosing[]
+  /** The time the simulation starts at, in the unit of the time of the model; 0 where absent. */
+  start?: number
+  /**
+   * The timed changes of the simulation, each setting its target to its value at its time, in the
+   * units of the model; empty or absent for a simulation without.
+   */
+  changes?: PanelChange[]
+  /**
+   * What the simulation outputs: `grid` the `points + 1` times from the start to the end,
+   * `times` its `times`, `steps` the steps of the integrator; `grid` where absent.
+   */
+  output?: 'grid' | 'times' | 'steps'
+  /** The output times of a simulation of the output `times`, in the unit of the time of the model. */
+  times?: number[]
+}
+
+/** A timed change of a simulation: its target set to its value at its time, in the units of the model. */
+export interface PanelChange {
+  /** The time of the change. */
+  time: number
+  /** The entity of the model it sets. */
+  target: string
+  /** The value it sets. */
+  value: number
 }
 
 /** The bounds of a declaration and of a request alike, which the endpoint states. */
@@ -608,6 +635,15 @@ export interface AppFigure {
    * the ids but treats one it cannot find as nothing to open.
    */
   panels: Record<string, string[]>
+  /**
+   * The knobs a click opens, by the key of a region of the drawing: a key path as for `panels`,
+   * or the id of an element of a drawing of the renderer of sbmlsim-core (`data-element`). The
+   * knobs are knobs of every page which shows the figure, which the shell of the page owns.
+   * Absent from an app before sbmlsim 0.60.
+   */
+  knobs?: Record<string, string[]>
+  /** The knob whose value is printed beside a region, by the key of the region, as `knobs`. */
+  values?: Record<string, string>
 }
 
 /**
@@ -739,6 +775,188 @@ export interface PanelSummary {
   title: string
   /** The question the panel answers. */
   subtitle: string
+  /**
+   * What the id names: a panel of curves (`panel`), a map panel (`map`) or a live figure
+   * (`figure`); a panel where absent, which an app before sbmlsim 0.60 is.
+   */
+  kind?: PartKind
+}
+
+/** What a part of a page is, which decides the element a shell places for it. */
+export type PartKind = 'panel' | 'map' | 'figure'
+
+/**
+ * Get what a part of a page is.
+ *
+ * @param head the head of the part the app names, `undefined` for none
+ * @returns its kind, a panel for a head without one and for a kind this library does not know
+ */
+export function kindOf(head: PanelSummary | undefined): PartKind {
+  const kind = head?.kind
+  return kind === 'map' || kind === 'figure' ? kind : 'panel'
+}
+
+/**
+ * A colour scale of the renderer of sbmlsim-core, the `ColorScale` of the spec `figure/1`.
+ *
+ * `low` and `high` are `null` in a declaration for the range of the data, which a renderer of a
+ * map takes over the zones and the times of a run before it hands the scale on.
+ */
+export interface ColorScale {
+  /** The name of a colour map of matplotlib in lower case, `null` for a map of `stops`. */
+  name: string | null
+  /** The colour map as positions from 0 to 1 and colours, empty for a named map. */
+  stops: [number, string][]
+  /** The value of the lower end, `null` for the smallest finite value of the data. */
+  low: number | null
+  /** The value of the upper end, `null` for the largest finite value of the data. */
+  high: number | null
+  /** The value at the middle of a diverging map, `null` without. */
+  center: number | null
+  /** Whether the scale is logarithmic. */
+  log: boolean
+  /** The exponent of a power scale, `null` for a linear one. */
+  gamma: number | null
+  /** The part of the colour map `low` takes. */
+  start: number
+  /** The part of the colour map `high` takes. */
+  end: number
+}
+
+/** A point of a map which is marked, e.g. a portal triad or the central vein of a lobule. */
+export interface MapMark {
+  /** Its x. */
+  x: number
+  /** Its y. */
+  y: number
+  /** What it is. */
+  label: string
+}
+
+/** The polygons a map colours, the zones of a lobule. */
+export interface MapGeometry {
+  /** The rings of every polygon, each ring of `[x, y]` points; a ring inside another a hole. */
+  rings: [number, number][][][]
+  /** The id of every polygon, in the order of `rings`. */
+  ids: string[]
+  /** The rings of the outline drawn over the polygons, none without. */
+  outline: [number, number][][]
+  /** The marks drawn over the polygons. */
+  marks: MapMark[]
+}
+
+/** A readout of a map panel, one map: a selection of the run per polygon, coloured by a scale. */
+export interface MapReadout {
+  /** The id of the readout. */
+  id: string
+  /** The readout as it is shown. */
+  label: string
+  /** The unit its values are delivered in, `null` for the unit of the model. */
+  unit: string | null
+  /** The selection of the run of every polygon, in the order of the ids of the geometry. */
+  targets: string[]
+  /** Its colour scale, `null` for viridis over the range of the data. */
+  scale: ColorScale | null
+}
+
+/** The declaration of a map panel, the payload `mappanel/1`. */
+export interface MapDeclaration {
+  /** The version of the payload, `CONTRACTS.map`. */
+  contract: string
+  /** Its texts and the first time its maps show, in the unit of its x; `null` for the end. */
+  map: { id: string; title: string; subtitle: string; time: number | null }
+  /** The polygons its readouts colour. */
+  geometry: MapGeometry
+  /** Its readouts, one map each, in the order they are shown. */
+  readouts: MapReadout[]
+  /** Its knobs. */
+  axes: PanelAxis[]
+  /** Its simulation. */
+  simulation: PanelSimulation
+  /**
+   * The templates of the curves of a clicked zone: an id with `{target}` and a label which may
+   * hold `{readout}` and `{zone}`, filled in per readout (`zoneCurves` of `./map`).
+   */
+  curves_of_zone: PanelCurve[]
+  /** The limits of a request. */
+  limits: Record<string, number>
+}
+
+/** An element of the spec of a live figure which a simulation draws. */
+export interface LiveBinding {
+  /** The id of a `curve` element of the spec. */
+  element: string
+  /** The key of the simulation which draws it. */
+  simulation: string
+  /** The selection of its x, `time`. */
+  x: string
+  /** The selection of its y. */
+  y: string
+  /** The unit its y is delivered in, `null` for the unit of the model. */
+  unit: string | null
+  /** The selection of its error, `null` without. */
+  yerr: string | null
+}
+
+/** The declaration of a live figure, the payload `livefigure/1`. */
+export interface LiveDeclaration {
+  /** The version of the payload, `CONTRACTS.live`. */
+  contract: string
+  /** Its id and title. */
+  figure: { id: string; title: string }
+  /** The spec `figure/1` of the figure, whose bound elements carry no data. */
+  spec: FigureSpec
+  /** The elements its simulations draw. */
+  bindings: LiveBinding[]
+  /** Its simulations, by their keys. */
+  simulations: Record<string, PanelSimulation>
+  /** Its knobs. */
+  axes: PanelAxis[]
+  /** The limits of a request. */
+  limits: Record<string, number>
+}
+
+/**
+ * A spec `figure/1` of the renderer of sbmlsim-core, which this library hands on as it is and
+ * reads only where it fills in data: the plots and their elements by id.
+ */
+export interface FigureSpec {
+  /** `figure/1`. */
+  contract: string
+  /** Its width in pixels. */
+  width: number
+  /** Its height in pixels. */
+  height: number
+  /** Every other field of the spec. */
+  [field: string]: unknown
+}
+
+/** The curve of a bound element of a live figure, of one simulation. */
+export interface LiveElement {
+  /** The key of the simulation. */
+  simulation: string
+  /** The times, in `x_unit`. */
+  x: number[]
+  /** The values, in `unit`; `null` for a value which is no finite number. */
+  y: (number | null)[]
+  /** The unit of the times. */
+  x_unit: string | null
+  /** The unit of the values. */
+  unit: string | null
+}
+
+/** The answer of a simulation of a live figure. */
+export interface LiveSimulateResponse {
+  /** The version of the payload, `CONTRACTS.live`. */
+  contract: string
+  /** The sha256 of the resolved request. */
+  spec_hash: string
+  /** The curve of every bound element, by the id of the element. */
+  elements: Record<string, LiveElement>
+  /** Where the answer comes from. */
+  provenance: Provenance
+  /** Whether every simulation ran, how many did and the keys of the ones which failed. */
+  status: { ok: boolean; simulations: number; failed: string[] }
 }
 
 /** The panels a model declares, in the order it declares them. */

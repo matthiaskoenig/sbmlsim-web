@@ -209,7 +209,13 @@ const figure: AppFigure = {
 
 describe('the contracts', () => {
   it('names the version of each of them', () => {
-    expect(CONTRACTS).toEqual({ panel: 'panel/1', data: 'paneldata/1', app: 'app/1' })
+    expect(CONTRACTS).toEqual({
+      panel: 'panel/1',
+      data: 'paneldata/1',
+      app: 'app/1',
+      map: 'mappanel/1',
+      live: 'livefigure/1',
+    })
   })
 
   it('types the bodies of an endpoint', () => {

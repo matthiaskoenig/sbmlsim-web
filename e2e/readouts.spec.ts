@@ -180,7 +180,7 @@ async function selectEveryKey(page: Page, extraEnd?: number): Promise<string[]> 
   // the plasma is shown already, a press on it would take it away, and the liver is the
   // metabolites again: every other key is pressed
   for (const name of ['m1', 'm2', 'urine', EXTRA]) {
-    await key(page, name).locator('rect').click()
+    await key(page, name).locator('rect:not(.k-hit)').click()
   }
   return runs(page, 5)
 }
@@ -227,10 +227,10 @@ test.describe('the readouts of a drawing', () => {
     await expect(panels).toHaveCount(1)
     const liver = key(page, 'liver')
     await expect(liver).toHaveAttribute('aria-pressed', 'false')
-    await liver.locator('rect').click()
+    await liver.locator('rect:not(.k-hit)').click()
     await expect(panels).toHaveCount(3)
     await expect(liver).toHaveAttribute('aria-pressed', 'true')
-    await liver.locator('rect').click()
+    await liver.locator('rect:not(.k-hit)').click()
     await expect(panels).toHaveCount(1)
     await expect(liver).toHaveAttribute('aria-pressed', 'false')
   })
