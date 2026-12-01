@@ -902,6 +902,41 @@ describe('the regions of knobs of the figure', () => {
     }
   })
 
+  it('places the box of the clicks of a group over its parts through their transforms', async () => {
+    // the organ of a body drawing: a label, and an icon placed by a transform, which `getBBox`
+    // measures in its own space; the box of the clicks, and with it the focus outline of the
+    // group, is the box of both in the space of the group and does not reach left of the label
+    const proto = SVGGraphicsElement.prototype as unknown as {
+      getBBox?: (this: Element) => DOMRect
+    }
+    const before = proto.getBBox
+    proto.getBBox = function (this: Element) {
+      return this.localName === 'text' ? new DOMRect(236, 1, 33, 15) : new DOMRect(-11, -11, 22, 22)
+    }
+    try {
+      const element = await circuit(900)
+      const icon = root(element).querySelector('#pump circle')
+      expect(icon).not.toBeNull()
+      Object.defineProperty(icon, 'transform', {
+        value: {
+          baseVal: { consolidate: () => ({ matrix: { a: 1, b: 0, c: 0, d: 1, e: 305, f: 8 } }) },
+        },
+      })
+      // decorated again, as every change of the knobs decorates the figure
+      ;(element as unknown as { knobs: unknown }).knobs = [{ ...FLOW }]
+      await settled()
+      const hit = root(element).querySelector('[data-k="pump"] > .k-hit')
+      const box = ['x', 'y', 'width', 'height'].map((name) => Number(hit?.getAttribute(name)))
+      expect(box).toEqual([236, -3, 80, 22])
+    } finally {
+      if (before === undefined) {
+        delete proto.getBBox
+      } else {
+        proto.getBBox = before
+      }
+    }
+  })
+
   it('keeps the regions of panels as they are', async () => {
     const element = await circuit(900)
     click(element, '#liver path')

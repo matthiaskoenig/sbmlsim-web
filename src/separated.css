@@ -1,0 +1,39 @@
+/*
+ * A line of parts with a separator between them, e.g. the line of a run, `sbmlsim-core 0.54.0 ·
+ * run 4f882df5 · 1 s`. It wraps between its parts and never inside one, and a separator vanishes
+ * at a break, so no line starts or ends with one: every part draws the separator before it
+ * (`::before`, of a fixed width and no part of the text of the line, which a reader copies and
+ * a screen reader reads without it), and the parts are laid out from the width of a separator
+ * left of the line (`separated-parts`), so the separator of the part which begins a line, the
+ * first part included, lies left of the line and is clipped. The space between two parts is a
+ * space of the text, which a break removes, so the break leaves nothing at the end of the line
+ * before it either.
+ *
+ * Markup: `<p class="separated"><span class="separated-parts"><span class="separated-part">a</span>
+ * <span class="separated-part">b</span></span></p>`. The line is aligned to its start, which the
+ * clipping needs: a centred line would show the separator of its first part.
+ */
+.separated {
+  --_separator-width: 2ch;
+
+  overflow: hidden;
+}
+
+.separated-parts {
+  display: block;
+  margin-inline-start: calc(-1 * var(--_separator-width));
+}
+
+.separated-part {
+  white-space: nowrap;
+}
+
+.separated-part::before {
+  display: inline-block;
+  width: var(--_separator-width);
+
+  /* the mark and a space which does not collapse; the second declaration gives it no
+     alternative text, and a browser which does not read it keeps the first */
+  content: '\b7\a0';
+  content: '\b7\a0' / '';
+}

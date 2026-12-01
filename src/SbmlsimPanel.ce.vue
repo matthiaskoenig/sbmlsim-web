@@ -392,11 +392,8 @@ const MOST_HEADING = 6
  * that label is the one to use and this is its fallback.
  */
 const GENERIC_Y = 'value'
-/** The separator of the parts of the provenance footer. */
+/** The separator of the parts of the provenance footer, which draws each part with the mark before it. */
 const FOOTER_SEPARATOR = ' · '
-
-/** The mark of `FOOTER_SEPARATOR` and its space, which are drawn with the part after it. */
-const FOOTER_LEAD = '· '
 /*
  * The numbers the box of the readout is built of. The box carries every one of
  * them into its own style as a custom property, so the number which places it
@@ -3642,26 +3639,25 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
     >
       <p v-if="errorMessage !== ''" class="error" role="alert">{{ errorMessage }}</p>
       <!-- the parts of the line break between them and never inside one, so a narrow card
-           wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s`; a
-           separator is drawn with the part after it, so a line never ends in one -->
-      <p v-if="shownFooter !== ''" class="provenance">
-        <template v-for="(one, index) in footerParts(shownFooter)" :key="index"
-          ><template v-if="index > 0">{{ ' ' }}</template
-          ><span class="provenance-part"
-            ><template v-if="index > 0">{{ FOOTER_LEAD }}</template
-            >{{ one }}</span
-          ></template
+           wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s`, and
+           the separator vanishes at the break, so a line neither starts nor ends with one
+           (`separated.css`) -->
+      <p v-if="shownFooter !== ''" class="provenance separated">
+        <span class="separated-parts"
+          ><template v-for="(one, index) in footerParts(shownFooter)" :key="index"
+            ><template v-if="index > 0">{{ ' ' }}</template
+            ><span class="provenance-part separated-part">{{ one }}</span></template
+          ></span
         >
       </p>
       <!-- the provenance of the figure of the variant before a switch, which the
            panel holds, dimmed and hidden from a reader as that figure is -->
-      <p v-else-if="shownHeldFoot !== ''" class="provenance held" aria-hidden="true">
-        <template v-for="(one, index) in footerParts(shownHeldFoot)" :key="index"
-          ><template v-if="index > 0">{{ ' ' }}</template
-          ><span class="provenance-part"
-            ><template v-if="index > 0">{{ FOOTER_LEAD }}</template
-            >{{ one }}</span
-          ></template
+      <p v-else-if="shownHeldFoot !== ''" class="provenance separated held" aria-hidden="true">
+        <span class="separated-parts"
+          ><template v-for="(one, index) in footerParts(shownHeldFoot)" :key="index"
+            ><template v-if="index > 0">{{ ' ' }}</template
+            ><span class="provenance-part separated-part">{{ one }}</span></template
+          ></span
         >
       </p>
     </div>
@@ -3669,6 +3665,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
 </template>
 
 <style src="./theme.css"></style>
+<style src="./separated.css"></style>
 
 <style>
 /*
@@ -4065,10 +4062,6 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   /* a line which wraps in a narrow card wraps into two lines of about one length, and does
      not leave the seconds of the run alone on the second */
   text-wrap: balance;
-}
-
-.provenance-part {
-  white-space: nowrap;
 }
 
 .frozen .controls {

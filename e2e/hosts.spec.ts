@@ -813,9 +813,12 @@ test.describe('the app shell', () => {
     // the footer names no versions, which the information view names (#38)
     await expect(app.locator('.footer .simulated')).toHaveCount(0)
     await app.locator('.information-tab').click()
-    await expect(app.locator('.information .simulated')).toContainText(
-      ` · ${engine ?? ''} · model `,
-    )
+    // the parts of the line draw their separators, which are no text of the line
+    await expect(app.locator('.information .simulated .separated-part')).toHaveText([
+      /^Simulated with sbmlsim /,
+      engine ?? '',
+      /^model [0-9a-f]{8}$/,
+    ])
   })
 
   for (const width of [1440, 390]) {

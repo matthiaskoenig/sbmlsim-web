@@ -40,7 +40,6 @@ import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
 import { filledSpec, fittedSpec } from './live'
 import {
   DEFAULT_HEADING,
-  RUN_SEPARATOR,
   drawnOverflow,
   givenHead,
   headingTagOf,
@@ -469,13 +468,12 @@ defineExpose({ activate, freeze, reset, result })
     <div part="foot" class="foot">
       <p v-if="failureText !== ''" class="error" role="alert">{{ failureText }}</p>
       <p v-else-if="failedText !== ''" class="error" role="status">{{ failedText }}</p>
-      <p v-if="failureText === '' && runLine.length > 0" class="provenance">
-        <template v-for="(one, index) in runLine" :key="index"
-          ><template v-if="index > 0">{{ ' ' }}</template
-          ><span class="provenance-part"
-            ><template v-if="index > 0">{{ `${RUN_SEPARATOR} ` }}</template
-            >{{ one }}</span
-          ></template
+      <p v-if="failureText === '' && runLine.length > 0" class="provenance separated">
+        <span class="separated-parts"
+          ><template v-for="(one, index) in runLine" :key="index"
+            ><template v-if="index > 0">{{ ' ' }}</template
+            ><span class="provenance-part separated-part">{{ one }}</span></template
+          ></span
         >
       </p>
     </div>
@@ -485,4 +483,5 @@ defineExpose({ activate, freeze, reset, result })
 <!-- the layout first: a style of a file of its own at a later position than the first is
      resolved before its component by the plugin of vue in a test, which then fails -->
 <style src="./part.css"></style>
+<style src="./separated.css"></style>
 <style src="./theme.css"></style>
