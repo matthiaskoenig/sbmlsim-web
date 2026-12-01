@@ -634,10 +634,11 @@ test.describe('the legend of a narrow figure', () => {
     page: Page,
     width: number,
     height: number,
-  ): Promise<{ legend: string[]; below: boolean; yLabel: string[] }> {
+    least?: number,
+  ): Promise<{ legend: string[]; below: boolean; yLabel: string[]; plot: number }> {
     await page.goto('/demo/plain.html')
     return page.evaluate(
-      ({ labels, width, height }) => {
+      ({ labels, width, height, least }) => {
         const web = (globalThis as unknown as { sbmlsimWeb: Library }).sbmlsimWeb
         const font = web.fontOf(document.body)
         const measure = font === null ? undefined : (web.canvasMeasure(font) ?? undefined)
@@ -649,6 +650,7 @@ test.describe('the legend of a narrow figure', () => {
           logY: false,
           width,
           height,
+          ...(least === undefined ? {} : { minPlotHeight: least }),
           ...(measure === undefined ? {} : { measure }),
           series: labels.map((label, index) => ({
             id: `c${String(index)}`,
@@ -668,22 +670,27 @@ test.describe('the legend of a narrow figure', () => {
           yLabel: [...(svg?.querySelectorAll('.axis.y .axis-label') ?? [])].map(
             (one) => one.textContent,
           ),
+          plot:
+            Number(svg?.querySelector('.axis.y .axis-line')?.getAttribute('y2')) -
+            Number(svg?.querySelector('.axis.y .axis-line')?.getAttribute('y1')),
         }
       },
-      { labels: KIDNEY, width, height },
+      { labels: KIDNEY, width, height, least },
     )
   }
 
   test('keeps two labels which share their start apart in a card of 254 px (#40)', async ({
     page,
   }) => {
-    const drawn = await kidney(page, 254, 178)
+    // a figure which keeps its plot, as a panel does (`minPlotHeight`)
+    const drawn = await kidney(page, 254, 178, 160)
     expect(new Set(drawn.legend).size).toBe(KIDNEY.length)
-    // the band below the plot writes them whole, where the column beside it cut
-    // `interstitium` and `interstitium unbound` to one text
-    expect(drawn.below).toBe(true)
+    // the legend writes them whole, below the plot where the column beside it
+    // would cut `interstitium` and `interstitium unbound` to one text, or in a
+    // column wide enough to wrap them at their words; the figure grows under
+    // either, so the plot keeps its height and the y label its line
     expect(drawn.legend).toEqual(KIDNEY)
-    // and the y label reads on one line, past the ends of the low plot
+    expect(drawn.plot).toBeGreaterThanOrEqual(160)
     expect(drawn.yLabel).toEqual(['concentration [µM]'])
   })
 

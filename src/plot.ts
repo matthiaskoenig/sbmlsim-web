@@ -35,12 +35,12 @@
  *   legends it may show (`declaredLegends`) and drawn with the one it has, so
  *   an entry which comes and goes does not move the box either; a column which
  *   would cut two labels which differ to one text counts at `CLASH_WORTH` of
- *   its plot, and where it still wins it cuts them in their middle,
- * - the x label wraps at its words onto at most `AXIS_LINES` lines of the
- *   length of its axis, the y label onto lines of the height of the figure,
- *   along the margin left of the plot (`yLabelRoom`), which is `_fit_margins`
- *   and `_wrap_label` of `sbmlsim.plot.serialization_matplotlib` but for the
- *   length of the y label; the margin of the figure grows by
+ *   its plot, and where it still wins it cuts them in their middle; a band
+ *   which leaves the plot lower than `minPlotHeight` grows the figure until
+ *   the plot is that high,
+ * - the label of an axis wraps at its words onto at most `AXIS_LINES` lines of
+ *   the length of that axis, which is `_fit_margins` and `_wrap_label` of
+ *   `sbmlsim.plot.serialization_matplotlib`; the margin of the figure grows by
  *   the lines it takes and by what the tick labels of either axis need beyond
  *   it,
  * - a line takes its colour from the colour map at its position, viridis over
@@ -227,8 +227,21 @@ export interface PlotSpec {
   declaredLegends?: string[][]
   /** The width of the figure in pixels. */
   width: number
-  /** The height of the figure in pixels. */
+  /**
+   * The height of the figure in pixels: the height it is drawn at, unless a
+   * legend below the plot leaves the plot lower than `minPlotHeight`.
+   */
   height: number
+  /**
+   * The least height of the plot box under a legend below it, in pixels. A
+   * band whose rows leave the plot lower grows the figure by what the plot
+   * lacks, so the figure is taller than `height` and the rows of the band and
+   * the plot both keep their room; the figure says the height it is drawn at
+   * (`plotGeometry`). It does not decide where the legend goes, which the
+   * layout decides at `height`, nor does it grow a figure whose legend is
+   * beside the plot. None without.
+   */
+  minPlotHeight?: number
   /** Whether the y axis is logarithmic. */
   logY: boolean
   /**
@@ -360,6 +373,9 @@ const COLUMN_SHARE = 0.35
  * wins while it leaves the plot more than this share of the plot of the column.
  */
 const CLASH_WORTH = 0.75
+
+/** The rounds a figure grows in to keep its plot (`PlotSpec.minPlotHeight`). */
+const GROW_ROUNDS = 4
 /** The units of an em of the advance widths of `ADVANCES`. */
 const UNITS_PER_EM = 2048
 /**
@@ -1964,7 +1980,6 @@ function markersOf(points: Points, colour: string, shape: MarkerShape, x: Axis, 
  * @param room the pixels the margin of the axis has, which is where its label
  *   and its tick labels are written
  * @param type the lettering of the figure
- * @param height the height of the figure, which the y label is kept inside
  * @returns the group of the axis
  */
 function axisGroup(
@@ -1974,7 +1989,6 @@ function axisGroup(
   lines: string[],
   room: number,
   type: Lettering,
-  height = Infinity,
 ): string {
   const labels = tickLabels(axis.ticks)
   const line = horizontal
@@ -2030,15 +2044,7 @@ function axisGroup(
       return tag('g', { class: 'tick' }, `${mark}${written}`)
     })
     .join('')
-  // the y label is centred on the plot, and one which is longer than the plot
-  // is high reaches past its ends into the margin left of the plot, which
-  // nothing else is drawn in, as far as the figure leaves it (`yLabelRoom`):
-  // it is moved from the centre where an end would leave the figure
-  const reach = horizontal
-    ? 0
-    : Math.max(0, ...lines.map((one) => type.measure(one, type.label))) / 2
-  const centre = horizontal ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2
-  const middle = horizontal ? centre : Math.max(PAD + reach, Math.min(height - PAD - reach, centre))
+  const middle = horizontal ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2
   // a label which is longer than its axis wraps at its words onto the lines the
   // margin was grown for, and the last of them is cut with an ellipsis in front
   // of it, which keeps the unit at its end: the unit is what a reader cannot
@@ -2404,8 +2410,8 @@ interface Layout {
   fits: Fitted[]
   /** The fits it chose the larger box of, which are those it can draw. */
   candidates: Fitted[]
-  /** Whether the legend beside the plot cuts two labels which differ to one text (`sideClashes`). */
-  clash: boolean
+  /** The worth of each of the fits, in their order, which the layout chose the largest of. */
+  worths: number[]
   /** The measure and the sizes every text of the layout was laid out with. */
   type: Lettering
 }
@@ -2481,6 +2487,16 @@ interface Fitted {
   apart: boolean
   /** Whether it ended on a pass which asked for nothing. */
   settled: boolean
+}
+
+/**
+ * Get the height of a plot box in pixels.
+ *
+ * @param box the box
+ * @returns its height, 0 for a box of no extent
+ */
+function boxHeight(box: PlotBox): number {
+  return Math.max(0, box.y1 - box.y0)
 }
 
 /**
@@ -2726,23 +2742,6 @@ function passBound(entries: number): number {
 }
 
 /**
- * Get the pixels a line of the y label has.
- *
- * The label runs along the margin left of the plot, which holds nothing but
- * the y tick labels beside the plot, from the top of the figure to its bottom:
- * a label longer than the plot is high reaches past its ends there, and only
- * one longer than the figure wraps. A label which wraps where the plot is low,
- * the plot of a narrow card over a legend below it, takes a second line of the
- * left margin from the plot while the room above and below it stays empty.
- *
- * @param height the height of the figure in whole pixels
- * @returns the pixels of a line of the y label
- */
-function yLabelRoom(height: number): number {
-  return height - 2 * PAD
-}
-
-/**
  * Fit the plot box of a figure into the room beside and below it.
  *
  * The label of an axis takes the length of that axis, which the margin the
@@ -2810,7 +2809,7 @@ function fitBox(
       y1: Math.max(type.top + MIN_PLOT, height - bottomRoom - under),
     }
     xLines = wrapLabel(spec.xLabel, box.x1 - box.x0, type.label, AXIS_LINES, type.measure)
-    yLines = wrapLabel(full, yLabelRoom(height), type.label, AXIS_LINES, type.measure)
+    yLines = wrapLabel(full, box.y1 - type.top, type.label, AXIS_LINES, type.measure)
     const xTicks = xTicksOf(xs, box.x0, box.x1, type)
     const reach = tickReach(xs, xTicks, box.x0, box.x1, edge, type)
     const yCount = tickCount(box.y1 - box.y0, Y_TICK_ROOM)
@@ -3109,9 +3108,13 @@ function layoutFor(spec: PlotSpec): Layout {
   // layout whose tick labels leave its plot less than `MIN_PLOT` of width
   // cannot either, since its box is clamped wider and its labels pass the
   // room; the figure of neither falls back to the column
+  // a figure which grows to keep its plot (`minPlotHeight`) can draw a band of
+  // any number of rows, which it grows under
+  const grows = (spec.minPlotHeight ?? 0) > 0
   const drawable = [beside, ...(under === null ? [] : [under])].filter(
     (one) =>
-      one.wide && (one === beside || height - one.bottomRoom - one.under - type.top >= MIN_PLOT),
+      one.wide &&
+      (one === beside || grows || height - one.bottomRoom - one.under - type.top >= MIN_PLOT),
   )
   // a layout whose x axis draws its last tick alone, a number without a second
   // one to read a scale from, is no candidate where the other one draws its
@@ -3127,16 +3130,49 @@ function layoutFor(spec: PlotSpec): Layout {
   // legend the figure may show is asked, as the band reserves its rows for
   // each, so the layout does not change with the state of the knobs; and a
   // column which still wins cuts those labels in their middle (`legibleLabels`)
+  // A figure which grows to keep its plot draws such a column only where no
+  // band can be drawn, since the band costs it height and not legibility
   const clash = sideClashes(held, beside, hasColourbar, type)
+  const banded = under !== null && candidates.includes(under)
   const worth = (one: Fitted): number =>
-    boxArea(one.box) * (one === beside && clash ? CLASH_WORTH : 1)
-  const fitted = candidates.reduce((best, one) => (worth(one) > worth(best) ? one : best))
-  const below = fitted !== beside
+    one === beside && clash
+      ? grows && banded
+        ? -1
+        : CLASH_WORTH * boxArea(one.box)
+      : boxArea(one.box)
+  const chosen = candidates.reduce((best, one) => (worth(one) > worth(best) ? one : best))
+  const below = chosen !== beside
+  // a plot lower than the least height asked of it grows the figure by what
+  // the plot lacks, in the layout chosen at the height of the spec: the rows of
+  // a band are packed into the width of the plot and the column keeps its
+  // width, so the layout laid out again on the taller figure keeps its legend
+  // and the plot gets the height it lacked. The taller plot may draw other
+  // ticks and fewer lines of its y label, which move its margin and the rows of
+  // a band, so the figure is laid out again until its plot is the least height
+  // (a few rounds settle it), never lower than the spec and never with a plot
+  // lower than that height
+  const least = spec.minPlotHeight ?? 0
+  const refit = (at: number): Fitted =>
+    fitBox(spec, full, xs, ys, width, at, chosen.column, below ? held : [], type)
+  let fitted = chosen
+  let drawnHeight = height
+  for (let round = 0; round < GROW_ROUNDS; round += 1) {
+    const next = Math.max(height, drawnHeight + Math.ceil(least - boxHeight(fitted.box) - ROUNDING))
+    if (next === drawnHeight) {
+      break
+    }
+    drawnHeight = next
+    fitted = refit(drawnHeight)
+  }
+  if (boxHeight(fitted.box) < least - ROUNDING) {
+    drawnHeight += Math.ceil(least - boxHeight(fitted.box))
+    fitted = refit(drawnHeight)
+  }
   const { box, xLines, yLines, bottomRoom, column } = fitted
 
   return {
     width,
-    height,
+    height: drawnHeight,
     box,
     x: xAxisOf(xs, box.x0, box.x1, fitted.xTicks),
     y: axisOf(ys, spec.logY, box.y1, box.y0, fitted.yCount),
@@ -3149,7 +3185,7 @@ function layoutFor(spec: PlotSpec): Layout {
     belowHeight: below ? fitted.under : 0,
     fits: under === null ? [beside] : [beside, under],
     candidates,
-    clash,
+    worths: (under === null ? [beside] : [beside, under]).map(worth),
     xLines,
     yLines,
     bottomRoom,
@@ -3197,7 +3233,8 @@ export function plotGeometry(spec: PlotSpec): PlotGeometry {
  * comparison of their worths, which the layout says it has not; this is how
  * the tests check both. The worth of a fit is the area of its plot box, which
  * a legend beside the plot that cuts two labels which differ to one text
- * counts at `CLASH_WORTH`.
+ * counts at `CLASH_WORTH`, and at -1, below every band, in a figure which grows
+ * to keep its plot (`minPlotHeight`) and can draw a band.
  *
  * @param spec the figure
  * @returns every fit the layout made, the one beside the plot first, with the
@@ -3218,7 +3255,7 @@ export function marginFits(spec: PlotSpec): {
     bound: fit.bound,
     settled: fit.settled,
     area: boxArea(fit.box),
-    worth: boxArea(fit.box) * (index === 0 && layout.clash ? CLASH_WORTH : 1),
+    worth: layout.worths[index] ?? 0,
     candidate: layout.candidates.includes(fit),
   }))
 }
@@ -3450,7 +3487,7 @@ export function plotSvg(spec: PlotSpec): string {
   const body =
     `${title}${defs}${background}` +
     axisGroup(x, true, box, xLines, bottomRoom, type) +
-    axisGroup(y, false, box, yLines, box.x0, type, height) +
+    axisGroup(y, false, box, yLines, box.x0, type) +
     tag(
       'g',
       { class: 'data', 'clip-path': `url(#${clip})` },
