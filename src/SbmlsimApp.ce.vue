@@ -132,7 +132,8 @@
  * ## The footer
  *
  * The citation, the DOI and the licenses of the declaration. The versions which
- * simulated are named in the information view: the shell listens to
+ * simulated are named in the information view, as a note in the body font of
+ * its secondary text under the facts of the declaration: the shell listens to
  * `sbmlsim-result` of its panels, which carries the provenance of every
  * successful simulation, keeps the latest one of each panel, and names the
  * version of sbmlsim, the engine and the short hash of the model of those
@@ -626,7 +627,8 @@ const simulatedHeld = computed<boolean>(() => switching.value || awaiting.value.
  * before are not drawn, and the answers of the variant which is drawn again
  * when the reader returns to it. The footer of a page does not repeat them: the
  * run lines of the card and of every panel name the engine of a run, and the
- * page which hosts the app states its versions below it (#38).
+ * page which hosts the app states its versions below it (#38). Nor does the
+ * information view name the last run, which is no fact of the app (#42).
  */
 const simulatedShown = computed<string>(() => (switchFailure.value === null ? simulated.value : ''))
 
@@ -1292,6 +1294,12 @@ const doiLink = computed<string | null>(() => {
 /** The text of the DOI as it is shown, without its resolver. */
 const doiText = computed<string>(() => app.value?.doi.trim().replace(DOI_PREFIX, '') ?? '')
 
+/** Whether the information view has a fact of the declaration to list: a DOI, a license or a variant. */
+const facts = computed<boolean>(
+  () =>
+    doiLink.value !== null || (app.value?.licenses.length ?? 0) > 0 || variants.value.length > 0,
+)
+
 /** The versions which simulated what the page shows, empty before the first answer. */
 const simulated = computed<string>(() => {
   const latest = Object.values(answers.value)
@@ -1896,41 +1904,41 @@ onBeforeUnmount(() => {
         part="information"
         :aria-label="INFORMATION_LABEL"
       >
-        <component
-          :is="`h${String(panelLevel)}`"
-          class="information-title"
-          part="information-title"
-          >{{ app.title }}</component
-        >
-        <p v-if="app.subtitle !== ''" class="information-subtitle" part="information-subtitle">
-          {{ app.subtitle }}
-        </p>
+        <!-- the head of the app above the tabs names its title and subtitle, so the view starts
+             with the citation and does not repeat them -->
         <p v-if="app.citation !== ''" class="citation" part="information-citation">
           {{ app.citation }}
         </p>
-        <p v-if="doiLink !== null" class="information-doi" part="information-doi">
-          DOI <a :href="doiLink" target="_blank" rel="noopener">{{ doiText }}</a>
-        </p>
-        <p v-if="app.licenses.length > 0" class="facts" part="information-licenses">
-          License {{ app.licenses.join(', ') }}
-        </p>
-        <template v-if="variants.length > 0">
-          <p class="facts">Variants</p>
-          <ul class="information-variants" part="information-variants">
-            <li v-for="one in variants" :key="one.id">
+        <!-- the facts of the declaration as labels and values: a label is a column of its own,
+             so it never runs into a value, whatever the value says, e.g. a license which names
+             its scope (`Models: CC BY-SA 4.0`) -->
+        <dl v-if="facts" class="information-facts" part="information-facts">
+          <div v-if="doiLink !== null" class="information-fact" part="information-doi">
+            <dt>DOI</dt>
+            <dd>
+              <a :href="doiLink" target="_blank" rel="noopener">{{ doiText }}</a>
+            </dd>
+          </div>
+          <div v-if="app.licenses.length > 0" class="information-fact" part="information-licenses">
+            <dt>{{ app.licenses.length > 1 ? 'Licenses' : 'License' }}</dt>
+            <dd v-for="(one, index) in app.licenses" :key="index">{{ one }}</dd>
+          </div>
+          <div v-if="variants.length > 0" class="information-fact" part="information-variants">
+            <dt>Variants</dt>
+            <dd v-for="one in variants" :key="one.id">
               {{ one.label }}<template v-if="one.id === shownVariant"> (shown)</template>
-            </li>
-          </ul>
-        </template>
+            </dd>
+          </div>
+        </dl>
         <p
           v-if="simulatedShown !== ''"
           class="simulated"
+          part="information-simulated"
           :class="{ held: simulatedHeld }"
           :aria-hidden="simulatedHeld ? 'true' : undefined"
         >
           {{ simulatedShown }}
         </p>
-        <p v-if="runLine !== ''" class="information-run" part="information-run">{{ runLine }}</p>
         <!-- what the page which hosts the element adds to this view: the notices of the
              components it is built of, which belong next to the licenses of the model and not
              into a footer of its own. Nothing of the renderer styles it, so the page writes it as
@@ -2677,9 +2685,12 @@ onBeforeUnmount(() => {
   gap: 0 16px;
 }
 
+/* the versions which simulated, a note under the facts of the information in the soft text of
+   the notices below it and of the footer of the page: the body font and not a monospace, which
+   drew it smaller than every line around it */
 .simulated {
-  font-family: var(--_font-mono);
-  font-size: var(--_font-size-small);
+  color: var(--_fg-soft);
+  font-size: var(--_font-size);
 }
 
 /* the provenance of the figures of the variant before a switch, dimmed as they are */
@@ -2920,10 +2931,6 @@ onBeforeUnmount(() => {
   font-variant-numeric: tabular-nums;
 }
 
-.information-run {
-  color: var(--_fg-soft);
-}
-
 .information a {
   color: var(--_accent);
 }
@@ -2940,7 +2947,7 @@ onBeforeUnmount(() => {
    page, whose own styles reach what it slots in */
 .information-host {
   color: var(--_fg-soft);
-  font-size: var(--_font-size-small);
+  font-size: var(--_font-size);
 }
 
 .information-host:not(:has(*)) {
@@ -2963,9 +2970,32 @@ onBeforeUnmount(() => {
   margin: 0 0 8px;
 }
 
-.information-variants {
+/* a citation carries a url, which breaks where it has to on a phone as it does in the footer */
+.information .citation {
+  overflow-wrap: anywhere;
+}
+
+/* a label in a column of its own and its values beside it, one a line; the column is as wide
+   as the longest label, so the values of every fact start at one edge */
+.information-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 16px;
+}
+
+.information-fact {
+  display: contents;
+}
+
+.information-fact dt {
+  grid-column: 1;
+  color: var(--_fg-soft);
+}
+
+.information-fact dd {
+  grid-column: 2;
   margin: 0;
-  padding-left: 20px;
+  overflow-wrap: anywhere;
 }
 
 .figure {

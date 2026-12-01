@@ -3953,6 +3953,9 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   color: var(--_fg-soft);
   font-family: var(--_font-mono);
   font-size: var(--_font-size-small);
+  /* a line which wraps in a narrow card wraps into two lines of about one length, and does
+     not leave the seconds of the run alone on the second */
+  text-wrap: balance;
 }
 
 .provenance-part {

@@ -615,6 +615,88 @@ test.describe('the legend', () => {
   }
 })
 
+/** The part of the library of the IIFE the tests of a figure call in the page. */
+interface Library {
+  plotSvg: (spec: object) => string
+  fontOf: (element: Element) => object | null
+  canvasMeasure: (font: object) => ((text: string, size: number) => number) | null
+}
+
+test.describe('the legend of a narrow figure', () => {
+  /** The curves of the kidney of the HCTZ body model, which share their start in pairs. */
+  const KIDNEY = ['plasma', 'interstitium', 'cells', 'interstitium unbound', 'cells unbound']
+
+  /**
+   * Draw a figure of the kidney curves with the library of the page, measured in the font of the
+   * page, as a card of the body figure at 1440 px draws it, and read what it writes.
+   */
+  async function kidney(
+    page: Page,
+    width: number,
+    height: number,
+  ): Promise<{ legend: string[]; below: boolean; yLabel: string[] }> {
+    await page.goto('/demo/plain.html')
+    return page.evaluate(
+      ({ labels, width, height }) => {
+        const web = (globalThis as unknown as { sbmlsimWeb: Library }).sbmlsimWeb
+        const font = web.fontOf(document.body)
+        const measure = font === null ? undefined : (web.canvasMeasure(font) ?? undefined)
+        const host = document.createElement('div')
+        host.innerHTML = web.plotSvg({
+          x: [0, 25, 50, 75, 100],
+          xLabel: 'time [h]',
+          yLabel: 'concentration',
+          logY: false,
+          width,
+          height,
+          ...(measure === undefined ? {} : { measure }),
+          series: labels.map((label, index) => ({
+            id: `c${String(index)}`,
+            label,
+            unit: 'µM',
+            scale: 'linear' as const,
+            values: [0, 1.5 - index * 0.2, 0.4, 0.1, 0],
+          })),
+        })
+        document.body.append(host)
+        const svg = host.querySelector('svg')
+        return {
+          legend: [...(svg?.querySelectorAll('.legend-entry') ?? [])].map((entry) =>
+            [...entry.querySelectorAll('text')].map((one) => one.textContent).join(' '),
+          ),
+          below: svg?.querySelector('.legend.below') !== null,
+          yLabel: [...(svg?.querySelectorAll('.axis.y .axis-label') ?? [])].map(
+            (one) => one.textContent,
+          ),
+        }
+      },
+      { labels: KIDNEY, width, height },
+    )
+  }
+
+  test('keeps two labels which share their start apart in a card of 254 px (#40)', async ({
+    page,
+  }) => {
+    const drawn = await kidney(page, 254, 178)
+    expect(new Set(drawn.legend).size).toBe(KIDNEY.length)
+    // the band below the plot writes them whole, where the column beside it cut
+    // `interstitium` and `interstitium unbound` to one text
+    expect(drawn.below).toBe(true)
+    expect(drawn.legend).toEqual(KIDNEY)
+    // and the y label reads on one line, past the ends of the low plot
+    expect(drawn.yLabel).toEqual(['concentration [µM]'])
+  })
+
+  test('keeps them apart in a column which cuts them, by their start and their end', async ({
+    page,
+  }) => {
+    // a figure too low for the rows of a band keeps the column
+    const drawn = await kidney(page, 254, 120)
+    expect(drawn.below).toBe(false)
+    expect(new Set(drawn.legend).size).toBe(KIDNEY.length)
+  })
+})
+
 test.describe('the app shell', () => {
   /** The requests of one kind the page made, which the tests count. */
   function countRequests(page: Page, ends: string): { urls: () => string[] } {
@@ -728,6 +810,58 @@ test.describe('the app shell', () => {
       ` · ${engine ?? ''} · model `,
     )
   })
+
+  for (const width of [1440, 390]) {
+    test(`lists the information under the head without repeating it, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      const app = await openApp(page)
+      await app.locator('.information-tab').click()
+      const information = app.locator('.information')
+      await expect(information.locator('.simulated')).toBeVisible()
+      // the head names the title and the subtitle, the card starts with the citation (#45)
+      await expect(information.locator('h1, h2, h3, h4, h5, h6')).toHaveCount(0)
+      await expect(information).not.toContainText('Hydrochlorothiazide')
+      await expect(information.locator('> :first-child')).toHaveClass(/citation/)
+      // the last run belongs to the settings and the panels, not here (#42)
+      await expect(information).not.toContainText('Last run')
+      // every label of a fact is a column left of its values, on the line of the first (#44)
+      const facts = await information.locator('.information-fact').evaluateAll((all) =>
+        all.map((fact) => {
+          const label = fact.querySelector('dt')?.getBoundingClientRect()
+          const values = [...fact.querySelectorAll('dd')].map((one) => one.getBoundingClientRect())
+          return {
+            label: fact.querySelector('dt')?.textContent.trim(),
+            gap: (values[0]?.left ?? 0) - (label?.right ?? 0),
+            line: Math.abs((values[0]?.top ?? 0) - (label?.top ?? 0)),
+            lefts: new Set(values.map((one) => Math.round(one.left))).size,
+          }
+        }),
+      )
+      expect(facts.map((one) => one.label)).toEqual(['DOI', 'License'])
+      for (const fact of facts) {
+        expect(fact.gap).toBeGreaterThanOrEqual(15)
+        expect(fact.line).toBeLessThan(1)
+        expect(fact.lefts).toBe(1)
+      }
+      // the versions are a note in the body font, the size of the notices of the page (#43)
+      const fonts = await information.evaluate((root) => {
+        const of = (selector: string): CSSStyleDeclaration | null => {
+          const found = root.querySelector(selector)
+          return found === null ? null : getComputedStyle(found)
+        }
+        return {
+          simulated: of('.simulated')?.fontFamily,
+          body: of('.citation')?.fontFamily,
+          size: of('.simulated')?.fontSize,
+          host: of('.information-host')?.fontSize,
+        }
+      })
+      expect(fonts.simulated).toBe(fonts.body)
+      expect(fonts.size).toBe(fonts.host)
+    })
+  }
 
   test('keeps its tabs on one line on a phone, which scrolls to the tab of the page shown', async ({
     page,
