@@ -227,6 +227,14 @@
   order: 3;
 }
 
+/* the value of the scan of the page the maps show, beside their time */
+.scan-at {
+  flex: none;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+  white-space: nowrap;
+}
+
 .narrow .now {
   flex: 1 1 auto;
   text-align: left;

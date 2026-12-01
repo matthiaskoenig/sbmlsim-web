@@ -129,6 +129,26 @@
  * scenario names in one state and shows the scenario the knobs are at, or the
  * entry `custom`, which cannot be picked (`ScenarioControl.ce.vue`).
  *
+ * ## The scan of a page
+ *
+ * A page may declare the knobs a reader scans (`scan`, `AppPage.scan`), each a knob of the page
+ * with the values it runs over. Its card of settings has the control of the scan
+ * (`ScanControl.ce.vue`): a select of the knob which is scanned, `none` without (or the scan the
+ * page declares `on`), and the legend of its values, a chip per value in the colour every panel
+ * draws it in, which a reader switches off and on again. While a scan is on, every panel and map
+ * of the page gets the attribute `scan` (`scan.ts`): the knob, the values which are on, the
+ * position of each on the colour ramp among all values of the scan, so a colour is one value on
+ * the whole page whatever is switched off, and the text it is read by. A panel which declares the
+ * knob draws every curve once per value, as one request of a grid of the values, and the panels
+ * which run one simulation share one run of the scan in the endpoint. Every other knob stays
+ * live: a change of a control runs the scan again. The control of the scanned knob itself takes
+ * no movement while it is scanned, a page draws no band (the draws are idle) and freezes no run.
+ * A map panel and a live figure show one state at a time: the maps show the value the select of
+ * the card names (`maps at`, the first value on without), coloured on one scale over every value,
+ * and the curves of a zone draw every value; a live figure is drawn at that value as well, which
+ * is the value of the scanned knob in its attribute `values`. A switch of the page starts the scan
+ * the page declares again, and so does the Reset of the page.
+ *
  * ## The footer
  *
  * The citation, the DOI and the licenses of the declaration. The versions which
@@ -187,7 +207,10 @@ import KnobControl from './KnobControl.ce.vue'
 import { cardLevels } from './columns'
 import { tabReveal, tabStep, tabWindow } from './geometry'
 import ResetButton from './ResetButton.ce.vue'
+import ScanControl from './ScanControl.ce.vue'
 import ScenarioControl from './ScenarioControl.ce.vue'
+import { scanLabel, scanState, scanText } from './scan'
+import type { ScanChoice, ScanState } from './scan'
 import {
   drawableKnob,
   drivesText,
@@ -235,6 +258,8 @@ const CLEAR_TITLE = 'Show the panels the page starts with'
 const PICK_HINT = 'Select a part of the figure to see its curves.'
 /** What the control which freezes the curves of the page says. */
 const FREEZE_LABEL = 'Freeze'
+/** The title of the control of a shared knob while the page scans it. */
+const SCANNED_TITLE = 'The page scans this knob; switch the scan off to set it.'
 /** What it says it does. */
 const FREEZE_TITLE =
   'Keep the curves as they are now, so the ones of the next state of the knobs are read against them'
@@ -337,6 +362,13 @@ let switchFlight: AbortController | null = null
 
 /** The value of every knob the panels of the page share, by its id. */
 const shared = ref<Record<string, number>>({})
+
+/** The knob of the scan of the page which is on, empty for none. */
+const scanKnob = ref('')
+/** The values of every scan of the page which a reader switched off, by the knob id. */
+const scanOff = ref<Record<string, number[]>>({})
+/** The value of the scan the maps and the live figures show, `null` for the first one on. */
+const scanShown = ref<number | null>(null)
 
 /** The page which is shown: the one `page` names, else the first one. */
 const current = computed<AppPage | null>(() => {
@@ -594,6 +626,113 @@ const sharedKnobs = computed<SharedKnob[]>(() => {
     ? []
     : (app.value?.shared[page.id] ?? []).filter((one) => drawableKnob(one.knob))
 })
+
+/**
+ * The scans of the page with the knob each scans, as the page shares it: a scan of a knob the
+ * page does not share, which the service refuses, or whose control cannot be drawn is left out.
+ */
+const pageScans = computed<ScanChoice[]>(() =>
+  (current.value?.scan ?? []).flatMap((one) => {
+    const knob = sharedKnobs.value.find((shared) => shared.knob.id === one.knob)?.knob
+    return knob === undefined || one.values.length === 0
+      ? []
+      : [{ knob, values: one.values, labels: one.values.map((value) => scanLabel(knob, value)) }]
+  }),
+)
+
+/** The scan a page declares it opens with, empty for none. */
+const declaredScan = computed<string>(() => {
+  const on = (current.value?.scan ?? []).find((one) => one.on === true)?.knob ?? ''
+  return pageScans.value.some((one) => one.knob.id === on) ? on : ''
+})
+
+/** The scan which is on as the panels are given it, `null` while none is. */
+const activeScan = computed<ScanState | null>(() => {
+  const choice = pageScans.value.find((one) => one.knob.id === scanKnob.value)
+  if (choice === undefined) {
+    return null
+  }
+  const off = new Set(scanOff.value[choice.knob.id] ?? [])
+  const on = new Set(choice.values.filter((value) => !off.has(value)))
+  return scanState(
+    { knob: choice.knob.id, values: choice.values },
+    choice.knob,
+    on,
+    scanShown.value ?? undefined,
+  )
+})
+
+/** The attribute `scan` of a panel and a map of the page, absent while no scan is on. */
+const scanAttribute = computed<string | undefined>(() =>
+  activeScan.value === null ? undefined : scanText(activeScan.value),
+)
+
+/** The values of the scan which is on that are on, for the legend of the card. */
+const scanOn = computed<number[] | undefined>(() => activeScan.value?.values)
+
+/** Whether a map panel or a live figure is placed, which show one value of a scan. */
+const mapsPlaced = computed<boolean>(() =>
+  placed.value.some((id) => kindOf(heads.value.get(id)) !== 'panel'),
+)
+
+/**
+ * Take the pick of the knob to scan, or of no scan.
+ *
+ * @param knob the knob id, empty for no scan
+ */
+function pickScan(knob: string): void {
+  scanKnob.value = pageScans.value.some((one) => one.knob.id === knob) ? knob : ''
+  scanShown.value = null
+}
+
+/**
+ * Switch a value of the scan which is on off, or on again.
+ *
+ * @param value the value
+ */
+function toggleScanValue(value: number): void {
+  const knob = scanKnob.value
+  const off = scanOff.value[knob] ?? []
+  const next = off.includes(value) ? off.filter((one) => one !== value) : [...off, value]
+  scanOff.value = { ...scanOff.value, [knob]: next }
+}
+
+/**
+ * Take the pick of the value the maps and the live figures show.
+ *
+ * @param value the value
+ */
+function showScanValue(value: number): void {
+  scanShown.value = value
+}
+
+/*
+ * The scans of the page change with its variant, whose shared knobs and values may differ: a scan
+ * of a knob the page no longer scans is off, and a value which no longer is one is neither off nor
+ * shown, so the panels are never given a scan the page does not offer.
+ */
+watch(pageScans, (scans) => {
+  const scan = scans.find((one) => one.knob.id === scanKnob.value)
+  if (scan === undefined) {
+    scanKnob.value = ''
+    scanShown.value = null
+  } else if (scanShown.value !== null && !scan.values.includes(scanShown.value)) {
+    scanShown.value = null
+  }
+  scanOff.value = Object.fromEntries(
+    scans.map((one) => [
+      one.knob.id,
+      (scanOff.value[one.knob.id] ?? []).filter((value) => one.values.includes(value)),
+    ]),
+  )
+})
+
+/** Start the scan the page declares again, every value on. */
+function resetScan(): void {
+  scanKnob.value = declaredScan.value
+  scanOff.value = {}
+  scanShown.value = null
+}
 
 /** The label of the variant the app is switched to, empty while no switch is under way. */
 const switchCaption = computed<string>(() => {
@@ -866,11 +1005,18 @@ function clearSelection(): void {
  *   attribute
  */
 function valuesOf(id: string): string | undefined {
+  // the scanned knob of a live figure, which runs one state, is at the value the maps show; a
+  // panel and a map run the values of the scan, which their attribute `scan` names, so the value
+  // of the knob they are given does not move with the value the maps show and runs nothing
+  const scan = activeScan.value
+  const figure = kindOf(heads.value.get(id)) === 'figure'
   const given = sharedKnobs.value
     .filter((one) => one.panels.some((panel) => panel.id === id))
     .map((one): [string, number] => [
       one.knob.id,
-      ownValue(shared.value, one.knob.id) ?? one.knob.default,
+      figure && scan !== null && one.knob.id === scan.knob && scan.shown !== undefined
+        ? scan.shown
+        : (ownValue(shared.value, one.knob.id) ?? one.knob.default),
     ])
   // built of entries, so every knob id is a property of its own, `__proto__` among them
   return given.length === 0 ? undefined : JSON.stringify(Object.fromEntries(given))
@@ -1137,7 +1283,7 @@ let nextRun = 1
  * on it, which has no curve to keep, and no more than the dashes of the renderer tell apart.
  */
 const canFreeze = computed<boolean>(
-  () => curvesPlaced.value && frozenRuns.value.length < FROZEN_RUNS,
+  () => curvesPlaced.value && frozenRuns.value.length < FROZEN_RUNS && activeScan.value === null,
 )
 
 /**
@@ -1221,6 +1367,7 @@ async function resetPage(): Promise<void> {
   logAll.value = undefined
   drawsAll.value = undefined
   resetShared()
+  resetScan()
   // the panels read the attributes this wrote before they reset themselves
   await nextTick()
   for (const one of shownPanels()) {
@@ -1241,7 +1388,11 @@ const pageIdle = computed<boolean>(() => {
   )
   const draws = drawsAll.value === undefined || drawsAll.value === props.draws
   const panels = placed.value.every((id) => pristines.value[id] !== false)
-  return knobs && draws && panels
+  const scan =
+    scanKnob.value === declaredScan.value &&
+    Object.values(scanOff.value).every((off) => off.length === 0) &&
+    scanShown.value === null
+  return knobs && draws && panels && scan
 })
 
 /**
@@ -1326,7 +1477,11 @@ const figuresOnly = computed<boolean>(() => placed.value.length > 0 && !curvesPl
  * Reset of each figure and nothing else would be in it.
  */
 const settingsShown = computed<boolean>(
-  () => !figuresOnly.value || figure.value !== null || sharedKnobs.value.length > 0,
+  () =>
+    !figuresOnly.value ||
+    figure.value !== null ||
+    sharedKnobs.value.length > 0 ||
+    pageScans.value.length > 0,
 )
 
 /** The knobs the regions of the figure open, the shared knobs of the page. */
@@ -1763,6 +1918,7 @@ watch(
     logAll.value = undefined
     drawsAll.value = undefined
     resetShared()
+    resetScan()
     // the clicks on the figure belong to the page they were made on, so whatever changed the
     // page (a tab, the `page` attribute of a history entry, a shared address) starts the new
     // page from the panels it declares as shown; a `selection` which was set for the new page
@@ -1990,6 +2146,8 @@ onBeforeUnmount(() => {
             :value="ownValue(shared, one.knob.id) ?? one.knob.default"
             :described-by="drivesId(one.knob)"
             :disabled="switching"
+            :scanned="one.knob.id === activeScan?.knob"
+            :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
             @input="moveShared(one.knob, $event)"
             @change="moveShared(one.knob, $event)"
           />
@@ -2116,7 +2274,7 @@ onBeforeUnmount(() => {
                 part="settings-draws-input"
                 title="The draws of the uncertainty of every plot, 0 is no band; empty goes back to the attribute"
                 :value="drawsShown"
-                :disabled="switching || drawsIdle"
+                :disabled="switching || drawsIdle || activeScan !== null"
                 @change="onDrawsAll($event)"
               />
             </label>
@@ -2182,6 +2340,19 @@ onBeforeUnmount(() => {
                 </button>
               </span>
             </div>
+            <!-- the scan of the page, a line of its own above the line of the run -->
+            <ScanControl
+              v-if="pageScans.length > 0"
+              :scans="pageScans"
+              :active="activeScan?.knob ?? ''"
+              :on="scanOn"
+              :shown="activeScan?.shown ?? null"
+              :maps="mapsPlaced"
+              :disabled="switching"
+              @pick="pickScan($event)"
+              @toggle="toggleScanValue($event)"
+              @show="showScanValue($event)"
+            />
             <!-- a page which shows no panel, a figure before a click on it, runs nothing: the line
                  of its run says instead what the controls of the card wait for, so they are not
                  disabled without a word, and the card keeps its height when the first panel
@@ -2234,6 +2405,7 @@ onBeforeUnmount(() => {
                 :size="current.size === 'small' ? 'small' : 'regular'"
                 :variant="variantOfPanels"
                 :values.attr="valuesOf(one)"
+                :scan.attr="kindOf(heads.get(one)) === 'figure' ? undefined : scanAttribute"
                 :head.attr="headOf(one)"
                 :inert="switching"
                 :aria-hidden.attr="switching ? 'true' : undefined"

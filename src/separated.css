@@ -31,6 +31,10 @@
 .separated-part::before {
   display: inline-block;
   width: var(--_separator-width);
+  /* the mark and its no-break space centred in the box, so the gap after the mark, the space and
+     half of what the box has left, is the gap before it, the space of the text and the other half,
+     in a proportional font as in one of fixed width, whose box they fill */
+  text-align: center;
 
   /* the mark and a space which does not collapse; the second declaration gives it no
      alternative text, and a browser which does not read it keeps the first */

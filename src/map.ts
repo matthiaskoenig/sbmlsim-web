@@ -196,20 +196,28 @@ export function valuesAt(readout: MapReadout, run: MapRun | null, row: number): 
 /**
  * Get the colour scale of a readout over a run: its declared ends, and the ends it leaves to the
  * data the smallest and the largest finite value of its targets over every row (positive ones on
- * a log scale), so the colours of a value do not change while the slider moves.
+ * a log scale), so the colours of a value do not change while the slider moves. A map of a scan
+ * of its page takes the ends over the runs of every value of the scan (`others`), so the colours
+ * of a value do not change either when a reader shows another value of the scan.
  *
  * @param readout the readout
  * @param run the run, `null` before the first one
+ * @param others the runs of the other values of a scan, none without one
  * @returns the scale with both ends, `low` equal to `high` for data of one value
  */
-export function scaleOf(readout: MapReadout, run: MapRun | null): ColorScale {
+export function scaleOf(
+  readout: MapReadout,
+  run: MapRun | null,
+  others: (MapRun | null)[] = [],
+): ColorScale {
   const given = readout.scale
   const log = given?.log ?? false
   let low = Number.POSITIVE_INFINITY
   let high = Number.NEGATIVE_INFINITY
-  if (run !== null && (given?.low == null || given.high == null)) {
+  const runs = [run, ...others].filter((one): one is MapRun => one !== null)
+  if (given?.low == null || given.high == null) {
     for (const target of readout.targets) {
-      for (const value of run.curves[target]?.[0] ?? []) {
+      for (const value of runs.flatMap((one) => one.curves[target]?.[0] ?? [])) {
         if (typeof value === 'number' && Number.isFinite(value) && (!log || value > 0)) {
           low = Math.min(low, value)
           high = Math.max(high, value)
@@ -508,7 +516,25 @@ export interface ZoneState {
    * one palette; the colours of the renderer without.
    */
   colors?: string[]
+  /**
+   * The scan of the page the curves are drawn over, none without: every curve is drawn once per
+   * value of the scan, from the run of that value, in the colour of the value and in the line type
+   * of its position (`ZONE_LINES`), all lines of a curve one entry of the legend, so the colour is
+   * the value as in every panel of the page and the line type the curve.
+   */
+  scan?: ZoneScan
 }
+
+/** The runs of the values of a scan of the page which the curves of a zone are drawn over. */
+export interface ZoneScan {
+  /** The run of every value of the scan, in its order, `null` for one which has not arrived. */
+  runs: (MapRun | null)[]
+  /** The colour of every value, `#rrggbb`, in the order of the runs. */
+  colors: string[]
+}
+
+/** The line types of the curves of a zone over a scan, by their position, which repeat. */
+export const ZONE_LINES = ['solid', 'dashed', 'dotted', 'dashdot'] as const
 
 /**
  * Get the labels of the axes of the curves of the zones of a map: per unit of the curves, the
@@ -545,7 +571,7 @@ export function zoneLabels(
  * @returns the spec
  */
 export function zoneSpec(state: ZoneState): Record<string, unknown> {
-  const { curves, run, time, xUnit, width, labels = {}, colors = [] } = state
+  const { curves, run, time, xUnit, width, labels = {}, colors = [], scan } = state
   const units = [...new Set(curves.map((curve) => curve.unit ?? ''))]
   const columns = columnsOf(width, units.length, ZONE_PLOT_WIDTH)
   const rows = Math.ceil(units.length / columns)
@@ -561,17 +587,38 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
     legend: true,
     legend_loc: 'best',
     elements: [
-      ...curves
-        .map((curve, position) => ({ curve, color: colors[position] }))
-        .filter(({ curve }) => (curve.unit ?? '') === unit)
-        .map(({ curve, color }) => ({
-          id: `zone-${curve.id}`,
-          kind: 'curve',
-          label: curve.label,
-          ...(color === undefined ? {} : { style: { color } }),
-          x: run === null ? [] : x,
-          y: run === null ? [] : (run.curves[curve.id]?.[0] ?? []).map(drawnValue),
-        })),
+      ...(scan === undefined
+        ? curves
+            .map((curve, position) => ({ curve, color: colors[position] }))
+            .filter(({ curve }) => (curve.unit ?? '') === unit)
+            .map(({ curve, color }) => ({
+              id: `zone-${curve.id}`,
+              kind: 'curve',
+              label: curve.label,
+              ...(color === undefined ? {} : { style: { color } }),
+              x: run === null ? [] : x,
+              y: run === null ? [] : (run.curves[curve.id]?.[0] ?? []).map(drawnValue),
+            }))
+        : curves
+            .map((curve, position) => ({ curve, position }))
+            .filter(({ curve }) => (curve.unit ?? '') === unit)
+            .flatMap(({ curve, position }) =>
+              scan.runs.map((one, value) => {
+                const color = scan.colors[value]
+                const line = { type: ZONE_LINES[position % ZONE_LINES.length] ?? 'solid', width: 2 }
+                return {
+                  id: `zone-${curve.id}-${String(value)}`,
+                  kind: 'curve',
+                  label: curve.label,
+                  // every line of a curve is one entry of the legend, whose swatch is the
+                  // neutral colour of lines of different colours in the line type of the curve
+                  legend: `zone-${curve.id}`,
+                  style: color === undefined ? { line } : { color, line },
+                  x: one === null ? [] : one.x,
+                  y: one === null ? [] : (one.curves[curve.id]?.[0] ?? []).map(drawnValue),
+                }
+              }),
+            )),
       ...(time === null || run === null
         ? []
         : [
@@ -598,7 +645,12 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
       label_weight: 'normal',
     },
     grid: { rows, columns, wspace: 0.3, hspace: 0.35 },
-    legend: { scope: 'plot', position: 'inside' },
+    // the lines of a scan on a phone leave a legend inside or beside the plot no room, which would
+    // squeeze the plot, so its legend goes below the grid
+    legend:
+      scan !== undefined && width < NARROW
+        ? { scope: 'plot', position: 'bottom' }
+        : { scope: 'plot', position: 'inside' },
     plots,
   }
 }

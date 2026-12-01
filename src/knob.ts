@@ -106,7 +106,7 @@ function isChoice(value: unknown): boolean {
 }
 
 /** The units which are no unit to a reader: a dimensionless number is written without one. */
-const NO_UNITS: ReadonlySet<string> = new Set(['', 'dimensionless', '1'])
+export const NO_UNITS: ReadonlySet<string> = new Set(['', 'dimensionless', '1'])
 
 /**
  * Get the label of a knob.

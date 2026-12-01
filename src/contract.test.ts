@@ -159,6 +159,7 @@ const app: AppDeclaration = {
       size: 'regular',
       figure: false,
       shown: [],
+      scan: [{ knob: 'knobA', values: [1, 2], on: true }],
     },
   ],
   variants: [],
@@ -374,9 +375,18 @@ describe('the payloads of the service', () => {
     expect(keys(served.data)).toEqual(keys(data))
     expect(keys((served.data.series as unknown[])[0])).toEqual(keys(data.series[0]))
     expect(keys(served.app)).toEqual(keys(app))
-    for (const page of served.app.pages as unknown[]) {
-      expect(keys(page)).toEqual(keys(app.pages[0]))
+    // a page without a scan carries no `scan`, as it did before scans; one with a scan carries
+    // the knob and the values of every scan, and `on` for the scan it opens with
+    const withoutScan = (value: unknown): string[] => keys(value).filter((one) => one !== 'scan')
+    for (const page of served.app.pages as Record<string, unknown>[]) {
+      expect(withoutScan(page)).toEqual(withoutScan(app.pages[0]))
+      for (const scan of (page.scan ?? []) as unknown[]) {
+        expect(keys(scan).filter((one) => one !== 'on')).toEqual(['knob', 'values'])
+      }
     }
+    expect((served.app.pages as Record<string, unknown>[]).some((page) => 'scan' in page)).toBe(
+      true,
+    )
     // the fixture is the app of a model without a figure, so the keys of one are pinned here
     expect(keys(figure)).toEqual(['credit', 'panels', 'svg', 'title'])
   })

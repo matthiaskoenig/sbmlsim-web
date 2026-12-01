@@ -56,6 +56,21 @@
  * panel is the panel which was never given one: it draws every control it
  * declares, and a knob the host owned and owns no more is back at its default.
  *
+ * ## A scan of the page
+ *
+ * The attribute `scan` hands the panel the scan of its page (`scan.ts`): a JSON object of a knob,
+ * the values which are on, the position of each on the colour ramp of the page and the text it is
+ * read by. A panel which declares that knob runs the values as one request, a grid of the values
+ * over the knob with every other knob at the value it has, and draws each of its curves once per
+ * value, in the colour of the value and in a dash per curve (`PlotSpec.scan`), so a colour is
+ * one value in every panel of the page and the legend of the values is the page's. Every other
+ * knob stays live: its release runs the scan again at its new value, and a drag of it moves
+ * nothing until then, since the grid covers the scanned knob and no other. A panel which draws a
+ * scan draws no band, as a band per value would hide the lines it is around, and keeps no frozen
+ * run, whose dashes would read as curves; the study data of a value of the scan is drawn in its
+ * colour. A panel which does not declare the knob draws what it draws without the attribute,
+ * and so does one whose attribute cannot be read, which is said once on the console.
+ *
  * ## The readout is a view of the drawn grid and nothing else
  *
  * The crosshair and the readout cost no request and no interpolation of their
@@ -187,8 +202,10 @@ import {
 } from './knob'
 import { canvasMeasure, fontOf, probeFont, whenFontArrives } from './measure'
 import { pkOf } from './pk'
+import { scanAttribute, scanOf } from './scan'
+import type { ScanState } from './scan'
 import type { PkParameters } from './pk'
-import { figureTitle, plotGeometry, plotSvg, seriesColour, tableMeasure } from './plot'
+import { figureTitle, plotGeometry, plotSvg, seriesColour, shareColour, tableMeasure } from './plot'
 import type {
   AxisEnds,
   FontSizes,
@@ -312,6 +329,27 @@ interface Readout {
   shown: ReadoutRow[]
   /** How many rows are not shown, 0 for a box which shows them all. */
   more: number
+}
+
+/**
+ * One line the figure draws: a curve, or a curve at one value of a scan, with its colour.
+ *
+ * It is what the readout, the text for a screen reader and the table of the parameters read, so
+ * they name the lines the figure has, one per curve and value of a scan.
+ */
+interface DrawnLine {
+  /** The id of the line, its curve id and the index of its value of a scan. */
+  id: string
+  /** The id of its curve. */
+  curve: string
+  /** The line as a reader reads it: the label of its curve, and its value of a scan. */
+  label: string
+  /** The unit of its values, absent for values which carry none. */
+  unit?: string
+  /** Its values over the x of the figure. */
+  values: number[]
+  /** Its colour, a `var()` or a `color-mix` of the tokens. */
+  colour: string
 }
 
 /** One curve as it is drawn: the declaration of a curve, resolved against a run. */
@@ -553,6 +591,15 @@ const props = defineProps({
    */
   draws: { type: Number, default: undefined },
   /**
+   * The scan of the page the panel is on, a JSON object of the knob, its values which are on and,
+   * as a shell writes them, the position of the colour of every value on the ramp of the page
+   * (`shares`) and the text it is read by (`labels`), e.g. `{"knob": "dose", "values": [12.5,
+   * 25]}`; absent or empty is none. A panel which declares the knob draws each of its curves once
+   * per value (`scan.ts`); one which does not, and one given text it cannot read, draws as without
+   * it. A value its knob does not take is left out.
+   */
+  scan: { type: String, default: undefined },
+  /**
    * The scale of the y axis the host asks for, `true` or `false`; absent is the scale the curves
    * declare (`initialLog`). The shell of an app writes it for the logarithmic switch of its page:
    * it is the axis the panel starts at and goes back to on a reset, and a change of it sets the
@@ -749,6 +796,12 @@ const pointer = ref<PointerState | null>(null)
 const cursor = ref<number | null>(null)
 /** Whether the y axis is drawn logarithmically. */
 const logY = ref(false)
+/**
+ * The scan the drawn answer was run over, `null` for an answer of no scan: the figure draws
+ * the scan of its answer and not the one the attribute names now, which a run reaches a
+ * debounce and a round trip later, as it draws the knobs of its answer.
+ */
+const drawnScan = shallowRef<ScanState | null>(null)
 /** The width of the element as it was last measured, 0 before any measurement. */
 const measured = ref(0)
 
@@ -886,6 +939,32 @@ const axes = computed<PanelAxis[]>(() => knobsOf(declaration.value))
 
 /** What the attribute `values` says, read once per text of it. */
 const hosted = computed(() => hostValues(props.values))
+
+/** What the attribute `scan` says, read once per text of it. */
+const scanRead = computed(() => scanAttribute(props.scan))
+
+/**
+ * The scan the panel runs, `null` for none: the scan of the attribute where the panel declares
+ * its knob, with the values that knob takes, each with its colour and its text.
+ */
+const scanned = computed<ScanState | null>(() => scanOf(scanRead.value, axes.value))
+
+/** The knob and the values of the scan the panel runs, which a run is of; empty for none. */
+const scanKey = computed<string>(() => {
+  const scan = scanned.value
+  return scan === null ? '' : JSON.stringify([scan.knob, scan.values])
+})
+
+/**
+ * Get the knob a run grids over: the knob of the scan the panel runs, whatever knob the run is
+ * asked for, since the grid of a scan is its values and covers no other knob.
+ *
+ * @param gridId the knob the run is asked to grid over, `null` for one point
+ * @returns the knob it grids over
+ */
+function gridOf(gridId: string | null): string | null {
+  return scanned.value?.knob ?? gridId
+}
 
 /** The value of every knob the host sets, by its id; ids the panel does not declare among them. */
 const ownedValues = computed<Record<string, number>>(() =>
@@ -1285,7 +1364,31 @@ const resolvedData = computed<ResolvedData>(() => {
  */
 const drawnData = computed<Points[]>(() => {
   const declared = new Map(dataOf(declaration.value).map((one) => [one.id, one]))
-  return resolvedData.value.resolved.filter((one) => atState(declared.get(one.id)))
+  const scan = drawnScan.value
+  if (scan === null) {
+    return resolvedData.value.resolved.filter((one) => atState(declared.get(one.id)))
+  }
+  // under a scan a series of a value of the scanned knob is drawn in the colour of that value,
+  // where every other knob it names is at its value, and a series of no such value is not
+  const drawn: Points[] = []
+  for (const one of resolvedData.value.resolved) {
+    const state = declared.get(one.id)?.at ?? {}
+    const others = Object.entries(state).filter(([id]) => id !== scan.knob)
+    if (!others.every(([id, value]) => drawnValue(id) === value)) {
+      continue
+    }
+    const value = Object.hasOwn(state, scan.knob) ? state[scan.knob] : undefined
+    if (value === undefined) {
+      drawn.push(one)
+      continue
+    }
+    const index = scan.values.indexOf(value)
+    const share = scan.shares[index]
+    if (index >= 0 && share !== undefined) {
+      drawn.push({ ...one, share })
+    }
+  }
+  return drawn
 })
 
 /**
@@ -1590,21 +1693,42 @@ function overSameTimes(run: KeptRun, x: number[]): boolean {
   return run.x.length === x.length && run.x.every((one, index) => one === x[index])
 }
 
+/**
+ * Get the lines of a curve at every value of the scan of an answer, in the order of the scan.
+ *
+ * The answer of a scan grids over the knob of the scan alone, so a row of a curve is the line of
+ * a value; a point which did not integrate is a line of `NaN`, which is no line at all.
+ *
+ * @param answer the answer of a scan
+ * @param id the id of the curve
+ * @returns one line per value of the scan
+ */
+function scanLines(answer: SimulateResponse, id: string): number[][] {
+  const failed = new Set(answer.status.failed)
+  return (answer.curves[id] ?? []).map((row, index) =>
+    row.map((value) => (failed.has(index) || typeof value !== 'number' ? Number.NaN : value)),
+  )
+}
+
 const plot = computed<PlotSpec | null>(() => {
   const answer = grid.value
   if (answer === null) {
     return null
   }
-  const columns = interpolate(answer, knobValues.value)
-  const bands = interpolateBands(answer, knobValues.value)
+  const scan = drawnScan.value
+  const columns = scan === null ? interpolate(answer, knobValues.value) : {}
+  const bands = scan === null ? interpolateBands(answer, knobValues.value) : {}
   const series = drawnCurves.value.map((one): Series => {
     const band = bands[one.id]
+    const lines = scan === null ? undefined : scanLines(answer, one.id)
     const drawn = {
       id: one.id,
       label: one.label,
       scale: one.scale,
-      values: columns[one.id] ?? [],
+      // a figure of a scan draws the lines of a curve, its values are those of the first value
+      values: lines === undefined ? (columns[one.id] ?? []) : (lines[0] ?? []),
       ...(band === undefined ? {} : { band }),
+      ...(lines === undefined ? {} : { lines }),
     }
     return one.unit === null || one.unit === '' ? drawn : { ...drawn, unit: one.unit }
   })
@@ -1626,16 +1750,60 @@ const plot = computed<PlotSpec | null>(() => {
     ...(measure.value === null ? {} : { measure: measure.value }),
     ...(fontSizes.value === null ? {} : { fontSizes: fontSizes.value }),
   }
-  const kept: FrozenRun[] = keptRuns.value
-    .filter((run) => overSameTimes(run, answer.x))
-    .map((run) => ({ rank: run.rank, label: run.label, values: run.values }))
-  const withFrozen = kept.length > 0 ? { ...spec, frozen: kept } : spec
+  // a figure of a scan draws no frozen run, whose dashes would read as curves of the scan
+  const kept: FrozenRun[] =
+    scan !== null
+      ? []
+      : keptRuns.value
+          .filter((run) => overSameTimes(run, answer.x))
+          .map((run) => ({ rank: run.rank, label: run.label, values: run.values }))
+  const withScan =
+    scan === null ? spec : { ...spec, scan: { shares: scan.shares, labels: scan.labels } }
+  const withFrozen = kept.length > 0 ? { ...withScan, frozen: kept } : withScan
   const points = drawnData.value
   const legends = declaredLegends.value
   const whole = legends.some((one) => one.length > 0)
     ? { ...withFrozen, declaredLegends: legends }
     : withFrozen
   return points.length > 0 ? { ...whole, points } : whole
+})
+
+/**
+ * The lines the figure draws, each with the colour it is drawn in: a line per curve, or a line
+ * per curve and value of a scan, which the readout, the text of a screen reader and the table of
+ * the parameters name. A line of a scan is the curve at that value, read by the text of the
+ * value after the label of its curve where the figure draws more than one curve.
+ */
+const drawnLines = computed<DrawnLine[]>(() => {
+  const spec = plot.value
+  if (spec === null) {
+    return []
+  }
+  const scan = spec.scan
+  const count = spec.series.length
+  if (scan === undefined) {
+    return spec.series.map((one, position) => ({
+      id: one.id,
+      curve: one.id,
+      label: one.label,
+      ...(one.unit === undefined ? {} : { unit: one.unit }),
+      values: one.values,
+      colour: seriesColour(position, count),
+    }))
+  }
+  return spec.series.flatMap((one) =>
+    scan.shares.map((share, line) => {
+      const value = scan.labels[line] ?? ''
+      return {
+        id: `${one.id}@${String(line)}`,
+        curve: one.id,
+        label: count > 1 ? `${one.label} · ${value}` : value,
+        ...(one.unit === undefined ? {} : { unit: one.unit }),
+        values: one.lines?.[line] ?? [],
+        colour: shareColour(share),
+      }
+    }),
+  )
 })
 
 /**
@@ -1751,6 +1919,12 @@ const stale = computed<boolean>(() => {
   if (failure.value === null || answer === null) {
     return false
   }
+  // a scan which was switched on, off or to other values is a state the answer is not of
+  const drawnKey =
+    drawnScan.value === null ? '' : JSON.stringify([drawnScan.value.knob, drawnScan.value.values])
+  if (drawnKey !== scanKey.value) {
+    return true
+  }
   const swept = new Set(answer.dims.map((dim) => dim.id))
   return axes.value.some(
     (axis) =>
@@ -1828,24 +2002,24 @@ const pkRows = computed<PkRow[]>(() => {
   if (answer === null || stale.value || declaration.value?.panel.pk !== true) {
     return []
   }
-  const columns = interpolate(answer, knobValues.value)
+  // a line per curve, or per curve and value of a scan, as the figure draws them
   const rows: PkRow[] = []
-  drawnCurves.value.forEach((one, index) => {
-    const parameters: PkParameters | null = pkOf(answer.x, columns[one.id] ?? [])
+  for (const one of drawnLines.value) {
+    const parameters: PkParameters | null = pkOf(answer.x, one.values)
     if (parameters === null) {
-      return
+      continue
     }
-    const unit = one.unit ?? ''
+    const unit = one.unit ?? null
     rows.push({
       id: one.id,
       label: one.label,
-      colour: seriesColour(index, drawnCurves.value.length),
-      cmax: written(parameters.cmax, unit),
+      colour: one.colour,
+      cmax: written(parameters.cmax, unit ?? ''),
       tmax: written(parameters.tmax, grid.value?.units.x ?? ''),
-      auc: written(parameters.auc, areaUnit(one.unit)),
+      auc: written(parameters.auc, areaUnit(unit)),
       thalf: written(parameters.thalf, grid.value?.units.x ?? ''),
     })
-  })
+  }
   return rows
 })
 
@@ -2070,14 +2244,14 @@ const readout = computed<Readout | null>(() => {
     return null
   }
   const line = at.left + drawn.xAt(time) * at.scale
-  const rows = spec.series.map((one, position): ReadoutRow => {
+  const rows = drawnLines.value.map((one): ReadoutRow => {
     const value = one.values[index]
     const pixel =
       value === undefined || !drawn.drawable(value) ? null : at.top + drawn.yAt(value) * at.scale
     return {
       id: one.id,
       label: one.label,
-      colour: overlayColour(seriesColour(position, spec.series.length)),
+      colour: overlayColour(one.colour),
       value: readoutValue(value, one.unit ?? null),
       dot: pixel === null || pixel < y0 || pixel > y1 ? null : pixel,
     }
@@ -2141,7 +2315,7 @@ const cursorText = computed<string>(() => {
   if (spec === null || time === undefined) {
     return ''
   }
-  const rows = spec.series.map(
+  const rows = drawnLines.value.map(
     (one) => `${one.label} ${readoutValue(one.values[index], one.unit ?? null)}`,
   )
   return `${readoutValue(time, grid.value?.units.x ?? null)}: ${rows.join(', ')}`
@@ -2157,7 +2331,7 @@ const figureSummary = computed<string>(() => {
     return ''
   }
   const unit = grid.value?.units.x ?? null
-  const lines = spec.series.map((one) => {
+  const lines = drawnLines.value.map((one) => {
     let peak: number | null = null
     for (const [index, value] of one.values.entries()) {
       const best = peak === null ? undefined : one.values[peak]
@@ -2273,9 +2447,9 @@ function setLog(on: boolean): void {
  */
 const requestedDraws = computed<number>(() => {
   // a panel whose model carries no uncertainty is `null` on the service and
-  // nothing at all on one before sbmlsim 0.30
+  // nothing at all on one before sbmlsim 0.30, and a scan draws no band
   const declared = declaration.value?.simulation.uncertainty
-  if (declared === undefined || declared === null) {
+  if (declared === undefined || declared === null || scanned.value !== null) {
     return 0
   }
   const wanted = props.draws
@@ -2294,8 +2468,14 @@ const requestedDraws = computed<number>(() => {
 function bodyFor(gridId: string | null): SimulateRequest {
   // built of entries, so every knob id is a property of its own, `__proto__` among them
   const fixed: [string, number][] = []
-  const over: [string, number][] = []
+  const over: [string, number | number[]][] = []
+  const scan = scanned.value
   for (const axis of axes.value) {
+    if (scan !== null && axis.id === scan.knob) {
+      // the grid of a scan is its values, which the service runs as they are given
+      over.push([axis.id, [...scan.values]])
+      continue
+    }
     if (axis.id === gridId) {
       over.push([axis.id, gridPoints(axis)])
       continue
@@ -2313,7 +2493,10 @@ function bodyFor(gridId: string | null): SimulateRequest {
  * @param over the points of the knob it grids over
  * @returns the body, with the variant the panel is given
  */
-function bodyOf(fixed: Record<string, number>, over: Record<string, number>): SimulateRequest {
+function bodyOf(
+  fixed: Record<string, number>,
+  over: Record<string, number | number[]>,
+): SimulateRequest {
   const draws = requestedDraws.value
   return {
     values: fixed,
@@ -2354,6 +2537,7 @@ function drawStored(answer: SimulateResponse): void {
   }
   grid.value = answer
   drawnValues.value = null
+  drawnScan.value = null
   held.value = ''
   fromStore.value = true
 }
@@ -2416,11 +2600,12 @@ function stopWork(): void {
  *
  * @param gridId the knob the run grids over, `null` for a run of one point
  */
-async function simulate(gridId: string | null): Promise<void> {
+async function simulate(asked: string | null): Promise<void> {
   const talking = client
   if (talking === null) {
     return
   }
+  const gridId = gridOf(asked)
   if (frozen.value) {
     // a run asked for while the panel is frozen - the first one of a
     // declaration which arrived after a freeze - is the one `activate()` runs
@@ -2439,6 +2624,7 @@ async function simulate(gridId: string | null): Promise<void> {
   // whatever the controls hold by then, and the answer is drawn at the state
   // it was run at however the controls moved while it was in flight
   const sent = { ...knobValues.value }
+  const sentScan = scanned.value
   const body = bodyFor(gridId)
   try {
     const answer = await attempt(() =>
@@ -2456,6 +2642,8 @@ async function simulate(gridId: string | null): Promise<void> {
     }
     grid.value = answer
     drawnValues.value = sent
+    drawnScan.value =
+      sentScan !== null && answer.dims.some((dim) => dim.id === sentScan.knob) ? sentScan : null
     fromStore.value = false
     failure.value = null
     dropped.value = false
@@ -2504,7 +2692,7 @@ function schedule(gridId: string | null): void {
   if (timer !== null) {
     clearTimeout(timer)
   }
-  gridded.value = gridId
+  gridded.value = gridOf(gridId)
   timer = setTimeout(() => {
     timer = null
     void simulate(gridId)
@@ -3251,6 +3439,42 @@ watch(
   },
 )
 
+/*
+ * A scan which is switched on, off or to other values is another run: the grid of a scan is its
+ * values, and the grid of a panel without one is its first knob again, as when it started. A
+ * frozen panel owes it as it owes a movement of a knob, and a panel which has not read its
+ * declaration runs the scan of the attribute with its first run.
+ */
+watch(scanKey, () => {
+  const declared = declaration.value
+  if (declared === null) {
+    return
+  }
+  const next = gridOf(firstGridded(declared))
+  if (frozen.value) {
+    owed = next
+    return
+  }
+  schedule(next)
+})
+
+/*
+ * An attribute `scan` which cannot be read is said once per text, on the console, as one of
+ * `values` is, and the panel draws as without it.
+ */
+watch(
+  scanRead,
+  (read) => {
+    if (read.kind === 'malformed') {
+      console.warn(
+        `sbmlsim-panel ${props.panel}: the attribute "scan" ${read.reason}, so it is ` +
+          'ignored; it is a JSON object of a knob id and its values.',
+      )
+    }
+  },
+  { immediate: true },
+)
+
 watch(requestedDraws, () => {
   if (declaration.value === null) {
     return
@@ -3414,11 +3638,12 @@ watch(
  * @param id the id of the run, which the page gives every panel it freezes at once
  * @param rank its place in the order of the runs of the page, from 1, which picks its dash
  * @param label its entry in the legend, the state of the knobs the page read
- * @returns whether a run was kept
+ * @returns whether a run was kept, never for a panel which draws a scan
  */
 function keep(id: number, rank: number, label: string): boolean {
   const spec = plot.value
-  if (spec === null || spec.series.length === 0) {
+  // a scan is a family of lines and no run to read another against, so it is not kept
+  if (spec === null || spec.series.length === 0 || spec.scan !== undefined) {
     return false
   }
   const values: Record<string, number[]> = {}

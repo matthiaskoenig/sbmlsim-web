@@ -232,3 +232,59 @@ describe('play', () => {
     expect(stride).toBe(Math.ceil(2000 / PLAY_SECONDS / MAX_FPS))
   })
 })
+
+describe('a map of a scan of the page', () => {
+  it('takes the ends of a scale over the runs of every value of the scan', () => {
+    const first = { x: [0, 1], curves: { a: [[1, 2]], b: [[1, 2]], c: [[1, 2]] } }
+    const second = { x: [0, 1], curves: { a: [[3, 9]], b: [[3, 9]], c: [[3, 9]] } }
+    expect(scaleOf(readout(), first)).toMatchObject({ low: 1, high: 2 })
+    expect(scaleOf(readout(), first, [second, null])).toMatchObject({ low: 1, high: 9 })
+  })
+
+  it('draws the curves of a zone once per value, one entry of the legend per curve', () => {
+    const curves = zoneCurves(MAP, 'z7')
+    const runOf = (factor: number) => ({
+      x: [0, 1],
+      curves: Object.fromEntries(curves.map((curve) => [curve.id, [[factor, 2 * factor]]])),
+    })
+    const spec = zoneSpec({
+      curves,
+      run: runOf(1),
+      time: 0,
+      xUnit: 'min',
+      width: 640,
+      scan: { runs: [runOf(1), runOf(2), null], colors: ['#440154', '#21918c', '#fde725'] },
+    }) as { plots: { elements: Record<string, unknown>[] }[] }
+    const lines = spec.plots.flatMap((plot) => plot.elements).filter((one) => one.kind === 'curve')
+    expect(lines).toHaveLength(curves.length * 3)
+    const oxygen = lines.filter((one) => one.legend === 'zone-[O2_z7]')
+    expect(oxygen.map((one) => (one.style as { color: string }).color)).toEqual([
+      '#440154',
+      '#21918c',
+      '#fde725',
+    ])
+    expect(oxygen.map((one) => one.y)).toEqual([[1, 2], [2, 4], []])
+    // the curves differ by their line type, every value of a curve by its colour alone
+    const types = lines.map((one) => (one.style as { line: { type: string } }).line.type)
+    expect(new Set(types)).toEqual(new Set(['solid', 'dashed']))
+  })
+
+  it('puts the legend of the curves of a zone of a scan below the plot on a phone', () => {
+    const curves = zoneCurves(MAP, 'z7')
+    const run = { x: [0, 1], curves: Object.fromEntries(curves.map((c) => [c.id, [[1, 2]]])) }
+    const of = (width: number, scan: boolean) =>
+      (
+        zoneSpec({
+          curves,
+          run,
+          time: 0,
+          xUnit: 'min',
+          width,
+          ...(scan ? { scan: { runs: [run, run], colors: ['#440154', '#fde725'] } } : {}),
+        }) as { legend: { position: string } }
+      ).legend.position
+    expect(of(300, true)).toBe('bottom')
+    expect(of(640, true)).toBe('inside')
+    expect(of(300, false)).toBe('inside')
+  })
+})

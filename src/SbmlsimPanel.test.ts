@@ -3833,3 +3833,95 @@ describe('the pharmacokinetic parameters of a panel', () => {
     expect(table(element)[0]?.[1]).not.toBe(before)
   })
 })
+
+describe('the scan of a page', () => {
+  /** The attribute `scan` of a scan of the range knob over two of its values. */
+  const SCAN = JSON.stringify({
+    knob: 'knobB',
+    values: [0.2, 1],
+    shares: [0, 1],
+    labels: ['0.2', '1'],
+  })
+
+  /** The answer of a run of that scan, one row per value of it. */
+  function scanRun(values: number[] = [0.2, 1]): SimulateResponse {
+    const rows = values.map((value) => [0, value, 2 * value])
+    return {
+      ...run(),
+      dims: [{ id: 'knobB', label: 'knob B', unit: null, values }],
+      curves: { curveA: rows, curveB: rows.map((one) => one.map((value) => 10 * value)) },
+      status: { ok: true, points: values.length, failed: [] },
+    }
+  }
+
+  it('runs the values of the scan as one grid of them, every other knob at its value', async () => {
+    served.simulate = () => Promise.resolve(scanRun())
+    await started({ scan: SCAN })
+    expect(simulations()).toEqual([{ values: { knobA: 25 }, grid: { knobB: [0.2, 1] } }])
+  })
+
+  it('draws every curve once per value, in the colour of the value and the dash of the curve', async () => {
+    served.simulate = () => Promise.resolve(scanRun())
+    const element = await started({ scan: SCAN })
+    await settled()
+    const drawn = figure(element)
+    const lines = [...drawn.matchAll(/<path class="curve scan"[^>]*>/g)].map((one) => one[0])
+    expect(lines).toHaveLength(4)
+    // the colour of a value is the ramp at its share, the first curve solid and the second dashed
+    const first = lines.filter((one) => one.includes('data-series="curveA"'))
+    expect(first.every((one) => !one.includes('stroke-dasharray'))).toBe(true)
+    const second = lines.filter((one) => one.includes('data-series="curveB"'))
+    expect(second.every((one) => one.includes('stroke-dasharray'))).toBe(true)
+    expect(lines.filter((one) => one.includes('--sbmlsim-ramp-1'))).toHaveLength(2)
+    expect(lines.filter((one) => one.includes('--sbmlsim-ramp-6'))).toHaveLength(2)
+  })
+
+  it('runs again at the new value of another knob, which stays live', async () => {
+    vi.useFakeTimers()
+    served.simulate = () => Promise.resolve(scanRun())
+    const element = await started({ scan: SCAN })
+    move(control(element, 'knobA'), '12.5', 'change')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(simulations().at(-1)).toEqual({ values: { knobA: 12.5 }, grid: { knobB: [0.2, 1] } })
+  })
+
+  it('runs its grid again when the scan is switched off', async () => {
+    vi.useFakeTimers()
+    served.simulate = (body) => Promise.resolve(Array.isArray(body.grid?.knobB) ? scanRun() : run())
+    const element = await started({ scan: SCAN })
+    element.removeAttribute('scan')
+    await vi.advanceTimersByTimeAsync(500)
+    await nextTick()
+    expect(simulations().at(-1)).toEqual({ values: { knobA: 25 }, grid: { knobB: 3 } })
+    expect(figure(element)).not.toContain('curve scan')
+  })
+
+  it('leaves out a value its knob does not take, and a scan of a knob it does not declare', async () => {
+    served.simulate = () => Promise.resolve(scanRun([0.2]))
+    await started({ scan: JSON.stringify({ knob: 'knobB', values: [0.2, 7] }) })
+    expect(simulations()).toEqual([{ values: { knobA: 25 }, grid: { knobB: [0.2] } }])
+    calls = []
+    served.simulate = () => Promise.resolve(run())
+    await started({ scan: JSON.stringify({ knob: 'other', values: [1, 2] }) })
+    expect(simulations()).toEqual([{ values: { knobA: 25 }, grid: { knobB: 3 } }])
+  })
+
+  it('draws no band, keeps no frozen run and reads every line out', async () => {
+    served.simulate = () => Promise.resolve(scanRun())
+    const element = await started({ scan: SCAN, draws: '4' })
+    await settled()
+    expect(simulations()[0]?.draws).toBeUndefined()
+    expect((element as unknown as PanelFreezing).keep(1, 1, 'run 1')).toBe(false)
+    // the summary a screen reader is given names every curve at every value
+    const summary = shadow(element).querySelector('#figure-summary')?.textContent ?? ''
+    expect(summary).toContain('curve A · 0.2')
+    expect(summary).toContain('curve B · 1')
+  })
+
+  it('says an attribute it cannot read once and draws as without it', async () => {
+    const element = await started({ scan: '{"knob": "knobB", "values": [1, 1]}' })
+    expect(simulations()).toEqual([{ values: { knobA: 25 }, grid: { knobB: 3 } }])
+    expect(warnings().some((one) => one.includes('"scan" gives a value twice'))).toBe(true)
+    expect(figure(element)).not.toContain('curve scan')
+  })
+})

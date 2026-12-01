@@ -40,7 +40,7 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 { "values": { "dose": 25 }, "grid": { "egfr": 5 }, "variant": "male" }
 ```
 
-`values` are the knobs by id in the units of the knobs (a knob left out runs at its default), `grid` the points of the knobs a run grids over (a knob of the grid takes no value), and `variant` the variant to simulate. The elements grid over one knob per request. The answer is a `SimulateResponse`:
+`values` are the knobs by id in the units of the knobs (a knob left out runs at its default), `grid` the points of the knobs a run grids over (a knob of the grid takes no value), and `variant` the variant to simulate. The points of a knob of the grid are a count, whose values are the ones a grid over the knob runs, or, since sbmlsim 0.62 and sbmlsim-core 0.56, the values themselves, `{ "grid": { "crcl": [110, 45, 10] } }`, each a value of the knob and given once: this is how a panel runs the values of a scan of its page, one request for every value. The elements grid over one knob per request. The answer is a `SimulateResponse`:
 
 | field        | what it is                                                                                                                     |
 | ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -63,22 +63,24 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 
 `GET /api/models/{model}/app?variant=` answers the `AppDeclaration` of a model, a 404 for a model without an app:
 
-| field                         | what it is                                                                                                                                         |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contract`                    | `"app/1"`                                                                                                                                          |
-| `title`, `subtitle`           | the model as it is shown                                                                                                                           |
-| `pages`                       | the pages in their order: `id`, `title`, the ids of its `panels` and its `scenarios` (each `id`, `label` and the `values` of the knobs it sets)    |
-| `variants`                    | the variants a reader switches between, each `id` and `label`; empty for the default variant alone                                                 |
-| `citation`, `doi`, `licenses` | the texts of the provenance footer                                                                                                                 |
-| `shared`                      | the knobs the panels of each page share, by page: the `knob` (a `PanelAxis`) and the `panels` (`id`, `title`) which declare it                     |
-| `heads`                       | the panels of each page with their `id`, `title` and `subtitle`, by page, which the shell lays the cards out with before a panel has read anything |
-| `variant`                     | the id of the variant the app answers: the one of `?variant=`, else the default variant of the model                                               |
+| field                         | what it is                                                                                                                                                  |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contract`                    | `"app/1"`                                                                                                                                                   |
+| `title`, `subtitle`           | the model as it is shown                                                                                                                                    |
+| `pages`                       | the pages in their order: `id`, `title`, the ids of its `panels`, its `scenarios` (each `id`, `label` and the `values` of the knobs it sets) and its `scan` |
+| `variants`                    | the variants a reader switches between, each `id` and `label`; empty for the default variant alone                                                          |
+| `citation`, `doi`, `licenses` | the texts of the provenance footer                                                                                                                          |
+| `shared`                      | the knobs the panels of each page share, by page: the `knob` (a `PanelAxis`) and the `panels` (`id`, `title`) which declare it                              |
+| `heads`                       | the panels of each page with their `id`, `title` and `subtitle`, by page, which the shell lays the cards out with before a panel has read anything          |
+| `variant`                     | the id of the variant the app answers: the one of `?variant=`, else the default variant of the model                                                        |
+
+Since sbmlsim 0.62 a page may carry `scan`, the knobs a reader may scan on it, each the `knob` (a knob of `shared` of the page), its `values` (in the unit of the knob and in the order their curves are coloured; the service resolves the stops of the knob or a count of points over its range into them) and `on` (true for the scan the page opens with, absent otherwise); a page without a scan carries no `scan`.
 
 `shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app. Since sbmlsim 0.60 a head carries the `kind` of its part, `panel`, `map` or `figure`, which decides the element the shell places (a head without one is a panel), and the figure of the app carries `knobs` (the ids of the knobs a region opens, by the key of the region) and `values` (the knob whose value is printed beside a region).
 
 ## `mappanel/1`
 
-`GET /api/models/{model}/maps/{map}?variant=` answers the declaration of a map panel: `map` (`id`, `title`, `subtitle` and the `time` its maps show first, `null` for the end), the `geometry` (`rings` of every polygon, their `ids`, the `outline` and the `marks`), the `readouts` (each `id`, `label`, `unit`, a target per polygon in the order of the ids and a `scale`, a `ColorScale` of the renderer whose `null` ends are the range of the data), the knobs as `axes`, the `simulation`, the templates `curves_of_zone` and the `limits`. `POST .../maps/{map}/simulate` with `{ values?, variant? }` answers a `panel/1` simulation of one point, the curve of every selection the map reads; a grid or draws are a 422.
+`GET /api/models/{model}/maps/{map}?variant=` answers the declaration of a map panel: `map` (`id`, `title`, `subtitle` and the `time` its maps show first, `null` for the end), the `geometry` (`rings` of every polygon, their `ids`, the `outline` and the `marks`), the `readouts` (each `id`, `label`, `unit`, a target per polygon in the order of the ids and a `scale`, a `ColorScale` of the renderer whose `null` ends are the range of the data), the knobs as `axes`, the `simulation`, the templates `curves_of_zone` and the `limits`. `POST .../maps/{map}/simulate` with `{ values?, variant? }` answers a `panel/1` simulation of one point, the curve of every selection the map reads, and, since sbmlsim 0.62 and sbmlsim-core 0.56, with `{ values?, grid?, variant? }` one of a grid, a row per point: a map runs the values of a scan of its page in one request. Draws are a 422.
 
 ## `livefigure/1`
 

@@ -397,6 +397,47 @@ describe('the client of an endpoint', () => {
     }
   })
 
+  it('reads the scans of a page, and refuses a scan it cannot read', async () => {
+    const app = {
+      contract: 'app/1',
+      title: 'Model A',
+      subtitle: '',
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA'],
+          scenarios: [],
+          scan: [
+            { knob: 'knobA', values: [1, 2], on: true },
+            { knob: 'knobB', values: [3, 4] },
+          ],
+        },
+      ],
+      variants: [],
+      variant: '',
+      citation: '',
+      doi: '',
+      licenses: [],
+      shared: {},
+      heads: {},
+    }
+    let body: unknown = app
+    serve(() => Promise.resolve(json(body)))
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    expect((await client.app('modelA')).pages[0]?.scan).toEqual(app.pages[0]?.scan)
+    for (const scan of [
+      {},
+      [{ values: [1, 2] }],
+      [{ knob: '', values: [1, 2] }],
+      [{ knob: 'knobA', values: [1, '2'] }],
+      [{ knob: 'knobA', values: [1, 2], on: 'yes' }],
+    ]) {
+      body = { ...app, pages: [{ ...app.pages[0], scan }] }
+      expect(await kindOf(client.app('modelA'))).toBe('body')
+    }
+  })
+
   it('reads the app, a declaration and the study data in the variant it is asked for', async () => {
     const seen: string[] = []
     serve((url) => {
