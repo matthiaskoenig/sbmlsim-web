@@ -226,8 +226,8 @@ for (const width of [1440, 390]) {
     for (const organ of Object.keys(ORGANS)) {
       await expect(card(page, organ).locator('.provenance')).toBeVisible({ timeout: 60_000 })
     }
-    // the line of the run of a narrow card, at its real width and at the width of a card which
-    // wraps it after every part: a separator is drawn before every part which does not begin a
+    // the line of the run of a narrow card, at its real width and squeezed to the width of its
+    // widest part, which wraps it: a separator is drawn before every part which does not begin a
     // line and is clipped before every one which does, so no line starts or ends with one
     for (const narrow of [false, true]) {
       const lines = await page.locator('sbmlsim-app sbmlsim-panel').evaluateAll(
@@ -258,6 +258,7 @@ for (const width of [1440, 390]) {
                 mark: own.left,
                 start: own.left + mark,
                 right: own.right,
+                top: own.top,
                 line: { left: box.left, right: box.right },
               }
             })
@@ -279,9 +280,9 @@ for (const width of [1440, 390]) {
           expect(part.right, part.text).toBeLessThanOrEqual(part.line.right + 0.5)
         }
         if (narrow) {
-          // squeezed, every part begins a line of its own
-          const tops = new Set(parts.map((part) => Math.round(part.start)))
-          expect(tops.size, parts.map((part) => part.text).join(' | ')).toBe(1)
+          // squeezed to its widest part, the line wraps
+          const tops = new Set(parts.map((part) => Math.round(part.top)))
+          expect(tops.size, parts.map((part) => part.text).join(' | ')).toBeGreaterThan(1)
         }
       }
     }
