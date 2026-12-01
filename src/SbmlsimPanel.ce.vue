@@ -338,13 +338,31 @@ const DEFAULT_WIDTH = 480
  * The figure of a panel of a size (`size`): the smallest figure which is drawn whatever the
  * room, its height as a share of its width and the smallest and the largest height, in pixels.
  * A small panel is one of many readouts side by side, so its figure is narrower and lower.
+ * The smallest height of a regular figure holds a plot of the least height of a phone
+ * (`MIN_PLOT_HEIGHT`) over a legend of two rows below it, so a regular panel on a phone keeps
+ * the height of its width and its card does not grow when its declaration arrives.
  */
 const FIGURES: Readonly<
   Record<PanelSize, { minWidth: number; aspect: number; minHeight: number; maxHeight: number }>
 > = {
-  regular: { minWidth: 220, aspect: 0.6, minHeight: 200, maxHeight: 420 },
+  regular: { minWidth: 220, aspect: 0.6, minHeight: 240, maxHeight: 420 },
   small: { minWidth: 160, aspect: 0.7, minHeight: 150, maxHeight: 260 },
 }
+/**
+ * The least height of the plot of a figure whose legend goes below it, in pixels: a band of
+ * many entries in a narrow card grows the figure and its card rather than leaving a strip of a
+ * plot over its legend. A phone is a screen of at most `PHONE_WIDTH`, which keeps less of its
+ * height for one plot; the plots of a regular panel on a wide page are taller than either.
+ */
+const MIN_PLOT_HEIGHT = { desktop: 160, phone: 140 } as const
+/** The widest screen, in CSS pixels, which takes the least plot height of a phone. */
+const PHONE_WIDTH = 480
+/**
+ * The pixels a panel adds to the height of a figure which grows under its legend, over what a
+ * figure of its declaration takes (`reservedHeight`): a line of an axis label and a row of the
+ * legend, which the units and the tick labels the answer brings may add.
+ */
+const RESERVE_SLACK = 32
 /** The milliseconds a released knob waits before its simulation is sent. */
 const DEBOUNCE = 120
 /** How often one request is tried: the first try and one retry. */
@@ -1010,6 +1028,26 @@ const figureWidth = computed<number>(() => {
   return Math.max(figure.value.minWidth, Math.round(room))
 })
 
+/** Whether the screen is the one of a phone (`PHONE_WIDTH`), followed as it changes. */
+const phone = ref<boolean>(false)
+let phoneQuery: MediaQueryList | null = null
+/** Follow a change of the screen between a phone and a wider one. */
+function onPhoneChange(): void {
+  phone.value = phoneQuery?.matches ?? false
+}
+try {
+  phoneQuery = globalThis.matchMedia(`(max-width: ${String(PHONE_WIDTH)}px)`)
+  phone.value = phoneQuery.matches
+  phoneQuery.addEventListener('change', onPhoneChange)
+} catch {
+  phoneQuery = null
+}
+
+/** The least height of the plot under a legend below it (`MIN_PLOT_HEIGHT`). */
+const minPlotHeight = computed<number>(() =>
+  phone.value ? MIN_PLOT_HEIGHT.phone : MIN_PLOT_HEIGHT.desktop,
+)
+
 /** The height of the figure in pixels, its width in the aspect of the design. */
 const figureHeight = computed<number>(() =>
   Math.round(
@@ -1577,7 +1615,8 @@ const plot = computed<PlotSpec | null>(() => {
     yLabel: yLabel.value,
     series,
     width: figureWidth.value,
-    height: figureHeight.value,
+    height: reservedHeight.value,
+    minPlotHeight: minPlotHeight.value,
     logY: logY.value,
     ...(held === null ? {} : { yLimits: held }),
     ...(yEnds.value.low === undefined && yEnds.value.high === undefined
@@ -1632,6 +1671,57 @@ const svg = computed<string>(() => {
     return ''
   }
 })
+
+/**
+ * The height the figure of the panel is laid out at, decided by its declaration and its width.
+ *
+ * A legend below a low plot grows the figure (`minPlotHeight`), so the height a figure takes is
+ * known only from what it draws. The card keeps one height from the first frame to the last, so
+ * the height is decided before the first answer, from a figure of the declared curves, study
+ * data and labels over the declared end of the simulation: where that figure grows, the panel
+ * lays its figure out at that height and `RESERVE_SLACK` more, which holds what the answer may
+ * add to it (the unit of an axis the endpoint resolves, the tick labels of the values), so the
+ * figure the answer draws is as tall and its plot at least as high as the least height. A
+ * figure which does not grow keeps the height of its width (`figureHeight`).
+ */
+const reservedHeight = computed<number>(() => {
+  const base = figureHeight.value
+  const current = declaration.value
+  const curves = drawnCurves.value
+  if (current === null || curves.length === 0) {
+    return base
+  }
+  try {
+    const legends = declaredLegends.value
+    const end = current.simulation.end
+    const unit = current.simulation.x_unit
+    const grown = plotGeometry({
+      x: [0, end > 0 ? end : 1],
+      xLabel: unit === null || unit === '' ? `${xLabel.value} [h]` : `${xLabel.value} [${unit}]`,
+      yLabel: yLabel.value,
+      series: curves.map((one) => ({
+        id: one.id,
+        label: one.label,
+        scale: one.scale,
+        values: [0, 1],
+        ...(one.unit === null || one.unit === '' ? {} : { unit: one.unit }),
+      })),
+      width: figureWidth.value,
+      height: base,
+      minPlotHeight: minPlotHeight.value,
+      logY: false,
+      ...(legends.some((one) => one.length > 0) ? { declaredLegends: legends } : {}),
+      ...(measure.value === null ? {} : { measure: measure.value }),
+      ...(fontSizes.value === null ? {} : { fontSizes: fontSizes.value }),
+    }).height
+    return grown > base ? grown + RESERVE_SLACK : base
+  } catch {
+    return base
+  }
+})
+
+/** The height the figure is drawn at: the one of the figure which is drawn, else the reserved one. */
+const drawnHeight = computed<number>(() => geometry.value?.height ?? reservedHeight.value)
 
 /** Whether there is an answer to draw whose figure could not be built. */
 const drawFailed = computed<boolean>(() => grid.value !== null && svg.value === '')
@@ -3201,6 +3291,7 @@ onBeforeUnmount(() => {
   stopWork()
   stopData()
   unobserve()
+  phoneQuery?.removeEventListener('change', onPhoneChange)
 })
 
 /**
@@ -3417,7 +3508,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
         part="figure"
         class="figure"
         :class="{ 'with-pk': shownPk.length > 0 }"
-        :style="{ minHeight: `${figureHeight}px` }"
+        :style="{ minHeight: `${drawnHeight}px` }"
         :aria-busy="pending ? 'true' : 'false'"
       >
         <!-- the figure is the readout of the keyboard as well: a slider over the
@@ -3797,12 +3888,20 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   pointer-events: none;
 }
 
+/* the figure sits at the top of its box: the cards of a row of an app share the height of
+   their bodies, which the tallest figure decides (a legend below a low plot grows a figure,
+   `minPlotHeight`), and every plot of the row then starts at the same height; what the box
+   shows while there is no figure is centred in it */
 .figure {
   display: flex;
   flex: 1 1 auto;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   min-width: 0;
+}
+
+.figure > .pending {
+  align-self: center;
 }
 
 /*

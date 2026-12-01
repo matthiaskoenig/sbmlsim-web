@@ -91,6 +91,15 @@ function legendEntries(svg: string): string[] {
   )
 }
 
+/** Get the lines of the label of an axis, in their order. */
+function labelTexts(svg: string, horizontal: boolean): string[] {
+  const after = svg.split('<g class="axis ')[horizontal ? 1 : 2] ?? ''
+  const group = after.split('<g class="data"')[0] ?? ''
+  return [...group.matchAll(/<text class="axis-label"[^>]*>([^<]*)<\/text>/g)].map(
+    (one) => one[1] ?? '',
+  )
+}
+
 /** Get the `d` of every path of a class. */
 function paths(svg: string, className: string): string[] {
   const found = svg.matchAll(new RegExp(`<path class="${className}"[^>]*\\sd="([^"]*)"`, 'g'))
@@ -649,23 +658,104 @@ describe('plotSvg', () => {
   }
 
   it('puts a legend below the plot where its column would cut two labels to one text (#40)', () => {
-    // the kidney of the body figure at 1440 px beside the liver: its column of
+    // the kidney of the body figure at 1440 px beside the liver, whose column of
     // a third of the width cut `interstitium` and `interstitium unbound` to
-    // `interstiti…`, while the band below the plot writes every label whole
+    // `interstiti…`: a panel keeps its plot (`minPlotHeight`), so the band below
+    // the plot, which writes every label whole, wins and the figure grows
     for (const measure of [tableMeasure, chromeLike]) {
-      const one = { ...curves(KIDNEY, 254, 178), measure }
+      const one = { ...curves(KIDNEY, 254, 178), measure, minPlotHeight: 160 }
       expect(plotSvg(one)).toContain('class="legend below"')
       expect(legendEntries(plotSvg(one))).toEqual(KIDNEY)
-      // the column is counted at three quarters of its plot
-      const [column] = marginFits(one)
-      expect(column?.worth).toBeCloseTo((column?.area ?? 0) * 0.75)
+      const [column, band] = marginFits(one)
+      expect(column?.worth).toBe(-1)
+      expect(band?.worth).toBe(band?.area)
     }
-    // where the column is the larger plot by less than a third, the band wins
-    // on the worth of the column alone
+  })
+
+  it('counts a column which cuts two labels to one text at three quarters of its plot', () => {
+    // a figure which does not grow: where the column is the larger plot by
+    // less than a third, the band wins on the worth of the column alone
     const close = { ...curves(KIDNEY, 240, 178), measure: tableMeasure }
     const [column, band] = marginFits(close)
+    expect(column?.worth).toBeCloseTo((column?.area ?? 0) * 0.75)
     expect(column?.area ?? 0).toBeGreaterThan(band?.area ?? 0)
     expect(plotSvg(close)).toContain('class="legend below"')
+    // and a column whose plot is larger by more keeps the legend, its labels
+    // cut in their middle and apart
+    const wide = { ...curves(KIDNEY, 254, 178), measure: tableMeasure }
+    expect(plotSvg(wide)).not.toContain('class="legend below"')
+    expect(new Set(legendEntries(plotSvg(wide))).size).toBe(KIDNEY.length)
+  })
+
+  describe('the least height of the plot', () => {
+    /** The height of the plot box of a figure. */
+    function plotHeight(one: PlotSpec): number {
+      const box = plotGeometry(one).box
+      return box.y1 - box.y0
+    }
+
+    for (const least of [160, 140]) {
+      it(`grows a figure whose band leaves the plot lower than ${String(least)} px`, () => {
+        for (const measure of [tableMeasure, chromeLike]) {
+          for (const width of [240, 254]) {
+            const one = { ...curves(KIDNEY, width, 178), measure, minPlotHeight: least }
+            const geometry = plotGeometry(one)
+            const svg = plotSvg(one)
+            expect(svg).toContain('class="legend below"')
+            // the plot is the least height, to the pixel the figure grows by
+            expect(plotHeight(one)).toBeGreaterThanOrEqual(least)
+            expect(plotHeight(one)).toBeLessThan(least + 1)
+            // the figure says the height it is drawn at, and is drawn at it
+            expect(geometry.height).toBeGreaterThan(178)
+            expect(svg).toContain(`height="${String(geometry.height)}"`)
+            expect(svg).toContain(`viewBox="0 0 ${String(width)} ${String(geometry.height)}"`)
+            // the band is drawn inside the figure, under the plot
+            const rows = [...svg.matchAll(/<g class="legend below"[\s\S]*$/g)][0]?.[0] ?? ''
+            for (const y of [...rows.matchAll(/<text[^>]*\sy="([^"]*)"/g)].map((m) =>
+              Number(m[1]),
+            )) {
+              expect(y).toBeGreaterThan(geometry.box.y1)
+              expect(y).toBeLessThan(geometry.height)
+            }
+            // and the y label reads on one line along the plot
+            expect(labelTexts(svg, false)).toEqual(['concentration [µM]'])
+          }
+        }
+      })
+    }
+
+    it('grows no figure whose plot is high enough, nor a figure which asks for no least height', () => {
+      const tall = { ...curves(KIDNEY, 254, 400), measure: tableMeasure, minPlotHeight: 160 }
+      expect(plotGeometry(tall).height).toBe(400)
+      const low = { ...curves(KIDNEY, 240, 178), measure: tableMeasure }
+      expect(plotGeometry(low).height).toBe(178)
+      expect(plotHeight(low)).toBeLessThan(160)
+    })
+
+    it('grows a figure of a column which leaves the plot lower than the least height', () => {
+      // ten labels which differ at their start and fit no band keep the column
+      const labels = FILLERS.map((_, index) => `${String(index + 1)} hydrochlorothiazide plasma`)
+      const one = { ...curves(labels, 480, 120), measure: tableMeasure, minPlotHeight: 140 }
+      expect(plotGeometry(one).height).toBeGreaterThan(120)
+      expect(plotHeight(one)).toBeGreaterThanOrEqual(140)
+    })
+
+    it('keeps the height of the figure the same for every legend it may show', () => {
+      // the band reserves the rows of every declared legend, so the figure does
+      // not change its height when study data comes and goes with the knobs
+      const base = {
+        ...curves(['plasma', 'tissue'], 254, 178),
+        measure: tableMeasure,
+        minPlotHeight: 160,
+        declaredLegends: [['Beermann 1976', 'Frost 2015, young', 'Frost 2015, elderly'], []],
+      }
+      const without = plotGeometry(base).height
+      const withData = plotGeometry({
+        ...base,
+        points: [{ id: 'p', label: 'Beermann 1976', x: [0, 1], y: [1, 2], curve: 'curve1' }],
+      }).height
+      expect(withData).toBe(without)
+    })
   })
 
   it('cuts labels which share their start in their middle where the column stays', () => {
@@ -1332,39 +1422,19 @@ describe('the label of an axis', () => {
     expect(lines[1]?.endsWith('[mM]')).toBe(true)
   })
 
-  it('reads a y label on one line past the ends of a low plot, as far as the figure holds it', () => {
-    // `anti-Xa activity [ng/ml]` beside the plot of a 316 px figure under the
-    // band of its studies, which leaves the plot lower than the label is long:
-    // the label runs along the margin left of the plot past its ends, where
-    // nothing else is drawn, and stays inside the figure
-    for (const measure of [tableMeasure, chromeLike]) {
-      const svg = plotSvg({ ...antiXa(316), measure })
-      expect({ measure: measure.name, lines: labelLines(svg, false) }).toEqual({
-        measure: measure.name,
-        lines: ['anti-Xa activity [ng/ml]'],
-      })
-      const box = plotGeometry({ ...antiXa(316), measure }).box
-      const long = measure('anti-Xa activity [ng/ml]', 12)
-      expect(long).toBeGreaterThan(box.y1 - box.y0)
-      const centre = Number(/class="axis-label"[^>]*\sy="([^"]*)" transform="rotate/.exec(svg)?.[1])
-      expect(centre - long / 2).toBeGreaterThanOrEqual(8 - 0.5)
-      expect(centre + long / 2).toBeLessThanOrEqual(200 - 8 + 0.5)
-    }
-  })
-
   it('reads a label whole on two lines where its measured width fits', () => {
-    // the same label in a figure of 120 px, which no line holds whole: the
-    // words are 78 px wide in the table and in Chrome, which two lines of the
-    // height of the figure hold, while the 0.55 em a character the renderer
-    // once guessed made them 106 px and cut the label
+    // `anti-Xa activity [ng/ml]` beside the plot of a 316 px figure under the
+    // band of its studies: the words are 78 px wide in the table and in
+    // Chrome, which two lines of the height of the plot hold, while the 0.55 em
+    // a character the renderer once guessed made them 106 px and cut the label
     for (const measure of [tableMeasure, chromeLike]) {
-      const lines = labelLines(plotSvg({ ...antiXa(316, 120), measure }), false)
+      const lines = labelLines(plotSvg({ ...antiXa(316), measure }), false)
       expect({ measure: measure.name, lines }).toEqual({
         measure: measure.name,
         lines: ['anti-Xa activity', '[ng/ml]'],
       })
     }
-    const guessed = labelLines(plotSvg({ ...antiXa(316, 120), measure: estimate }), false)
+    const guessed = labelLines(plotSvg({ ...antiXa(316), measure: estimate }), false)
     expect(guessed).toEqual(['anti-Xa', '\u2026[ng/ml]'])
   })
 
@@ -1970,13 +2040,10 @@ describe('the measure of the text', () => {
     const boxes = [narrow, tableMeasure, wide].map(
       (measure) => plotGeometry({ ...urine(316), measure }).box,
     )
-    // the y label is on one line under each, so the narrow measure and the
-    // table pack the same box and the wide one another
-    expect(boxes[0]).not.toEqual(boxes[2])
+    expect(boxes[0]).not.toEqual(boxes[1])
     expect(boxes[1]).not.toEqual(boxes[2])
-    // a wider font needs more room for its labels: it packs the legend of
-    // the studies into a column, where the narrow one packs it into a band
-    expect(boxes[2]?.x1 ?? 0).toBeLessThan(boxes[0]?.x1 ?? 0)
+    // a wider font needs more room for the lines of its labels
+    expect(boxes[2]?.x0 ?? 0).toBeGreaterThan(boxes[0]?.x0 ?? 0)
   })
 
   it('wraps a label by the measure and not by a guess of its characters', () => {
@@ -1993,8 +2060,8 @@ describe('the measure of the text', () => {
     }
     expect(lines(tableMeasure)).toEqual([label])
     expect(lines((text, size) => tableMeasure(text, size) * 2)).toEqual([
-      'time after the first',
-      'dose [h]',
+      'time after the',
+      'first dose [h]',
     ])
   })
 
