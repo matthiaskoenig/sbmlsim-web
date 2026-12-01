@@ -997,6 +997,7 @@ onBeforeUnmount(() => {
     <!-- the knobs of a region on a phone: a sheet at the bottom of the window, of controls of
          the full width -->
     <dialog
+      v-if="Object.keys(regionKnobs).length > 0"
       ref="sheetDialog"
       class="knob-sheet"
       part="knob-sheet"
