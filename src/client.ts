@@ -525,6 +525,29 @@ function isScenarios(value: unknown): boolean {
 }
 
 /**
+ * Get whether the scans of a page can be read.
+ *
+ * @param value the `scan` of a page, absent for a page without one
+ * @returns whether it is absent or a list of scans, each with the id of its knob and its values,
+ *   finite numbers, and an `on` which is a boolean where it is given
+ */
+function isScans(value: unknown): boolean {
+  return (
+    value === undefined ||
+    (Array.isArray(value) &&
+      value.every(
+        (one) =>
+          isObject(one) &&
+          typeof one.knob === 'string' &&
+          one.knob !== '' &&
+          Array.isArray(one.values) &&
+          one.values.every((v) => typeof v === 'number' && Number.isFinite(v)) &&
+          (one.on === undefined || typeof one.on === 'boolean'),
+      ))
+  )
+}
+
+/**
  * Check that a body carries the fields of an app before it is read.
  *
  * The items of the pages, of the variants, of the shared knobs and of the
@@ -557,6 +580,7 @@ function asApp(body: unknown): AppDeclaration {
         typeof (page as Record<string, unknown>).title === 'string' &&
         Array.isArray((page as Record<string, unknown>).panels) &&
         isScenarios((page as Record<string, unknown>).scenarios) &&
+        isScans((page as Record<string, unknown>).scan) &&
         isFigurePage(page as Record<string, unknown>),
     ) ||
     !body.variants.every((one) => typeof (one as Record<string, unknown>).label === 'string') ||

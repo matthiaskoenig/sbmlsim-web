@@ -401,8 +401,12 @@ export interface PanelDeclaration {
 export interface SimulateRequest {
   /** The value of a knob by its id, in the unit of the knob; a knob left out runs at its default. */
   values?: Record<string, number>
-  /** The points of a knob of the grid by its id; a knob of the grid takes no value. */
-  grid?: Record<string, number>
+  /**
+   * The points of a knob of the grid by its id: a count, whose values are the ones a grid over
+   * the knob runs, or the values themselves, e.g. the values of a scan of a page (sbmlsim 0.61
+   * and sbmlsim-core 0.56); a knob of the grid takes no value.
+   */
+  grid?: Record<string, number | number[]>
   /**
    * The draws of the uncertainty of the panel to run next to the curves, the
    * first ones of the sample of the endpoint; `0` or absent for a run without a
@@ -606,6 +610,28 @@ export interface AppPage {
    * empty.
    */
   shown?: string[]
+  /**
+   * The knobs of the page a reader may scan, one at a time, with the values each runs over;
+   * absent, as for a page without a scan and from a service before sbmlsim 0.61, is none.
+   */
+  scan?: PageScan[]
+}
+
+/**
+ * A knob of a page a reader may scan: every panel of the page which declares it draws each of
+ * its curves once per value, coloured by the value on one scale of the page.
+ */
+export interface PageScan {
+  /** The id of the knob, a knob of `shared` of the page. */
+  knob: string
+  /**
+   * The values of the scan in the unit of the knob and in the order their curves are drawn and
+   * coloured, two or more, each once; the service resolves the stops of the knob or a count of
+   * points over its range into them, so a shell never reads the rule which gave them.
+   */
+  values: number[]
+  /** Whether the page opens with the scan on; absent is off. */
+  on?: boolean
 }
 
 /**

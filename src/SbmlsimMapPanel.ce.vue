@@ -23,6 +23,14 @@
  * curves when the run arrives. Before the first run the maps are drawn in the colour of a
  * missing value, so the geometry is there and can be clicked at once.
  *
+ * A scan of the page (the attribute `scan`, `scan.ts`) over a knob the map declares runs the map
+ * once per value of the scan, each a run of one state as without it: the maps show one value, the
+ * one the scan names (`shown`, the first value without), coloured on one scale over the runs of
+ * every value, so the colours of a value hold when a reader shows another one, and the curves of
+ * a zone are drawn at every value, in the colours of the values on the scale of the page and in a
+ * line type per curve. A map panel shows one state at a time, so the maps of a scan are of one
+ * value and the curves of its zone are the family.
+ *
  * The maps are laid out for the width of the element: as many side by side as have room and the
  * text of the figure at 11 px or more on a phone, and the element reserves the height of its maps
  * and of the card of a zone before anything has arrived, so nothing moves while it loads.
@@ -44,7 +52,7 @@ import { DEFAULT_TIMEOUT, FAILURE_MESSAGES, PanelClient, failureKind } from './c
 import type { FailureKind } from './client'
 import type { ColorScale, MapDeclaration, PanelAxis, SimulateResponse } from './contract'
 import KnobControl from './KnobControl.ce.vue'
-import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
+import { drawableKnob, keepControlKeys, knobLabel, ownValue, sameValue, validValue } from './knob'
 import {
   NARROW,
   SPEEDS,
@@ -64,11 +72,14 @@ import {
   givenHead,
   headingTagOf,
   hostedValues,
+  partRamp,
   requestValues,
   resolvedColours,
   runItems,
 } from './part'
-import { seriesColour } from './plot'
+import { seriesColour, shareColour } from './plot'
+import { scanAttribute } from './scan'
+import type { ScanState } from './scan'
 import { PICK_EVENT, adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
 import ResetButton from './ResetButton.ce.vue'
@@ -112,6 +123,12 @@ const props = defineProps({
   variant: { type: String, default: '' },
   /** The knobs the host owns, a JSON object of knob id to value. */
   values: { type: String, default: undefined },
+  /**
+   * The scan of the page, a JSON object of a knob and its values (`scan.ts`): a map which
+   * declares the knob runs every value, shows the value the scan names (`shown`) and draws the
+   * curves of a zone at every value; absent is none.
+   */
+  scan: { type: String, default: undefined },
   /** The head the app gives before the declaration is read, a JSON object. */
   head: { type: String, default: undefined },
   /** `light`, `dark` or `auto`, the scheme of the page. */
@@ -154,6 +171,10 @@ const own = ref<Record<string, number>>({})
 const width = ref(0)
 /** Whether the panel was started. */
 const active = ref(false)
+/** The runs of the values of the scan the drawn answer belongs to, in its order; none without. */
+const scanRuns = shallowRef<(SimulateResponse | null)[]>([])
+/** The scan of `scanRuns`, `null` for an answer of no scan. */
+const runScan = shallowRef<ScanState | null>(null)
 
 let plot: Renderer | null = null
 let mapsHandle: FigureHandle | null = null
@@ -200,6 +221,54 @@ const pristine = computed(() =>
 const run = computed<MapRun | null>(() => {
   const one = answer.value
   return one === null ? null : { x: one.x, curves: one.curves }
+})
+
+/** The scan the map runs, `null` for none: the one of the attribute over a knob the map declares. */
+const scanned = computed<ScanState | null>(() => {
+  const read = scanAttribute(props.scan)
+  if (read.kind !== 'given') {
+    return null
+  }
+  const knob = axes.value.find((one) => one.id === read.scan.knob)
+  if (knob === undefined) {
+    return null
+  }
+  const kept = read.scan.values
+    .map((value, index) => ({ value, index }))
+    .filter((one) => validValue(knob, one.value))
+  if (kept.length === 0) {
+    return null
+  }
+  const values = kept.map((one) => one.value)
+  return {
+    knob: knob.id,
+    values,
+    shares: kept.map((one) => read.scan.shares[one.index] ?? 0),
+    labels: kept.map((one) => read.scan.labels[one.index] ?? ''),
+    shown:
+      read.scan.shown !== undefined && values.includes(read.scan.shown)
+        ? read.scan.shown
+        : (values[0] ?? 0),
+  }
+})
+
+/** The knob and the values of the scan, which the runs are of; empty for none. */
+const scanKey = computed<string>(() =>
+  scanned.value === null ? '' : JSON.stringify([scanned.value.knob, scanned.value.values]),
+)
+
+/**
+ * The value of the scan the maps show and its text, as the time row names it; `null` while the
+ * map shows no scan.
+ */
+const scanShown = computed<{ label: string; text: string } | null>(() => {
+  const scan = runScan.value
+  const knob = axes.value.find((one) => one.id === scan?.knob)
+  if (scan === null || knob === undefined) {
+    return null
+  }
+  const index = Math.max(0, scan.values.indexOf(scan.shown ?? Number.NaN))
+  return { label: knobLabel(knob), text: scan.labels[index] ?? '' }
 })
 
 /** The rows of the run which are frames of the slider. */
@@ -292,8 +361,32 @@ const zonesSpec = computed<Record<string, unknown> | null>(() =>
         width: Math.max(MIN_WIDTH, drawnWidth.value - zoneOverflow.value),
         labels: declaration.value === null ? {} : zoneLabels(declaration.value, delivered.value),
         colors: zoneColours(),
+        ...zoneScan(),
       }),
 )
+
+/**
+ * The scan the curves of a zone are drawn over: the run of every value with the colour of the
+ * value on the ramp of the page in the scheme of the page; none for a map of no scan and where
+ * the colours do not resolve.
+ *
+ * @returns the field `scan` of the spec of the zone, none without
+ */
+function zoneScan(): { scan?: { runs: (MapRun | null)[]; colors: string[] } } {
+  const scan = runScan.value
+  if (scan === null || schemeChanges.value < 0) {
+    return {}
+  }
+  const colors = resolvedColours(
+    root.value,
+    scan.shares.map((share) => partRamp(shareColour(share))),
+  ).filter((one): one is string => one !== undefined)
+  if (colors.length !== scan.shares.length) {
+    return {}
+  }
+  const runs = scanRuns.value.map((one) => (one === null ? null : { x: one.x, curves: one.curves }))
+  return { scan: { runs, colors } }
+}
 
 /** The units the run delivers its selections in, by their ids. */
 const delivered = computed<Record<string, string | null>>(() => answer.value?.units ?? {})
@@ -311,7 +404,7 @@ function zoneColours(): string[] {
   const count = zoned.value.length
   const colours = resolvedColours(
     root.value,
-    zoned.value.map((_, index) => seriesColour(index, count)),
+    zoned.value.map((_, index) => partRamp(seriesColour(index, count))),
   ).filter((one): one is string => one !== undefined)
   return colours.length === count ? colours : []
 }
@@ -525,17 +618,38 @@ async function simulate(): Promise<void> {
   }
   pending.value = true
   try {
-    const body = {
-      values: requestValues(axes.value, hosted.value, own.value),
-      ...(props.variant === '' ? {} : { variant: props.variant }),
-    }
-    const one = await client.value.simulateMap(props.model, props.panel, body, controller.signal)
+    const values = requestValues(axes.value, hosted.value, own.value)
+    const variant = props.variant === '' ? {} : { variant: props.variant }
+    // a scan runs the map once per value, every run of one state as a map runs it
+    const scan = scanned.value
+    const states =
+      scan === null ? [values] : scan.values.map((value) => ({ ...values, [scan.knob]: value }))
+    const answers = await Promise.all(
+      states.map((state) =>
+        client.value.simulateMap(
+          props.model,
+          props.panel,
+          { values: state, ...variant },
+          controller.signal,
+        ),
+      ),
+    )
     if (flight !== controller) {
+      return
+    }
+    const picked = scan === null ? 0 : Math.max(0, scan.values.indexOf(scan.shown ?? Number.NaN))
+    const one = answers[picked] ?? answers[0]
+    if (one === undefined) {
       return
     }
     const shown = time.value
     answer.value = one
-    scales.value = declared.readouts.map((readout) => scaleOf(readout, run.value))
+    runScan.value = scan
+    scanRuns.value = scan === null ? [] : answers
+    const others = scanRuns.value.map((other) =>
+      other === null ? null : { x: other.x, curves: other.curves },
+    )
+    scales.value = declared.readouts.map((readout) => scaleOf(readout, run.value, others))
     failure.value = null
     if (replay) {
       at.value = 0
@@ -696,6 +810,30 @@ watch(
   },
 )
 
+// a scan of other values is other runs; another value shown of the same runs is none
+watch(scanKey, (now, before) => {
+  if (active.value && !loading && declaration.value !== null && now !== before) {
+    void simulate()
+  }
+})
+
+watch(
+  () => scanned.value?.shown,
+  (shown) => {
+    const scan = runScan.value
+    if (scan === null || shown === undefined || scanKey.value === '') {
+      return
+    }
+    const index = scan.values.indexOf(shown)
+    const one = scanRuns.value[index]
+    if (index < 0 || one === undefined || one === null) {
+      return
+    }
+    runScan.value = { ...scan, shown }
+    answer.value = one
+  },
+)
+
 // another variant has its own declaration
 watch(
   () => props.variant,
@@ -703,6 +841,8 @@ watch(
     if (active.value) {
       stopPlay()
       answer.value = null
+      scanRuns.value = []
+      runScan.value = null
       scales.value = []
       void load()
     }
@@ -850,6 +990,12 @@ defineExpose({ activate, freeze, reset, result })
             @input="onSlider($event)"
           />
           <output class="now" aria-live="off">{{ timeText }}</output>
+          <span
+            v-if="scanShown !== null"
+            class="scan-at"
+            :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
+            >{{ scanShown.text }}</span
+          >
           <label class="speed">
             <span class="speed-label">speed</span>
             <select name="speed" :value="speed" @change="onSpeed($event)">

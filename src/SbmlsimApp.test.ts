@@ -2979,3 +2979,147 @@ describe('the footer of the page below the app', () => {
     expect(block.classList.contains('veiled')).toBe(false)
   })
 })
+
+describe('the scan of a page', () => {
+  /** The app whose second page scans the knob its two panels share over three values. */
+  function scanning(on = false): Given {
+    const given = app()
+    return {
+      ...given,
+      pages: given.pages.map((page) =>
+        page.id === 'pageB'
+          ? { ...page, scan: [{ knob: 'knobA', values: [0, 0.5, 1], ...(on ? { on } : {}) }] }
+          : page,
+      ),
+    }
+  }
+
+  /** Get a panel the shell placed by its id. */
+  function placedPanel(element: AppElement, id: string): Element {
+    return part(element, `sbmlsim-panel[panel="${id}"]`)
+  }
+
+  /** Get the scan a panel is given, `null` for none. */
+  function scanOf(element: AppElement, id: string): Record<string, unknown> | null {
+    const text = placedPanel(element, id).getAttribute('scan')
+    return text === null ? null : (JSON.parse(text) as Record<string, unknown>)
+  }
+
+  /** Pick a knob of the select of the scan, empty for none. */
+  async function pick(element: AppElement, knob: string): Promise<void> {
+    const select = part(element, 'select[name="scan"]') as HTMLSelectElement
+    select.value = knob
+    select.dispatchEvent(new Event('change'))
+    await settled()
+  }
+
+  /** Get the chips of the values of the scan which is drawn. */
+  function chips(element: AppElement): HTMLButtonElement[] {
+    return [
+      ...element.shadowRoot.querySelectorAll<HTMLButtonElement>(
+        '.scan-legend:not(.hidden) .scan-chip',
+      ),
+    ]
+  }
+
+  it('offers the scan of the page, off, with its legend idle', async () => {
+    declared = scanning()
+    const element = await shell({ page: 'pageB' })
+    const select = part(element, 'select[name="scan"]') as HTMLSelectElement
+    expect([...select.options].map((one) => one.textContent.trim())).toEqual([
+      'none',
+      'knob A [mg]',
+    ])
+    expect(select.value).toBe('')
+    expect(chips(element).map((one) => one.textContent.trim())).toEqual(['0 mg', '0.5 mg', '1 mg'])
+    expect(part(element, '.scan-legend').classList.contains('idle')).toBe(true)
+    expect(scanOf(element, 'panelB')).toBeNull()
+    // a page without a scan draws no control of one
+    tabs(element)[0]?.click()
+    await settled()
+    expect(element.shadowRoot.querySelector('.scan')).toBeNull()
+  })
+
+  it('gives every panel the scan, which runs as a grid of its values', async () => {
+    declared = scanning()
+    const element = await shell({ page: 'pageB' })
+    calls = []
+    await pick(element, 'knobA')
+    for (const id of ['panelB', 'panelC']) {
+      expect(scanOf(element, id)).toEqual({
+        knob: 'knobA',
+        values: [0, 0.5, 1],
+        shares: [0, 0.5, 1],
+        labels: ['0 mg', '0.5 mg', '1 mg'],
+        shown: 0,
+      })
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    await settled()
+    expect(simulations().map((one) => one.grid)).toEqual([
+      { knobA: [0, 0.5, 1] },
+      { knobA: [0, 0.5, 1] },
+    ])
+    // the control of the scanned knob takes no movement, and a page of a scan freezes no run
+    expect((part(element, '#knob-knobA') as HTMLInputElement).disabled).toBe(true)
+    expect(part(element, '[part="settings-freeze"]').getAttribute('aria-disabled')).toBe('true')
+    expect(part(element, '.scan-note').classList.contains('hidden')).toBe(false)
+  })
+
+  it('switches a value off and on again, the colours of the others kept, the last one never', async () => {
+    declared = scanning(true)
+    const element = await shell({ page: 'pageB' })
+    expect(scanOf(element, 'panelB')?.values).toEqual([0, 0.5, 1])
+    chips(element)[1]?.click()
+    await settled()
+    expect(scanOf(element, 'panelB')).toMatchObject({ values: [0, 1], shares: [0, 1] })
+    expect(chips(element)[1]?.getAttribute('aria-pressed')).toBe('false')
+    chips(element)[0]?.click()
+    await settled()
+    chips(element)[2]?.click()
+    await settled()
+    // the last value which is on stays on
+    expect(scanOf(element, 'panelB')).toMatchObject({ values: [1], shares: [1] })
+    chips(element)[1]?.click()
+    await settled()
+    expect(scanOf(element, 'panelB')).toMatchObject({ values: [0.5, 1], shares: [0.5, 1] })
+  })
+
+  it('opens with the scan the page declares on, and the Reset of the page goes back to it', async () => {
+    declared = scanning(true)
+    const element = await shell({ page: 'pageB' })
+    expect((part(element, 'select[name="scan"]') as HTMLSelectElement).value).toBe('knobA')
+    await pick(element, '')
+    expect(scanOf(element, 'panelB')).toBeNull()
+    const reset = part(element, '[part="settings-reset"] button') as HTMLButtonElement
+    reset.click()
+    await settled()
+    expect(scanOf(element, 'panelB')?.values).toEqual([0, 0.5, 1])
+  })
+
+  it('starts the scan of a page again when the page is shown again', async () => {
+    declared = scanning()
+    const element = await shell({ page: 'pageB' })
+    await pick(element, 'knobA')
+    tabs(element)[0]?.click()
+    await settled()
+    tabs(element)[1]?.click()
+    await settled()
+    expect(scanOf(element, 'panelB')).toBeNull()
+  })
+
+  it('gives a map the scan and a live figure the value the maps show', async () => {
+    declared = scanning()
+    kindsOf = { panelC: 'figure' }
+    const element = await shell({ page: 'pageB' })
+    await pick(element, 'knobA')
+    const maps = part(element, 'select[name="scan-shown"]') as HTMLSelectElement
+    maps.value = '0.5'
+    maps.dispatchEvent(new Event('change'))
+    await settled()
+    expect(scanOf(element, 'panelB')?.shown).toBe(0.5)
+    const figure = part(element, '[panel="panelC"]')
+    expect(figure.hasAttribute('scan')).toBe(false)
+    expect(figure.getAttribute('values')).toBe('{"knobA":0.5}')
+  })
+})

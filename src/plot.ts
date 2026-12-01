@@ -54,7 +54,13 @@
  *   shape of its position among the series of that curve (`MARKER_SHAPES`), so
  *   two studies under one curve share its colour and are told apart by their
  *   markers, while a curve of one series keeps the circle,
- * - the label of an axis is `<label> [<unit>]`, the `name` of an `Axis`.
+ * - the label of an axis is `<label> [<unit>]`, the `name` of an `Axis`,
+ * - a figure of a scan of a page (`PlotSpec.scan`) draws every curve once per
+ *   value of the scan, each line in the colour of the ramp at the position of
+ *   its value on the one scale of the page and every curve in a dash of its own
+ *   (`scanDash`), so the colour says the value and the dash the curve; its
+ *   legend names the curves by their dash, and the values are the legend of
+ *   the page, not of the figure.
  *
  * Numbers are short and stable: a coordinate is rounded to `COORD_DECIMALS`
  * decimals and written without trailing zeros (`-0` is `0`), a tick label to at
@@ -98,6 +104,28 @@ export interface Series {
    * one; the axis of the figure holds it as it holds the values.
    */
   band?: SeriesBand
+  /**
+   * The values of the curve at every value of the scan of the figure
+   * (`PlotSpec.scan`), one line each over `PlotSpec.x` in the order of the
+   * scan, which a figure of a scan draws instead of `values`; absent for a
+   * figure without one, and a line a value of the scan has none of is `NaN`.
+   */
+  lines?: number[][]
+}
+
+/**
+ * The scan of a page a figure draws: a line of every curve per value of a knob.
+ *
+ * The colours are the positions of the values on the one scale of the page and
+ * not the positions of the lines in the figure, so a value which a reader
+ * switches off leaves the colours of the others where they are, and every
+ * figure of the page draws one value in one colour.
+ */
+export interface ScanLines {
+  /** The position of the colour of every value on the ramp, from 0 to 1, in the order of the scan. */
+  shares: number[]
+  /** Every value as a reader reads it, e.g. `12.5 mg`, in the order of the scan. */
+  labels: string[]
 }
 
 /**
@@ -139,6 +167,13 @@ export interface Points {
   y: number[]
   /** The error of every value, drawn as a bar; a point without one is `NaN`. */
   yerr?: number[]
+  /**
+   * The position of its colour on the ramp in a figure of a scan
+   * (`PlotSpec.scan`): the share of the value of the scan it was measured at,
+   * so a series is drawn in the colour of the line of its condition; absent,
+   * it takes the colour of its curve.
+   */
+  share?: number
 }
 
 /** The lower and the upper limit of an axis. */
@@ -169,6 +204,12 @@ export interface PlotSpec {
   series: Series[]
   /** The runs a reader froze, drawn under the curves, absent for none. */
   frozen?: FrozenRun[]
+  /**
+   * The scan of the page the figure draws, absent for a figure without one:
+   * every series is drawn as its `lines`, one per value, in the colours of the
+   * values and in a dash per series (`scanDash`).
+   */
+  scan?: ScanLines
   /** The study data drawn under the curves, none without. */
   points?: Points[]
   /**
@@ -643,6 +684,35 @@ type MarkerShape = (typeof MARKER_SHAPES)[number]
  * drawn solid, which is the live curve alone.
  */
 const FROZEN_DASHES = ['5 3', '1.5 2.5', '9 3 1.5 3', '4 2 1 2'] as const
+
+/**
+ * The dashes of the curves of a figure of a scan, by their position, which repeat past the last
+ * one: the first curve is solid, so a figure of one curve draws its scan in solid lines, and the
+ * colour is the value of the scan. They are the dashes of the frozen runs after a solid one, read
+ * apart at the width of a curve and at the size of a small panel.
+ */
+const SCAN_DASHES = ['', ...FROZEN_DASHES] as const
+
+/**
+ * Get the dash of a curve of a figure of a scan.
+ *
+ * @param index the position of the curve in the figure, from 0
+ * @returns its dash array, empty for a solid line
+ */
+export function scanDash(index: number): string {
+  const at = Math.max(0, Math.trunc(Number.isFinite(index) ? index : 0)) % SCAN_DASHES.length
+  return SCAN_DASHES[at] ?? ''
+}
+
+/**
+ * Get the colour of the ramp at a position, which is the colour of a value of a scan.
+ *
+ * @param share the position in the ramp, from 0 to 1
+ * @returns the colour for a `fill` or a `stroke`, the `var()` of a style
+ */
+export function shareColour(share: number): string {
+  return rampColour(share)
+}
 
 /** How opaque a frozen curve is drawn against the live one over it. */
 const FROZEN_OPACITY = '0.85'
@@ -1813,6 +1883,9 @@ function clipPoints(points: Points, range: Limits | null): Points {
   if (points.curve !== undefined) {
     kept.curve = points.curve
   }
+  if (points.share !== undefined) {
+    kept.share = points.share
+  }
   if (points.yerr !== undefined) {
     kept.yerr = errors
   }
@@ -2406,6 +2479,8 @@ interface Layout {
   columnX: number
   /** The colour of the curve of an id, the soft foreground for an unknown one. */
   colourOf: (id: string) => string
+  /** The colour of a series of study data: the one of its curve, or of its value of a scan. */
+  pointColour: (one: Points) => string
   /** The fits the layout made, the one beside the plot first. */
   fits: Fitted[]
   /** The fits it chose the larger box of, which are those it can draw. */
@@ -2955,31 +3030,43 @@ function layoutFor(spec: PlotSpec): Layout {
   const declared = spec.points ?? []
   const range = xRange(spec)
   const points = declared.map((one) => clipPoints(one, range))
-  const hasColourbar = series.length > LEGEND_LIMIT
+  const scan = spec.scan
+  // a figure of a scan draws the values in the colours of the ramp, so its curves are told apart
+  // by their dash and get a legend of their dashes however many lines that is, and no colour bar
+  const hasColourbar = scan === undefined && series.length > LEGEND_LIMIT
 
-  const colours = series.map((_, index) => seriesColour(index, series.length))
+  const colours = series.map((_, index) =>
+    scan === undefined ? seriesColour(index, series.length) : token('fg-soft'),
+  )
   const colourOf = (id: string): string => {
     const index = series.findIndex((one) => one.id === id)
     return colours[index] ?? token('fg-soft')
   }
+  // a series of study data of a figure of a scan takes the colour of the value it was measured at
+  const pointColour = (one: Points): string =>
+    scan !== undefined && one.share !== undefined
+      ? rampColour(one.share)
+      : colourOf(one.curve ?? one.id)
 
   const shapes = markerShapes(declared)
   const curveEntries: Entry[] = []
   if (!hasColourbar && !loneCurve(spec)) {
     const unit = sharedUnit(series)
     for (const [index, one] of series.entries()) {
+      const dash = scan === undefined ? '' : scanDash(index)
       curveEntries.push({
         id: one.id,
         label: unit === undefined ? axisLabel(one.label, one.unit) : one.label,
         colour: colours[index] ?? token('fg-soft'),
         shape: null,
+        ...(dash === '' ? {} : { dash }),
       })
     }
   }
   const pointEntries: Entry[] = declared.map((one, index) => ({
     id: one.id,
     label: one.label,
-    colour: colourOf(one.curve ?? one.id),
+    colour: pointColour(one),
     shape: shapes[index] ?? 'circle',
   }))
   // one entry per frozen run and not one per curve of it: the colours of the curves are the
@@ -3037,10 +3124,13 @@ function layoutFor(spec: PlotSpec): Layout {
   const yValues: number[] = frame === undefined ? [] : [frame.low, frame.high]
   if (frame === undefined) {
     for (const one of series) {
-      for (let index = 0; index < Math.min(spec.x.length, one.values.length); index += 1) {
-        const value = one.values[index]
-        if (value !== undefined) {
-          yValues.push(value)
+      // a figure of a scan draws the lines of a series and not its values
+      for (const line of scan === undefined ? [one.values] : (one.lines ?? [])) {
+        for (let index = 0; index < Math.min(spec.x.length, line.length); index += 1) {
+          const value = line[index]
+          if (value !== undefined) {
+            yValues.push(value)
+          }
         }
       }
       // a band is drawn, so the axis holds it: a curve whose band reaches past
@@ -3196,6 +3286,7 @@ function layoutFor(spec: PlotSpec): Layout {
     // label reaches past its end towards the column, which holds still
     columnX: Math.max(box.x1, width - PAD - column) + COLUMN_GAP,
     colourOf,
+    pointColour,
     type,
   }
 }
@@ -3338,7 +3429,7 @@ export function plotSvg(spec: PlotSpec): string {
     legendLabels,
     barLabelRoom,
     columnX,
-    colourOf,
+    pointColour,
     type,
   } = layoutOf(spec)
 
@@ -3364,7 +3455,7 @@ export function plotSvg(spec: PlotSpec): string {
 
   const drawnPoints = points
     .map((one, index) => {
-      const colour = colourOf(one.curve ?? one.id)
+      const colour = pointColour(one)
       const shape = shapes[index] ?? 'circle'
       const bars = errorsOf(one, x, y)
       const path =
@@ -3424,20 +3515,44 @@ export function plotSvg(spec: PlotSpec): string {
     )
     .join('')
 
+  const scan = spec.scan
+  // a figure of a scan draws every series once per value, the lines of one value of every series
+  // in its colour and the lines of one series in its dash; the lines of the first value go last,
+  // so the value which leads the scan is the one on top, as the first curve of a figure is
   const drawnSeries =
     drawnFrozen +
-    series
-      .map((one, index) =>
-        tag('path', {
-          class: 'curve',
-          'data-series': one.id,
-          style:
-            `stroke:${colours[index] ?? token('fg-soft')};` +
-            `stroke-width:${token('curve-width')};fill:none`,
-          d: pathOf(spec.x, one.values, x, y),
-        }),
-      )
-      .join('')
+    (scan === undefined
+      ? series
+          .map((one, index) =>
+            tag('path', {
+              class: 'curve',
+              'data-series': one.id,
+              style:
+                `stroke:${colours[index] ?? token('fg-soft')};` +
+                `stroke-width:${token('curve-width')};fill:none`,
+              d: pathOf(spec.x, one.values, x, y),
+            }),
+          )
+          .join('')
+      : scan.shares
+          .map((share, line) =>
+            series
+              .map((one, index) => {
+                const dash = scanDash(index)
+                return tag('path', {
+                  class: 'curve scan',
+                  'data-series': one.id,
+                  'data-scan': String(line),
+                  style:
+                    `stroke:${rampColour(share)};stroke-width:${token('curve-width')};fill:none` +
+                    (dash === '' ? '' : `;stroke-dasharray:${dash}`),
+                  d: pathOf(spec.x, one.lines?.[line] ?? [], x, y),
+                })
+              })
+              .join(''),
+          )
+          .reverse()
+          .join(''))
 
   const underneath = belowRows.length > 0
   // a figure gets wrapped labels when the wrapped legend fits the room it has

@@ -146,6 +146,19 @@ export function hexColour(computed: string): string | null {
 }
 
 /**
+ * Get a colour of the ramp as the element of a part resolves it: the private token of the scheme
+ * of the element (`--_ramp-k` of `theme.css`) where the colour names the public one
+ * (`seriesColour`, `shareColour`), which only a panel of curves exports inside its shadow root,
+ * so the curves of a zone take the ramp of the scheme of the page as a panel beside them does.
+ *
+ * @param colour a colour of CSS, e.g. `var(--sbmlsim-ramp-1, rgb(68 1 84))`
+ * @returns the colour with the private tokens of the ramp
+ */
+export function partRamp(colour: string): string {
+  return colour.replaceAll('--sbmlsim-ramp-', '--_ramp-')
+}
+
+/**
  * Get the colours of CSS as the renderer takes them, resolved where they are drawn, so a colour of
  * the tokens of the scheme of the page (`var()`, `light-dark()`, `color-mix()`) is the colour the
  * page shows there.

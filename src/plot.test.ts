@@ -2997,3 +2997,86 @@ describe('the band of a curve', () => {
     expect(framed.yAt(6)).toBe(plotGeometry(spec(0, { yLimits: { low: 0, high: 6 } })).yAt(6))
   })
 })
+
+describe('the scan of a page', () => {
+  /** A spec of two curves drawn over a scan of three values. */
+  function scanned(more: Partial<PlotSpec> = {}): PlotSpec {
+    const lines = (offset: number): number[][] =>
+      [1, 2, 3].map((factor) => [0, factor + offset, 2 * factor + offset, 0])
+    return spec(2, {
+      series: [
+        { ...series(1), lines: lines(0) },
+        { ...series(2), lines: lines(10) },
+      ],
+      scan: { shares: [0, 0.5, 1], labels: ['1 mg', '2 mg', '3 mg'] },
+      ...more,
+    })
+  }
+
+  it('draws every curve once per value in the colour of the value and a dash per curve', () => {
+    const svg = plotSvg(scanned())
+    const paths = [...svg.matchAll(/<path class="curve scan"[^>]*>/g)].map((one) => one[0])
+    expect(paths).toHaveLength(6)
+    for (const [line, colour] of [
+      ['0', '--sbmlsim-ramp-1'],
+      ['2', '--sbmlsim-ramp-6'],
+    ] as const) {
+      const ofLine = paths.filter((one) => one.includes(`data-scan="${line}"`))
+      expect(ofLine.every((one) => one.includes(colour))).toBe(true)
+    }
+    // the first curve solid, the second dashed, at every value
+    expect(
+      paths
+        .filter((one) => one.includes('data-series="curve1"'))
+        .every((one) => !one.includes('dasharray')),
+    ).toBe(true)
+    expect(
+      paths
+        .filter((one) => one.includes('data-series="curve2"'))
+        .every((one) => one.includes('stroke-dasharray:5 3')),
+    ).toBe(true)
+    // the lines of the first value go on top, drawn last
+    expect(paths.at(-1)).toContain('data-scan="0"')
+  })
+
+  it('names the curves by their dash in a legend of a neutral colour', () => {
+    const svg = plotSvg(scanned())
+    const entries = [...svg.matchAll(/<g class="legend-entry"[^>]*>(.*?)<\/g>/g)].map(
+      (one) => one[1] ?? '',
+    )
+    expect(entries).toHaveLength(2)
+    expect(entries[0]).not.toContain('dasharray')
+    expect(entries[1]).toContain('stroke-dasharray:5 3')
+    expect(entries.every((one) => one.includes('--sbmlsim-fg-soft'))).toBe(true)
+  })
+
+  it('draws no colour bar for many curves, whose colour is the value and not the curve', () => {
+    const many = Array.from({ length: 12 }, (_, index) => ({
+      ...series(index + 1),
+      lines: [[0, 1, 2, 3]],
+    }))
+    const svg = plotSvg(spec(12, { series: many, scan: { shares: [0], labels: ['1 mg'] } }))
+    expect(svg).not.toContain('class="colourbar"')
+  })
+
+  it('holds every line of the scan on the value axis', () => {
+    const geometry = plotGeometry(scanned())
+    // the largest value of a line, 2 * 3 + 10, is inside the axis
+    expect(geometry.drawable(16)).toBe(true)
+    expect(geometry.yAt(16)).toBeGreaterThanOrEqual(geometry.box.y0)
+  })
+
+  it('draws a series of study data in the colour of its value', () => {
+    const points: Points = {
+      id: 'study',
+      label: 'Study',
+      curve: 'curve1',
+      x: [1],
+      y: [2],
+      share: 1,
+    }
+    const svg = plotSvg(scanned({ points: [points] }))
+    const group = /<g class="points" data-series="study">(.*?)<\/g>/.exec(svg)?.[1] ?? ''
+    expect(group).toContain('--sbmlsim-ramp-6')
+  })
+})

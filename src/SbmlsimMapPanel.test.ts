@@ -168,9 +168,17 @@ async function settled(): Promise<void> {
 }
 
 /** Put a map panel or a live figure in the page and let it draw. */
-async function part(tag: string, id: string, values?: string): Promise<SbmlsimPartHTMLElement> {
+async function part(
+  tag: string,
+  id: string,
+  values?: string,
+  more: Record<string, string> = {},
+): Promise<SbmlsimPartHTMLElement> {
   registerRenderer({ plot, attachFigure })
   const element = document.createElement(tag) as SbmlsimPartHTMLElement
+  for (const [name, value] of Object.entries(more)) {
+    element.setAttribute(name, value)
+  }
   element.setAttribute('endpoint', 'local:maps')
   element.setAttribute('model', 'lobule')
   element.setAttribute('panel', id)
@@ -497,6 +505,44 @@ describe('the map panel', () => {
     const bar = host.querySelector('.sbmlsim-colorbar')
     expect(bar?.querySelectorAll('.sbmlsim-colorbar-tick-labels text')).toHaveLength(1)
     expect(element).toBeTruthy()
+  })
+})
+
+describe('a map of a scan of the page', () => {
+  /** The scan of the flow over two values, the second shown. */
+  const SCAN = JSON.stringify({
+    knob: 'flow',
+    values: [0.5, 2],
+    shares: [0, 1],
+    labels: ['0.5 ml/min', '2 ml/min'],
+    shown: 2,
+  })
+
+  it('runs every value, shows the one the scan names and draws the zone at every value', async () => {
+    const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
+    // one run of one state per value of the scan
+    expect(simulations.map((one) => (one as { values: { flow: number } }).values.flow)).toEqual([
+      0.5, 2,
+    ])
+    // the maps show the second value, on a scale over the runs of both
+    const values = (flow: number): number[] =>
+      MAP.readouts[0]?.targets.flatMap((_, k) => TIMES.map((row) => valueOf(k, row, flow) ?? 0)) ??
+      []
+    const all = [...values(0.5), ...values(2)]
+    expect(fills(element, 'o2')).toEqual(
+      expectedFills('o2', 10, 2, Math.min(...all), Math.max(...all)),
+    )
+    expect(root(element).querySelector('.scan-at')?.textContent).toBe('2 ml/min')
+    await clickZone(element, 'z3')
+    const zone = root(element).querySelector('.zone-plot')
+    for (const index of [0, 1]) {
+      expect(zone?.querySelector(`[data-element="zone-[O2_z3]-${String(index)}"]`)).not.toBeNull()
+    }
+    // another value shown is no run, the runs of the scan hold it
+    element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
+    await settled()
+    expect(simulations).toHaveLength(2)
+    expect(root(element).querySelector('.scan-at')?.textContent).toBe('0.5 ml/min')
   })
 })
 

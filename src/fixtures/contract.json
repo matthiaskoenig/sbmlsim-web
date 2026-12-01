@@ -14,7 +14,17 @@
         "scenarios": [],
         "size": "regular",
         "figure": false,
-        "shown": []
+        "shown": [],
+        "scan": [
+          {
+            "knob": "egfr",
+            "values": [
+              0.4,
+              0.7,
+              1
+            ]
+          }
+        ]
       },
       {
         "id": "dose",
@@ -26,7 +36,18 @@
         "scenarios": [],
         "size": "regular",
         "figure": false,
-        "shown": []
+        "shown": [],
+        "scan": [
+          {
+            "knob": "dose",
+            "values": [
+              12.5,
+              25,
+              37.5,
+              50
+            ]
+          }
+        ]
       },
       {
         "id": "patient",
@@ -63,7 +84,28 @@
         ],
         "size": "regular",
         "figure": false,
-        "shown": []
+        "shown": [],
+        "scan": [
+          {
+            "knob": "crcl",
+            "values": [
+              110,
+              75,
+              45,
+              20,
+              10
+            ]
+          },
+          {
+            "knob": "dose",
+            "values": [
+              5,
+              12.5,
+              25,
+              50
+            ]
+          }
+        ]
       },
       {
         "id": "dosing",
@@ -619,7 +661,7 @@
   },
   "run": {
     "contract": "panel/1",
-    "spec_hash": "f0b11fe95c0b9825cda45b7c4cbfe38b2dcaaa6738669481b10b4b41a45ffe3d",
+    "spec_hash": "420f422a3ea43a971bef0b57a9b312156befea81626f1c581de872b4f92fa723",
     "x": [
       0,
       28.8,
