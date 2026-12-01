@@ -477,6 +477,9 @@ describe('the client of an endpoint', () => {
           title: 'Page A',
           panels: ['panelA'],
           scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
           scan: [
             { knob: 'knobA', values: [1, 2], on: true },
             { knob: 'knobB', values: [3, 4] },
@@ -490,6 +493,7 @@ describe('the client of an endpoint', () => {
       licenses: [],
       shared: {},
       heads: {},
+      figure: null,
     }
     let body: unknown = app
     serve(() => Promise.resolve(json(body)))

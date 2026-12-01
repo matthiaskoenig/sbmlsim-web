@@ -23,6 +23,35 @@
 //   GET  /api/models/{model}/panels/{panel}[?variant=V]    answers[V].panels[panel].declaration
 //   GET  /api/models/{model}/panels/{panel}/data[?variant=V]                         .data
 //   POST /api/models/{model}/panels/{panel}/simulate       body { values?, grid?, variant?, draws? }
+//   GET  /api/models/{model}/maps/{map}[?variant=V]        answers[V].maps[map].declaration
+//   POST /api/models/{model}/maps/{map}/simulate           body { values?, grid?, variant? }
+//   GET  /api/models/{model}/figures/{figure}[?variant=V]  answers[V].figures[figure].declaration
+//   POST /api/models/{model}/figures/{figure}/simulate     body { values?, variant? }
+//
+// The points of a knob of `grid` are a count, whose values are the ones `Knob.values` of sbmlsim
+// gives (`knobValues`), or (since 0.56.0) the values themselves, each a value of the knob and
+// given once, which is how a panel and a map panel run the values of a scan of their page
+// (`PageScan` of sbmlsim 0.62), one request for every value.
+//
+// A map panel (`mappanel/1`) runs as the panel of every selection it reads: its answer is the one
+// of a panel, the curve of every curve of the recipe of its run, a row per point of its grid
+// (since 0.56.0; one point without), and it runs no draws (a 422). A live figure
+// (`livefigure/1`) runs every simulation of its recipes (`runs`, by the key of the simulation) at
+// the values of its knobs and answers the curve of every bound element (`elements`, the `x` and
+// the `y` of the selection of its binding in the units of its recipe), with the keys of the
+// simulations which did not integrate in `status.failed`. It runs one state of its knobs: a grid
+// or draws are a 422, as the service answers them.
+//
+// A recipe carries the `start` of its simulation and its timed `changes`, `[time, target, value]`
+// in the units of the model, which set their target in the state before them at their time (the
+// changes of one time together, with the doses of that time), and its `output`: `grid` without
+// changes is the `points + 1` times of the grid, each once (the state after a dose at its time);
+// every other run outputs exactly the times sbmlsim simulates (the grid with the times of the
+// changes after the start, its `times`, or the steps of the integrator for `steps`), a time of a
+// change after the start as two rows, the state before the change and after it, which `x` of the
+// recipe lists twice; `x` is `null` for the steps of the integrator, whose times are the ones of
+// the integration, times the `x_factor` of the recipe (1 without), the factor from the time of
+// the model to the unit of `x`.
 //
 // A simulation is checked against the declaration as the service checks it (a knob the panel
 // does not declare, a value outside the bounds of a range knob or none of the choices of a
@@ -30,11 +59,12 @@
 // choice knob of other points than its choices: a 422). The knobs of the grid span the product
 // of their values in C order (`knobValues`), every other knob takes its value or its default.
 // A point is one request of `simulation/1`: the times of the run of the bundle, the
-// pre-initialization of the run, of the target of every knob (its value times its factor, in
-// the units of the model) and of its parameter (its value, which the initial assignments of the
-// derived targets compiled into the model read), sorted by id, the selections of the model and
-// its settings with an absolute tolerance per state. A point which does not integrate is a row
-// of `null` in every curve and its flat index is in `status.failed`, as the service answers it.
+// pre-initialization of the run, of the target of every knob (its value times its factor plus its
+// offset, in the units of the model, `knobValue`) and of its parameter (its value, which the
+// initial assignments of the derived targets compiled into the model read), sorted by id, the
+// selections of the model and its settings with an absolute tolerance per state. A point which
+// does not integrate is a row of `null` in every curve and its flat index is in `status.failed`,
+// as the service answers it.
 //
 // A panel whose recipe carries an uncertainty (the sample of the fit of its model, which the
 // bundle holds) answers a band next to its curves for the `draws` a request asks for: every
@@ -70,7 +100,7 @@ import { EngineError } from "./loader.mjs";
 import { createPool, defaultWorkers } from "./pool.mjs";
 
 /** The version of sbmlsim-core (`js/package.json`), which the provenance of a run names. */
-export const CORE_VERSION = "0.12.0";
+export const CORE_VERSION = "0.57.0";
 
 /** The engine a provenance names. */
 export const ENGINE = `sbmlsim-core ${CORE_VERSION}`;
@@ -235,6 +265,12 @@ function route(path) {
   if (parts.length < 4 || parts[0] !== "api" || parts[1] !== "models") return null;
   const model = parts[2];
   if (parts.length === 4 && parts[3] === "app") return { name: "app", method: "GET", model };
+  if ((parts[3] === "maps" || parts[3] === "figures") && (parts.length === 5 || parts.length === 6)) {
+    const kind = parts[3] === "maps" ? "map" : "figure";
+    if (parts.length === 5) return { name: kind, method: "GET", model, panel: parts[4] };
+    if (parts[5] === "simulate") return { name: `${kind}Simulate`, method: "POST", model, panel: parts[4] };
+    return null;
+  }
   if (parts[3] !== "panels" || parts.length < 5) return null;
   const panel = parts[4];
   if (parts.length === 5) return { name: "panel", method: "GET", model, panel };
@@ -258,7 +294,8 @@ async function readInput(input, init) {
 /**
  * Reads the body of a simulation as the service reads a `SimulateRequest`: `values` a mapping of
  * knob ids to finite numbers, `grid` a mapping of knob ids to whole numbers of points, at least 1,
- * `variant` a text; ids of at most `MAX_ID` characters, no other field.
+ * or to lists of the values themselves, finite numbers, at least one, `variant` a text; ids of at
+ * most `MAX_ID` characters, no other field.
  */
 function readBody(text) {
   let body;
@@ -290,6 +327,12 @@ function readBody(text) {
   }
   const grid = mapping("grid");
   for (const [id, n] of Object.entries(grid)) {
+    if (Array.isArray(n)) {
+      if (n.length < 1 || !n.every((value) => typeof value === "number" && Number.isFinite(value))) {
+        throw new HttpError(422, `The values of the grid over the knob '${id}' are no list of finite numbers of at least one.`);
+      }
+      continue;
+    }
     if (!Number.isInteger(n) || n < 1) throw new HttpError(422, `The points of the grid over the knob '${id}' are no whole number of at least 1.`);
   }
   const variant = body.variant ?? "";
@@ -313,13 +356,29 @@ function checkLimits(values, grid, limits) {
     if (n > limits.knobs) throw new HttpError(422, `The field '${name}' names ${n} knobs, over the limit of ${limits.knobs}.`);
   }
   let points = 1;
-  for (const [id, n] of Object.entries(grid)) {
+  for (const [id, given] of Object.entries(grid)) {
+    const n = Array.isArray(given) ? given.length : given;
     if (n > limits.grid) throw new HttpError(422, `The grid of ${n} points over the knob '${id}' is over the limit of ${limits.grid} points of a request.`);
     points *= n;
   }
   if (points > limits.grid) {
     throw new HttpError(422, `The grid of ${points} points is over the limit of ${limits.grid} points of a request.`);
   }
+}
+
+/**
+ * Why a value is no value of a knob (`_no_value_of` of sbmlsim): empty for a value within the
+ * bounds of a range knob, a stop or not, and for one of the choices of a choice knob.
+ */
+function noValueOf(knob, value) {
+  if (knob.kind === "choice") {
+    const choices = knob.choices.map((choice) => choice.value);
+    return choices.includes(value) ? "" : `none of the choices [${choices.join(", ")}]`;
+  }
+  if (knob.min != null && knob.max != null && !(knob.min <= value && value <= knob.max)) {
+    return `outside the bounds [${knob.min}, ${knob.max}]`;
+  }
+  return "";
 }
 
 /** Checks the knob ids and the values of a request against the declaration (`check_knobs`, `check_values`). */
@@ -331,18 +390,22 @@ function checkKnobs(panelId, knobs, values, grid) {
   }
   const byId = new Map(knobs.map((knob) => [knob.id, knob]));
   for (const [id, value] of Object.entries(values)) {
-    const knob = byId.get(id);
-    let taken = "";
-    if (knob.kind === "choice") {
-      const choices = knob.choices.map((choice) => choice.value);
-      if (!choices.includes(value)) taken = `none of the choices [${choices.join(", ")}]`;
-    } else if (knob.min != null && knob.max != null && !(knob.min <= value && value <= knob.max)) {
-      taken = `outside the bounds [${knob.min}, ${knob.max}]`;
-    }
+    const taken = noValueOf(byId.get(id), value);
     if (taken) throw new HttpError(422, `The value ${value} of the knob '${id}' of the panel '${panelId}' is ${taken}.`);
   }
   for (const [id, n] of Object.entries(grid)) {
     const knob = byId.get(id);
+    if (Array.isArray(n)) {
+      for (const value of n) {
+        const taken = noValueOf(knob, value);
+        if (taken) throw new HttpError(422, `The value ${value} of the grid over the knob '${id}' of the panel '${panelId}' is ${taken}.`);
+      }
+      const twice = [...new Set(n.filter((value, index) => n.indexOf(value) !== index))].sort((a, b) => a - b);
+      if (twice.length > 0) {
+        throw new HttpError(422, `The grid over the knob '${id}' of the panel '${panelId}' gives the values [${twice.join(", ")}] twice; a grid runs a value once.`);
+      }
+      continue;
+    }
     if (knob.kind === "choice" && n !== knob.choices.length) {
       throw new HttpError(
         422,
@@ -512,6 +575,125 @@ function doseChanges(run, state) {
     }
   }
   return changes.sort((a, b) => a.time - b.time);
+}
+
+/** The contract of the declaration of a map panel. */
+export const MAP_CONTRACT = "mappanel/1";
+
+/** The contract of the declaration and the answer of a live figure. */
+export const LIVE_CONTRACT = "livefigure/1";
+
+/** The 422 of a grid or of draws of a live figure, which runs one state of its knobs; a map panel runs a grid since 0.56.0. */
+export const ONE_STATE = "A live figure runs one state of its knobs, without a grid and without draws.";
+
+/** The 422 of draws of a map panel, which runs a grid (since 0.56.0) and no draws, as the service answers it. */
+export const MAP_NO_DRAWS = "A map panel runs no draws of an uncertainty.";
+
+/** The `points + 1` times from `start` to `end`, as `numpy.linspace` computes them. */
+export function gridTimes(start, end, points) {
+  const step = (end - start) / points;
+  const times = Array.from({ length: points + 1 }, (_, k) => k * step + start);
+  times[points] = end;
+  return times;
+}
+
+/** Whether a run outputs its times exactly, every row, rather than once per time of its grid. */
+function exactOutput(run) {
+  return (run.changes ?? []).length > 0 || (run.output ?? "grid") !== "grid";
+}
+
+/** The output of the request of a run (`simulation/1`). */
+function outputOf(run) {
+  const output = run.output ?? "grid";
+  if (output === "steps") return "integrator_steps";
+  if (output === "times") return { times: [...(run.times ?? [])] };
+  if ((run.changes ?? []).length === 0) return { uniform: { steps: run.points } };
+  const start = run.start ?? 0;
+  const times = new Set(gridTimes(start, run.end, run.points));
+  for (const [time] of run.changes) if (time > start) times.add(time);
+  return { times: [...times].sort((a, b) => a - b) };
+}
+
+/**
+ * The changes of a request: the timed changes of the run and the doses at a state of its knobs,
+ * one change per time (the changes of one time together), in the order of their times.
+ */
+function changesOf(run, state) {
+  const byTime = new Map();
+  const at = (time) => {
+    if (!byTime.has(time)) byTime.set(time, { time, values: [], increments: [] });
+    return byTime.get(time);
+  };
+  for (const [time, target, value] of run.changes ?? []) at(time).values.push([target, value]);
+  for (const change of doseChanges(run, state)) at(change.time).increments.push(...change.increments);
+  return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+/**
+ * The value a knob sets its target to, in the unit of the target: its value times its `factor`
+ * plus its `offset`, which is 0 but for a knob of a temperature in a unit with an offset, e.g. a
+ * knob in °C of a temperature the model holds in kelvin (37 °C is 310.15); a knob of a temperature
+ * the model holds as the reading on the Celsius scale (`delta_degC`) has the offset 0, as sbmlsim
+ * converts it. A knob of the offset 0 sets its value times its factor alone, to the bit. Every
+ * knob of a target of a bundle carries its offset; a knob without one, of a bundle of sbmlsim
+ * before 0.60.1, is refused: export the bundle again.
+ */
+export function knobValue(spec, value, id = "") {
+  const offset = spec.offset;
+  if (typeof offset !== "number") {
+    const knob = id === "" ? "the knob" : `the knob ${id}`;
+    throw new Error(`${knob} has no offset, a bundle of sbmlsim before 0.60.1: export the bundle again`);
+  }
+  return offset === 0 ? value * spec.factor : value * spec.factor + offset;
+}
+
+/**
+ * The pre-initialization of a request of a run at a state of its knobs: the one of the run, the
+ * target of every knob at its value in the unit of the target (`knobValue`), and its parameter at
+ * its value (the initial assignments of the derived targets read it), sorted by id.
+ */
+function preinitOf(run, knobs, state, id) {
+  const preinit = new Map(run.preinit ?? []);
+  for (const knob of knobs) {
+    const spec = run.knobs?.[knob.id];
+    if (!spec) throw new Error(`the run of ${id} has no knob ${knob.id}`);
+    if (spec.target !== null && spec.target !== undefined) preinit.set(spec.target, knobValue(spec, state[knob.id], knob.id));
+    if (spec.parameter !== null && spec.parameter !== undefined) preinit.set(spec.parameter, state[knob.id]);
+  }
+  return [...preinit].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/** The value of every knob of a request of one state: its value, its default without. */
+function stateOf(knobs, values) {
+  const state = {};
+  for (const knob of knobs) state[knob.id] = values[knob.id] ?? knob.default;
+  return state;
+}
+
+/** The settings of a model of a bundle as the spec hash of an answer names them. */
+function hashedSettings(bundleData, key) {
+  const entry = bundleData.models[key];
+  return { settings: entry.settings, absolute_tolerances: entry.absolute_tolerances ?? {} };
+}
+
+/** The provenance of an answer: what ran it, on which model and variant, and how long it took. */
+function provenanceOf(bundleData, model, id, run, started) {
+  const finished = globalThis.performance?.now() ?? Date.now();
+  return {
+    model,
+    panel: id,
+    model_sha256: run?.model_sha256 ?? "",
+    variant: run?.variant ?? null,
+    engine: ENGINE,
+    sbmlsim: bundleData.sbmlsim,
+    seconds: (finished - started) / 1000,
+    created: new Date().toISOString(),
+  };
+}
+
+/** The rows of a result of a run which are its output: every row of an exact output (`exactOutput`). */
+function rowsOfRun(run, result) {
+  return exactOutput(run) ? Array.from({ length: result.nRows }, (_, r) => r) : outputRows(result);
 }
 
 /**
@@ -736,7 +918,7 @@ export function createPanelEndpoint(options) {
         id: knob.id,
         label: knob.label,
         unit: run.knobs?.[knob.id]?.unit ?? null,
-        values: knobValues(knob, grid[knob.id]),
+        values: Array.isArray(grid[knob.id]) ? [...grid[knob.id]] : knobValues(knob, grid[knob.id]),
       }));
     const fixed = {};
     for (const knob of knobs) if (!(knob.id in grid)) fixed[knob.id] = values[knob.id] ?? knob.default;
@@ -745,17 +927,7 @@ export function createPanelEndpoint(options) {
       axes.forEach((axis, i) => {
         state[axis.id] = point[i];
       });
-      const preinit = new Map(run.preinit ?? []);
-      for (const knob of knobs) {
-        const spec = run.knobs?.[knob.id];
-        if (!spec) throw new Error(`the run of the panel ${panel} has no knob ${knob.id}`);
-        if (spec.target !== null && spec.target !== undefined) preinit.set(spec.target, state[knob.id] * spec.factor);
-        if (spec.parameter !== null && spec.parameter !== undefined) preinit.set(spec.parameter, state[knob.id]);
-      }
-      return {
-        preinit: [...preinit].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        changes: doseChanges(run, state),
-      };
+      return { preinit: preinitOf(run, knobs, state, `the panel ${panel}`), changes: changesOf(run, state) };
     });
 
     const runner = (list) => async (runSignal) => {
@@ -763,7 +935,7 @@ export function createPanelEndpoint(options) {
         contract: "simulation/1",
         start: run.start,
         end: run.end,
-        output: { uniform: { steps: run.points } },
+        output: outputOf(run),
         preinit,
         changes,
         steady_state: null,
@@ -794,15 +966,15 @@ export function createPanelEndpoint(options) {
         if (result === null) failedAt.push(index);
         // a dose at an output time is two rows of that time, the state before it and after it;
         // the curve is the state after it, as the service interpolates onto its times
-        const rows = result === null ? [] : outputRows(result);
-        if (result !== null && rows.length !== run.x.length) {
+        const rows = result === null ? [] : rowsOfRun(run, result);
+        if (result !== null && run.x !== null && rows.length !== run.x.length) {
           throw new Error(`the run of the panel ${panel} has ${rows.length} rows, its x ${run.x.length}`);
         }
         for (const curve of declaration.curves ?? []) {
           const spec = run.curves?.[curve.id];
           if (!spec) throw new Error(`the run of the panel ${panel} has no curve ${curve.id}`);
           if (result === null) {
-            out[curve.id].push(run.x.map(() => null));
+            out[curve.id].push((run.x ?? []).map(() => null));
             continue;
           }
           const width = result.columns.length;
@@ -819,7 +991,7 @@ export function createPanelEndpoint(options) {
       return { curves: out, failed: failedAt };
     };
 
-    const runKey = JSON.stringify([run.model, run.start, run.end, run.points, points]);
+    const runKey = JSON.stringify([run.model, run.start, run.end, run.points, outputOf(run), points]);
     const results = await runs.get(runKey, runner(points), signal);
     const { curves, failed } = rowsOf(results);
 
@@ -846,7 +1018,7 @@ export function createPanelEndpoint(options) {
           });
         }
       }
-      const drawKey = JSON.stringify([run.model, run.start, run.end, run.points, drawPoints]);
+      const drawKey = JSON.stringify([run.model, run.start, run.end, run.points, outputOf(run), drawPoints]);
       const drawResults = await runs.get(drawKey, runner(drawPoints), signal);
       const drawn = rowsOf(drawResults);
       const level = run.uncertainty.level ?? 0.9;
@@ -880,7 +1052,6 @@ export function createPanelEndpoint(options) {
     for (const knob of knobs) if (!(knob.id in grid)) resolvedValues[knob.id] = fixed[knob.id];
     const resolvedGrid = {};
     for (const knob of knobs) if (knob.id in grid) resolvedGrid[knob.id] = grid[knob.id];
-    const modelEntry = bundleData.models[run.model];
     const specHash = await sha256Hex(
       canonicalJson({
         contract: PANEL_CONTRACT,
@@ -893,10 +1064,9 @@ export function createPanelEndpoint(options) {
         grid: resolvedGrid,
         draws: asked,
         engine: ENGINE,
-        settings: { settings: modelEntry.settings, absolute_tolerances: modelEntry.absolute_tolerances ?? {} },
+        settings: hashedSettings(bundleData, run.model),
       }),
     );
-    const finished = globalThis.performance?.now() ?? Date.now();
     return {
       contract: PANEL_CONTRACT,
       spec_hash: specHash,
@@ -904,18 +1074,230 @@ export function createPanelEndpoint(options) {
       dims: axes,
       curves,
       units: run.units,
-      provenance: {
-        model,
-        panel,
-        model_sha256: run.model_sha256,
-        variant: run.variant,
-        engine: ENGINE,
-        sbmlsim: bundleData.sbmlsim,
-        seconds: (finished - started) / 1000,
-        created: new Date().toISOString(),
-      },
+      provenance: provenanceOf(bundleData, model, panel, run, started),
       status: { ok: failed.length === 0, points: results.length, failed },
       ...(uncertainty === null ? {} : { uncertainty }),
+    };
+  };
+
+  /** The answers of a map panel or a live figure of a query `variant`. */
+  const partOf = (bundleData, model, kind, id, variant) => {
+    const answer = answersOf(bundleData, model, variant)[kind === "map" ? "maps" : "figures"]?.[id];
+    if (!answer) {
+      const within = variant === "" ? "" : ` in its variant '${variant}'`;
+      const what = kind === "map" ? "map panel" : "live figure";
+      throw new HttpError(404, `'${id}' is no ${what} of the model '${model}'${within}.`);
+    }
+    return answer;
+  };
+
+  /**
+   * Runs one state of the knobs of a recipe: its pre-initialization, the target and the
+   * parameter of every knob at its value, its timed changes and its doses, one request of
+   * `simulation/1`; `null` for a run which does not integrate.
+   */
+  const runState = async (bundleData, pool, id, run, knobs, values, signal) => {
+    const info = await abortable(modelOf(bundleData, pool, run.model), signal);
+    const state = stateOf(knobs, values);
+    const point = { preinit: preinitOf(run, knobs, state, id), changes: changesOf(run, state) };
+    const key = JSON.stringify([run.model, run.start ?? 0, run.end, run.points, outputOf(run), [point]]);
+    const [result] = await runs.get(
+      key,
+      (runSignal) =>
+        pool
+          .simulate(
+            info.poolKey,
+            {
+              contract: "simulation/1",
+              start: run.start ?? 0,
+              end: run.end,
+              output: outputOf(run),
+              preinit: point.preinit,
+              changes: point.changes,
+              steady_state: null,
+              selections: info.selections,
+              settings: info.settings,
+            },
+            { signal: runSignal },
+          )
+          .then(
+            (one) => [one],
+            (error) => {
+              if (error instanceof EngineError) return [null];
+              throw error;
+            },
+          ),
+      signal,
+    );
+    return result;
+  };
+
+  /**
+   * The times and the values of the curves of a run of a recipe: the rows of its output, the `x`
+   * of the recipe or, for the steps of the integrator, the times of the result in the unit of
+   * `x`, and every curve times its factor, a value which is no finite number `null`; the values
+   * of a run which did not integrate are `null` at every time of the recipe.
+   */
+  const curvesOfRun = (id, run, result, ids) => {
+    const curves = {};
+    if (result === null) {
+      for (const curve of ids) curves[curve] = (run.x ?? []).map(() => null);
+      return { x: run.x ?? [], curves };
+    }
+    if (result.columns[0] !== "time") throw new Error(`a result has the first column ${result.columns[0]}, not time`);
+    const width = result.columns.length;
+    const rows = rowsOfRun(run, result);
+    if (run.x !== null && run.x !== undefined && rows.length !== run.x.length) {
+      throw new Error(`the run of ${id} has ${rows.length} rows, its x ${run.x.length}`);
+    }
+    const factor = run.x_factor ?? 1;
+    const x = run.x ?? rows.map((r) => result.values[r * width] * factor);
+    for (const curve of ids) {
+      const spec = run.curves?.[curve];
+      if (!spec) throw new Error(`the run of ${id} has no curve ${curve}`);
+      const column = result.columns.indexOf(spec.selection);
+      if (column < 0) throw new Error(`the model ${run.model} does not select ${spec.selection}`);
+      curves[curve] = rows.map((r) => {
+        const value = result.values[r * width + column] * spec.factor;
+        return Number.isFinite(value) ? value : null;
+      });
+    }
+    return { x, curves };
+  };
+
+  /** Reads the body of a run of a map panel or a live figure: values and a variant, no grid or draws. */
+  const readState = (text, declaration, id) => {
+    const { values, grid, variant, draws } = readBody(text);
+    if (Object.keys(grid).length > 0 || draws > 0) throw new HttpError(422, ONE_STATE);
+    checkLimits(values, {}, { ...DEFAULT_LIMITS, ...declaration?.limits });
+    return { values, variant };
+  };
+
+  /**
+   * Runs a map panel: the answer of a panel of every curve of its recipe, of one point or of a
+   * grid of its knobs (since 0.56.0, the values of a scan of its page in one request), a row per
+   * point in C order as a panel answers it; every point is a run of one state, which the requests
+   * of that state share.
+   */
+  const simulateMap = async (bundleData, pool, model, id, text, signal) => {
+    const started = globalThis.performance?.now() ?? Date.now();
+    const { values, grid, variant, draws } = readBody(text);
+    const answer = partOf(bundleData, model, "map", id, variant);
+    if (draws > 0) throw new HttpError(422, MAP_NO_DRAWS);
+    checkLimits(values, grid, { ...DEFAULT_LIMITS, ...answer.declaration?.limits });
+    const knobs = answer.declaration.axes ?? [];
+    checkKnobs(id, knobs, values, grid);
+    const run = answer.run;
+    const axes = knobs
+      .filter((knob) => knob.id in grid)
+      .map((knob) => ({
+        id: knob.id,
+        label: knob.label,
+        unit: run.knobs?.[knob.id]?.unit ?? null,
+        values: Array.isArray(grid[knob.id]) ? [...grid[knob.id]] : knobValues(knob, grid[knob.id]),
+      }));
+    const fixed = {};
+    for (const knob of knobs) if (!(knob.id in grid)) fixed[knob.id] = values[knob.id] ?? knob.default;
+    const states = product(axes).map((point) => {
+      const state = { ...fixed };
+      axes.forEach((axis, i) => {
+        state[axis.id] = point[i];
+      });
+      return state;
+    });
+    const results = await Promise.all(states.map((state) => runState(bundleData, pool, id, run, knobs, state, signal)));
+    const ids = Object.keys(run.curves ?? {});
+    const runsOf = results.map((result) => curvesOfRun(id, run, result, ids));
+    const failed = results.flatMap((result, index) => (result === null ? [index] : []));
+    const resolved = stateOf(
+      knobs.filter((knob) => !(knob.id in grid)),
+      fixed,
+    );
+    const resolvedGrid = {};
+    for (const knob of knobs) if (knob.id in grid) resolvedGrid[knob.id] = grid[knob.id];
+    const specHash = await sha256Hex(
+      canonicalJson({
+        contract: MAP_CONTRACT,
+        model,
+        panel: id,
+        variant,
+        declaration: answer.declaration,
+        model_sha256: run.model_sha256,
+        values: resolved,
+        // a run of one state hashes as it did before a map took a grid
+        ...(axes.length > 0 ? { grid: resolvedGrid } : {}),
+        engine: ENGINE,
+        settings: hashedSettings(bundleData, run.model),
+      }),
+    );
+    return {
+      contract: PANEL_CONTRACT,
+      spec_hash: specHash,
+      x: runsOf[0]?.x ?? [],
+      dims: axes,
+      curves: Object.fromEntries(ids.map((curve) => [curve, runsOf.map((one) => one.curves[curve])])),
+      units: run.units,
+      provenance: provenanceOf(bundleData, model, id, run, started),
+      status: { ok: failed.length === 0, points: states.length, failed },
+    };
+  };
+
+  /** Runs the simulations of a live figure: the curve of every bound element. */
+  const simulateFigure = async (bundleData, pool, model, id, text, signal) => {
+    const started = globalThis.performance?.now() ?? Date.now();
+    const { variant } = readBody(text);
+    const answer = partOf(bundleData, model, "figure", id, variant);
+    const { values } = readState(text, answer.declaration, id);
+    const declaration = answer.declaration;
+    const knobs = declaration.axes ?? [];
+    checkKnobs(id, knobs, values, {});
+    const keys = Object.keys(answer.runs ?? {});
+    const bindings = declaration.bindings ?? [];
+    const results = await Promise.all(
+      keys.map((key) => runState(bundleData, pool, `${id}[${key}]`, answer.runs[key], knobs, values, signal)),
+    );
+    const read = {};
+    keys.forEach((key, k) => {
+      const run = answer.runs[key];
+      const ids = [...new Set(bindings.filter((one) => one.simulation === key).map((one) => one.y))];
+      read[key] = curvesOfRun(`${id}[${key}]`, run, results[k], ids);
+    });
+    const elements = {};
+    for (const binding of bindings) {
+      const run = answer.runs[binding.simulation];
+      if (!run) throw new Error(`the live figure ${id} has no run ${binding.simulation}`);
+      elements[binding.element] = {
+        simulation: binding.simulation,
+        x: read[binding.simulation].x,
+        y: read[binding.simulation].curves[binding.y],
+        x_unit: run.units?.x ?? null,
+        unit: run.units?.[binding.y] ?? null,
+      };
+    }
+    const failed = keys.filter((_, k) => results[k] === null);
+    const resolved = stateOf(knobs, values);
+    const first = answer.runs[keys[0]];
+    const specHash = await sha256Hex(
+      canonicalJson({
+        contract: LIVE_CONTRACT,
+        model,
+        figure: id,
+        variant,
+        declaration: { bindings, simulations: declaration.simulations, axes: knobs },
+        model_sha256: Object.fromEntries(keys.map((key) => [key, answer.runs[key].model_sha256])),
+        values: resolved,
+        engine: ENGINE,
+        settings: Object.fromEntries(
+          [...new Set(keys.map((key) => answer.runs[key].model))].map((key) => [key, hashedSettings(bundleData, key)]),
+        ),
+      }),
+    );
+    return {
+      contract: LIVE_CONTRACT,
+      spec_hash: specHash,
+      elements,
+      provenance: provenanceOf(bundleData, model, id, first, started),
+      status: { ok: failed.length === 0, simulations: keys.length, failed },
     };
   };
 
@@ -940,10 +1322,11 @@ export function createPanelEndpoint(options) {
         signal,
       );
       if (target.model !== data.model) throw new HttpError(404, `'${target.model}' is no model of this service.`);
-      if (target.name === "simulate") {
+      const runners = { simulate, mapSimulate: simulateMap, figureSimulate: simulateFigure };
+      if (target.name in runners) {
         let answer;
         try {
-          answer = await simulate(data, pool, target.model, target.panel, body, signal);
+          answer = await runners[target.name](data, pool, target.model, target.panel, body, signal);
         } catch (error) {
           if (error instanceof HttpError || error === signal?.reason) throw error;
           throw new HttpError(500, `The panel '${target.panel}' of the model '${target.model}' did not run: ${error.message}`);
@@ -955,6 +1338,9 @@ export function createPanelEndpoint(options) {
         const app = answersOf(data, target.model, variant).app;
         if (app === null || app === undefined) throw new HttpError(404, `The model '${target.model}' declares no app.`);
         return json(200, app);
+      }
+      if (target.name === "map" || target.name === "figure") {
+        return json(200, partOf(data, target.model, target.name, target.panel, variant).declaration);
       }
       const answer = panelOf(data, target.model, target.panel, variant);
       return json(200, target.name === "panel" ? answer.declaration : answer.data);

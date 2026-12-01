@@ -1708,6 +1708,8 @@ test.describe('the app shell', () => {
           title: 'The body',
           credit: '',
           panels: { organ: [second] },
+          knobs: {},
+          values: {},
         }
         await route.fulfill({ response, json: body })
       },
@@ -1832,6 +1834,8 @@ test.describe('the app shell', () => {
           title: 'Whole-body model',
           credit: '',
           panels: { organ: [opened] },
+          knobs: {},
+          values: {},
         }
         await route.fulfill({ response, json: body })
       },

@@ -101,6 +101,8 @@ async function stage(page: Page): Promise<void> {
         title: 'The body',
         credit: '',
         panels: Object.fromEntries(Object.keys(ORGANS).map((organ) => [organ, [organ]])),
+        knobs: {},
+        values: {},
       }
     }
     await route.fulfill({ response, json: bundle })
