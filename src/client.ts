@@ -941,12 +941,13 @@ export class PanelClient {
   }
 
   /**
-   * Run a map panel at one state of its knobs, which is the run of the panel of every selection
-   * it reads: the answer is a `panel/1` answer of one point.
+   * Run a map panel at one state of its knobs, or over a grid of them (sbmlsim 0.62 and
+   * sbmlsim-core 0.56, the values of a scan of its page in one request), which is the run of the
+   * panel of every selection it reads: the answer is a `panel/1` answer, a row per point.
    *
    * @param model the id of the model
    * @param map the id of the map panel
-   * @param body the values of the knobs and the variant, never a grid or draws
+   * @param body the values of the knobs, a grid and the variant, never draws
    * @param signal stops the request
    * @returns the answer
    */

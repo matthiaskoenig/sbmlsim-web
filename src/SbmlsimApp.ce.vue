@@ -1005,13 +1005,16 @@ function clearSelection(): void {
  *   attribute
  */
 function valuesOf(id: string): string | undefined {
-  // the scanned knob is at the value the maps show, which is the state of a figure of one state
+  // the scanned knob of a live figure, which runs one state, is at the value the maps show; a
+  // panel and a map run the values of the scan, which their attribute `scan` names, so the value
+  // of the knob they are given does not move with the value the maps show and runs nothing
   const scan = activeScan.value
+  const figure = kindOf(heads.value.get(id)) === 'figure'
   const given = sharedKnobs.value
     .filter((one) => one.panels.some((panel) => panel.id === id))
     .map((one): [string, number] => [
       one.knob.id,
-      scan !== null && one.knob.id === scan.knob && scan.shown !== undefined
+      figure && scan !== null && one.knob.id === scan.knob && scan.shown !== undefined
         ? scan.shown
         : (ownValue(shared.value, one.knob.id) ?? one.knob.default),
     ])
@@ -2142,7 +2145,8 @@ onBeforeUnmount(() => {
             :axis="one.knob"
             :value="ownValue(shared, one.knob.id) ?? one.knob.default"
             :described-by="drivesId(one.knob)"
-            :disabled="switching || one.knob.id === activeScan?.knob"
+            :disabled="switching"
+            :scanned="one.knob.id === activeScan?.knob"
             :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
             @input="moveShared(one.knob, $event)"
             @change="moveShared(one.knob, $event)"

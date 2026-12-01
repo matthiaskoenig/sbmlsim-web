@@ -47,6 +47,10 @@ import {
 
 /** The value of the entry of the select of the stops which says the value is no stop. */
 const CUSTOM = 'custom'
+/** The value a select shows while the page scans its knob, which no value of a knob is. */
+const SCANNED = 'scanned'
+/** The text of the value of a slider while the page scans its knob, as wide as the value is. */
+const SCANNED_VALUE = 'scan'
 
 const props = defineProps({
   /** The knob. */
@@ -57,6 +61,12 @@ const props = defineProps({
   disabled: { type: Boolean, default: false },
   /** The id of a text which says what the control sets, none without. */
   describedBy: { type: String, default: undefined },
+  /**
+   * Whether the page scans the knob: the control takes no movement and shows that the knob is
+   * scanned in place of a value, since the figures draw every value of the scan and none of them
+   * is the value of the control.
+   */
+  scanned: { type: Boolean, default: false },
 })
 
 const emit = defineEmits<{
@@ -197,13 +207,14 @@ function key(event: KeyboardEvent): void {
           <select
             :id="stopsId()"
             class="knob-select"
-            :value="stopShown"
+            :value="props.scanned ? SCANNED : stopShown"
             :aria-label="stopsName()"
             :aria-describedby="props.describedBy"
-            :disabled="props.disabled"
+            :disabled="props.disabled || props.scanned"
             @change="say('change', $event)"
           >
-            <option v-if="stopShown === CUSTOM" :value="CUSTOM" disabled>custom</option>
+            <option v-if="props.scanned" :value="SCANNED" disabled>{{ SCANNED }}</option>
+            <option v-else-if="stopShown === CUSTOM" :value="CUSTOM" disabled>custom</option>
             <option v-for="stop of stops" :key="stop.label" :value="String(stop.value)">
               {{ stop.label }}
             </option>
@@ -217,15 +228,15 @@ function key(event: KeyboardEvent): void {
             :max="props.axis.max ?? 1"
             step="any"
             :value="props.value"
-            :aria-valuetext="valueText"
+            :aria-valuetext="props.scanned ? SCANNED : valueText"
             :aria-describedby="props.describedBy"
-            :disabled="props.disabled"
+            :disabled="props.disabled || props.scanned"
             @input="slide('input', $event)"
             @change="slide('change', $event)"
             @keydown="key($event)"
           />
           <output class="knob-value" :for="controlId()" aria-live="off">{{
-            shortNumber(props.value, KNOB_DIGITS)
+            props.scanned ? SCANNED_VALUE : shortNumber(props.value, KNOB_DIGITS)
           }}</output>
         </div>
       </template>
@@ -233,11 +244,12 @@ function key(event: KeyboardEvent): void {
         v-else
         :id="controlId()"
         class="knob-select"
-        :value="props.value"
+        :value="props.scanned ? SCANNED : props.value"
         :aria-describedby="props.describedBy"
-        :disabled="props.disabled"
+        :disabled="props.disabled || props.scanned"
         @change="say('change', $event)"
       >
+        <option v-if="props.scanned" :value="SCANNED" disabled>{{ SCANNED }}</option>
         <option v-for="choice of props.axis.choices" :key="choice.label" :value="choice.value">
           {{ choice.label }}
         </option>

@@ -74,6 +74,21 @@ function mapAnswer(flow: number, missing: string[] = []): SimulateResponse {
   }
 }
 
+/** The answer of a map run over a grid of flows: a row of every flow, as `mapAnswer` of each. */
+function gridAnswer(flows: number[]): SimulateResponse {
+  const rows = flows.map((flow) => mapAnswer(flow, missingTargets))
+  const first = rows[0] ?? mapAnswer(1)
+  return {
+    ...first,
+    spec_hash: `hash-${flows.join('-')}`,
+    dims: [{ id: 'flow', label: 'flow', unit: 'ml/min', values: flows }],
+    curves: Object.fromEntries(
+      Object.keys(first.curves).map((id) => [id, rows.map((one) => one.curves[id]?.[0] ?? [])]),
+    ),
+    status: { ok: true, points: flows.length, failed: [] },
+  }
+}
+
 /** The answer of a live figure of the tests: every element a line of the inflow oxygen. */
 function liveAnswer(o2: number): LiveSimulateResponse {
   const elements: LiveSimulateResponse['elements'] = {}
@@ -119,10 +134,16 @@ function answer(url: string, init: RequestInit): Promise<Response> {
   const respond = (body: unknown): Response =>
     new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } })
   if (path.startsWith('/api/models/lobule/maps/lobule/simulate')) {
-    const body = JSON.parse(init.body as string) as { values: Record<string, number> }
+    const body = JSON.parse(init.body as string) as {
+      values: Record<string, number>
+      grid?: Record<string, number[]>
+    }
     simulations.push(body)
     const flow = body.values.flow ?? 1
-    const reply = (): Response => respond(mapAnswer(flow, missingTargets))
+    // a grid of the flow is a row of every value, as the endpoint answers a scan of the page
+    const flows = body.grid?.flow
+    const reply = (): Response =>
+      respond(flows === undefined ? mapAnswer(flow, missingTargets) : gridAnswer(flows))
     if (!holding) {
       return Promise.resolve(reply())
     }
@@ -520,10 +541,8 @@ describe('a map of a scan of the page', () => {
 
   it('runs every value, shows the one the scan names and draws the zone at every value', async () => {
     const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
-    // one run of one state per value of the scan
-    expect(simulations.map((one) => (one as { values: { flow: number } }).values.flow)).toEqual([
-      0.5, 2,
-    ])
+    // one request of a grid of the values of the scan, every other knob at its value
+    expect(simulations).toEqual([{ values: { o2_in: 0.2 }, grid: { flow: [0.5, 2] } }])
     // the maps show the second value, on a scale over the runs of both
     const values = (flow: number): number[] =>
       MAP.readouts[0]?.targets.flatMap((_, k) => TIMES.map((row) => valueOf(k, row, flow) ?? 0)) ??
@@ -541,7 +560,7 @@ describe('a map of a scan of the page', () => {
     // another value shown is no run, the runs of the scan hold it
     element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
     await settled()
-    expect(simulations).toHaveLength(2)
+    expect(simulations).toHaveLength(1)
     expect(root(element).querySelector('.scan-at')?.textContent).toBe('0.5 ml/min')
   })
 })

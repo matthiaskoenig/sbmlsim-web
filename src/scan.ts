@@ -12,7 +12,7 @@
  */
 
 import type { PageScan, PanelAxis } from './contract'
-import { NO_UNITS, knobValueText, shortNumber } from './knob'
+import { NO_UNITS, knobValueText, shortNumber, validValue } from './knob'
 
 /** The significant digits a value of a scan is written with. */
 const SCAN_DIGITS = 4
@@ -184,6 +184,45 @@ export function scanAttribute(text: string | undefined): ScanAttribute {
       typeof shown === 'number' && values.includes(shown)
         ? { ...scan, shown }
         : { ...scan, shown: values[0] ?? 0 },
+  }
+}
+
+/**
+ * Get the scan a part of a page runs: the scan of its attribute over a knob the part declares,
+ * with the values that knob takes, each with its colour and its text.
+ *
+ * It is the one rule of a panel and of a map panel of which values of a scan they run: a scan of
+ * a knob the part does not declare, and one of no value the knob takes, is none, and a value the
+ * knob does not take is left out with its colour and its text. The value the scan shows is the
+ * one the attribute names where it is run, else the first value which is.
+ *
+ * @param read what the attribute `scan` of the part says (`scanAttribute`)
+ * @param axes the knobs the part declares
+ * @returns the scan, `null` for none
+ */
+export function scanOf(read: ScanAttribute, axes: PanelAxis[]): ScanState | null {
+  if (read.kind !== 'given') {
+    return null
+  }
+  const knob = axes.find((one) => one.id === read.scan.knob)
+  if (knob === undefined) {
+    return null
+  }
+  const kept = read.scan.values
+    .map((value, index) => ({ value, index }))
+    .filter((one) => validValue(knob, one.value))
+  const values = kept.map((one) => one.value)
+  const first = values[0]
+  if (first === undefined) {
+    return null
+  }
+  const asked = read.scan.shown
+  return {
+    knob: knob.id,
+    values,
+    shares: kept.map((one) => read.scan.shares[one.index] ?? 0),
+    labels: kept.map((one) => read.scan.labels[one.index] ?? ''),
+    shown: asked !== undefined && values.includes(asked) ? asked : first,
   }
 }
 

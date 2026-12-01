@@ -202,7 +202,7 @@ import {
 } from './knob'
 import { canvasMeasure, fontOf, probeFont, whenFontArrives } from './measure'
 import { pkOf } from './pk'
-import { scanAttribute } from './scan'
+import { scanAttribute, scanOf } from './scan'
 import type { ScanState } from './scan'
 import type { PkParameters } from './pk'
 import { figureTitle, plotGeometry, plotSvg, seriesColour, shareColour, tableMeasure } from './plot'
@@ -947,28 +947,7 @@ const scanRead = computed(() => scanAttribute(props.scan))
  * The scan the panel runs, `null` for none: the scan of the attribute where the panel declares
  * its knob, with the values that knob takes, each with its colour and its text.
  */
-const scanned = computed<ScanState | null>(() => {
-  const read = scanRead.value
-  if (read.kind !== 'given') {
-    return null
-  }
-  const knob = axes.value.find((one) => one.id === read.scan.knob)
-  if (knob === undefined) {
-    return null
-  }
-  const kept = read.scan.values
-    .map((value, index) => ({ value, index }))
-    .filter((one) => validValue(knob, one.value))
-  if (kept.length === 0) {
-    return null
-  }
-  return {
-    knob: knob.id,
-    values: kept.map((one) => one.value),
-    shares: kept.map((one) => read.scan.shares[one.index] ?? 0),
-    labels: kept.map((one) => read.scan.labels[one.index] ?? ''),
-  }
-})
+const scanned = computed<ScanState | null>(() => scanOf(scanRead.value, axes.value))
 
 /** The knob and the values of the scan the panel runs, which a run is of; empty for none. */
 const scanKey = computed<string>(() => {

@@ -3108,6 +3108,57 @@ describe('the scan of a page', () => {
     expect(scanOf(element, 'panelB')).toBeNull()
   })
 
+  it('runs no map again when the maps show another value, which is a value of its runs', async () => {
+    declared = scanning()
+    kindsOf = { panelB: 'map' }
+    const element = await shell({ page: 'pageB' })
+    await pick(element, 'knobA')
+    const map = part(element, '[panel="panelB"]')
+    const values = map.getAttribute('values')
+    const maps = part(element, 'select[name="scan-shown"]') as HTMLSelectElement
+    maps.value = '1'
+    maps.dispatchEvent(new Event('change'))
+    await settled()
+    // the map is given the value it shows in its scan, and the values of its knobs as they were,
+    // so it runs nothing: the values of the scan are all in the run it has
+    expect(JSON.parse(map.getAttribute('scan') ?? '{}')).toMatchObject({ shown: 1 })
+    expect(map.getAttribute('values')).toBe(values)
+  })
+
+  it('draws a scan of more values than a legend lists as a colour bar', async () => {
+    const values = Array.from({ length: 11 }, (_, index) => index / 10)
+    const given = app()
+    declared = {
+      ...given,
+      pages: given.pages.map((page) =>
+        page.id === 'pageB' ? { ...page, scan: [{ knob: 'knobA', values }] } : page,
+      ),
+    }
+    const element = await shell({ page: 'pageB' })
+    await pick(element, 'knobA')
+    const bar = part(element, '.scan-legend:not(.hidden) .scan-bar')
+    expect(
+      element.shadowRoot.querySelectorAll('.scan-legend:not(.hidden) .scan-chip'),
+    ).toHaveLength(0)
+    // a band of the colour of every value, from the first to the last
+    expect(bar.querySelectorAll('.scan-band')).toHaveLength(11)
+    expect(
+      [...inside(bar, '.scan-ends').querySelectorAll('span')].map((one) => one.textContent.trim()),
+    ).toEqual(['0 mg', '11 values', '1 mg'])
+    expect(bar.getAttribute('aria-label')).toBe('11 values of knob A')
+  })
+
+  it('says the control of the scanned knob is scanned, in place of a value no figure draws', async () => {
+    declared = scanning()
+    const element = await shell({ page: 'pageB' })
+    expect(part(element, '.knobs .knob-value').textContent.trim()).toBe('1')
+    await pick(element, 'knobA')
+    expect(part(element, '.knobs .knob-value').textContent.trim()).toBe('scan')
+    expect((part(element, '#knob-knobA') as HTMLInputElement).disabled).toBe(true)
+    await pick(element, '')
+    expect(part(element, '.knobs .knob-value').textContent.trim()).toBe('1')
+  })
+
   it('gives a map the scan and a live figure the value the maps show', async () => {
     declared = scanning()
     kindsOf = { panelC: 'figure' }

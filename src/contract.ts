@@ -403,7 +403,7 @@ export interface SimulateRequest {
   values?: Record<string, number>
   /**
    * The points of a knob of the grid by its id: a count, whose values are the ones a grid over
-   * the knob runs, or the values themselves, e.g. the values of a scan of a page (sbmlsim 0.61
+   * the knob runs, or the values themselves, e.g. the values of a scan of a page (sbmlsim 0.62
    * and sbmlsim-core 0.56); a knob of the grid takes no value.
    */
   grid?: Record<string, number | number[]>
@@ -612,7 +612,7 @@ export interface AppPage {
   shown?: string[]
   /**
    * The knobs of the page a reader may scan, one at a time, with the values each runs over;
-   * absent, as for a page without a scan and from a service before sbmlsim 0.61, is none.
+   * absent, as for a page without a scan and from a service before sbmlsim 0.62, is none.
    */
   scan?: PageScan[]
 }

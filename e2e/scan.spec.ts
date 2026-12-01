@@ -99,18 +99,54 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await shell(page).getByRole('button', { name: 'Lobule', exact: true }).click()
       const map = shell(page).locator('sbmlsim-map-panel')
       await expect(map.locator('[data-element="o2-map"] [data-index]')).toHaveCount(20)
+      // the requests of the map from here on: a scan is one request of a grid of its values
+      const mapRuns: string[] = []
+      page.on('request', (request) => {
+        if (request.url().endsWith('/maps/lobule/simulate')) {
+          mapRuns.push(request.postData() ?? '')
+        }
+      })
       await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
       await expect(map.locator('.scan-at')).toHaveText('0.5 ml/min')
       const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
       await expect(scanLines(zones)).toHaveCount(9)
-      // the maps show another value of the same runs
+      expect(mapRuns).toHaveLength(1)
+      expect(JSON.parse(mapRuns[0] ?? '{}')).toMatchObject({ grid: { flow: [0.5, 1, 2] } })
+      // the maps show another value of the same runs, without a request
       await shell(page).getByRole('combobox', { name: 'maps at' }).selectOption('2')
       await expect(map.locator('.scan-at')).toHaveText('2 ml/min')
+      expect(mapRuns).toHaveLength(1)
       // a zone draws its curves at every value of the scan
       await map.locator('[data-element="o2-map"] [data-polygon="z12"]').focus()
       await page.keyboard.press('Enter')
       await expect(map.locator('[data-element^="zone-[O2_z12]-"]')).toHaveCount(3)
       expect(await scrollsSideways(page)).toBe(false)
+    })
+
+    test('draws a scan of twelve values as a colour bar, the card holding still', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 1000 })
+      await page.goto('/demo/lobule.html')
+      await shell(page).getByRole('button', { name: 'Lobule', exact: true }).click()
+      const map = shell(page).locator('sbmlsim-map-panel')
+      await expect(map.locator('[data-element="o2-map"] [data-index]')).toHaveCount(20)
+      const before = await cardBox(page)
+      await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('o2_in')
+      const bar = shell(page).locator('.scan-legend:not(.hidden) .scan-bar')
+      await expect(bar.locator('.scan-band')).toHaveCount(12)
+      await expect(bar.locator('.scan-ends > span')).toHaveText([
+        '0.05 mmol/l',
+        '12 values',
+        '0.4 mmol/l',
+      ])
+      const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
+      await expect(scanLines(zones)).toHaveCount(36)
+      expect(await cardBox(page)).toEqual(before)
+      expect(await scrollsSideways(page)).toBe(false)
+      expect(
+        await smallestText(shell(page).locator('[part="settings-scan"]')),
+      ).toBeGreaterThanOrEqual(LEAST_TEXT)
     })
   })
 }

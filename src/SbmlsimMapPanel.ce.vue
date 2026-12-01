@@ -52,7 +52,7 @@ import { DEFAULT_TIMEOUT, FAILURE_MESSAGES, PanelClient, failureKind } from './c
 import type { FailureKind } from './client'
 import type { ColorScale, MapDeclaration, PanelAxis, SimulateResponse } from './contract'
 import KnobControl from './KnobControl.ce.vue'
-import { drawableKnob, keepControlKeys, knobLabel, ownValue, sameValue, validValue } from './knob'
+import { drawableKnob, keepControlKeys, knobLabel, ownValue, sameValue } from './knob'
 import {
   NARROW,
   SPEEDS,
@@ -78,7 +78,7 @@ import {
   runItems,
 } from './part'
 import { seriesColour, shareColour } from './plot'
-import { scanAttribute } from './scan'
+import { scanAttribute, scanOf } from './scan'
 import type { ScanState } from './scan'
 import { PICK_EVENT, adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
@@ -224,33 +224,7 @@ const run = computed<MapRun | null>(() => {
 })
 
 /** The scan the map runs, `null` for none: the one of the attribute over a knob the map declares. */
-const scanned = computed<ScanState | null>(() => {
-  const read = scanAttribute(props.scan)
-  if (read.kind !== 'given') {
-    return null
-  }
-  const knob = axes.value.find((one) => one.id === read.scan.knob)
-  if (knob === undefined) {
-    return null
-  }
-  const kept = read.scan.values
-    .map((value, index) => ({ value, index }))
-    .filter((one) => validValue(knob, one.value))
-  if (kept.length === 0) {
-    return null
-  }
-  const values = kept.map((one) => one.value)
-  return {
-    knob: knob.id,
-    values,
-    shares: kept.map((one) => read.scan.shares[one.index] ?? 0),
-    labels: kept.map((one) => read.scan.labels[one.index] ?? ''),
-    shown:
-      read.scan.shown !== undefined && values.includes(read.scan.shown)
-        ? read.scan.shown
-        : (values[0] ?? 0),
-  }
-})
+const scanned = computed<ScanState | null>(() => scanOf(scanAttribute(props.scan), axes.value))
 
 /** The knob and the values of the scan, which the runs are of; empty for none. */
 const scanKey = computed<string>(() =>
@@ -620,23 +594,39 @@ async function simulate(): Promise<void> {
   try {
     const values = requestValues(axes.value, hosted.value, own.value)
     const variant = props.variant === '' ? {} : { variant: props.variant }
-    // a scan runs the map once per value, every run of one state as a map runs it
+    // a scan is one request of a grid of its values over its knob, a row per value, as a panel
+    // runs it; every other knob at the value it has
     const scan = scanned.value
-    const states =
-      scan === null ? [values] : scan.values.map((value) => ({ ...values, [scan.knob]: value }))
-    const answers = await Promise.all(
-      states.map((state) =>
-        client.value.simulateMap(
-          props.model,
-          props.panel,
-          { values: state, ...variant },
-          controller.signal,
-        ),
-      ),
-    )
+    const body =
+      scan === null
+        ? { values, ...variant }
+        : {
+            values: Object.fromEntries(
+              Object.entries(values).filter(([knob]) => knob !== scan.knob),
+            ),
+            grid: { [scan.knob]: [...scan.values] },
+            ...variant,
+          }
+    const ran = await client.value.simulateMap(props.model, props.panel, body, controller.signal)
     if (flight !== controller) {
       return
     }
+    // the run of every value of a scan, one row each of every curve
+    const answers =
+      scan === null
+        ? [ran]
+        : scan.values.map((_, index): SimulateResponse => ({
+            ...ran,
+            dims: [],
+            curves: Object.fromEntries(
+              Object.entries(ran.curves).map(([id, rows]) => [id, [rows[index] ?? []]]),
+            ),
+            status: {
+              ok: !ran.status.failed.includes(index),
+              points: 1,
+              failed: ran.status.failed.includes(index) ? [0] : [],
+            },
+          }))
     const picked = scan === null ? 0 : Math.max(0, scan.values.indexOf(scan.shown ?? Number.NaN))
     const one = answers[picked] ?? answers[0]
     if (one === undefined) {

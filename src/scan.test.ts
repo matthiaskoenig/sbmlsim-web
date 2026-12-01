@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PanelAxis } from './contract'
-import { scanAttribute, scanLabel, scanShares, scanState, scanText } from './scan'
+import { scanAttribute, scanLabel, scanOf, scanShares, scanState, scanText } from './scan'
 
 /** A range knob of a unit with named stops, the creatinine clearance of the HCTZ demo. */
 const CLEARANCE: PanelAxis = {
@@ -100,6 +100,34 @@ describe('the attribute `scan`', () => {
         labels: ['1', '2.5', '4'],
         shown: 1,
       },
+    })
+  })
+})
+
+describe('the scan a part runs', () => {
+  const given = scanState({ knob: 'crcl', values: [110, 75, 20] }, CLEARANCE, undefined, 75)
+
+  it('is the scan of its attribute over a knob it declares', () => {
+    expect(scanOf({ kind: 'given', scan: given }, [DOSE, CLEARANCE])).toEqual(given)
+  })
+
+  it('is none without a scan, of a knob it does not declare or of no value its knob takes', () => {
+    expect(scanOf({ kind: 'absent' }, [CLEARANCE])).toBeNull()
+    expect(scanOf({ kind: 'malformed', reason: 'is no JSON' }, [CLEARANCE])).toBeNull()
+    expect(scanOf({ kind: 'given', scan: given }, [DOSE])).toBeNull()
+    const outside = { ...given, values: [500, 600], shares: [0, 1], labels: ['a', 'b'] }
+    expect(scanOf({ kind: 'given', scan: outside }, [CLEARANCE])).toBeNull()
+  })
+
+  it('leaves out a value its knob does not take, with its colour and its text', () => {
+    const some = { ...given, values: [110, 500, 20], shown: 500 }
+    expect(scanOf({ kind: 'given', scan: some }, [CLEARANCE])).toEqual({
+      knob: 'crcl',
+      values: [110, 20],
+      shares: [0, 1],
+      labels: [given.labels[0], given.labels[2]],
+      // a value shown which is left out shows the first value which is run
+      shown: 110,
     })
   })
 })

@@ -87,23 +87,6 @@ function colourOf(scan: ScanChoice, index: number): string {
   return shareColour(scanShares(scan.values.length)[index] ?? 0)
 }
 
-/**
- * The colours of the bar of a scan of more values than a legend lists, one band per value.
- *
- * @param scan the scan
- * @returns the `linear-gradient` of the bands, hard stops between them
- */
-function barOf(scan: ScanChoice): string {
-  const count = scan.values.length
-  const bands = scan.values.map((_, index) => {
-    const from = (index / count) * 100
-    const to = ((index + 1) / count) * 100
-    const colour = colourOf(scan, index)
-    return `${colour} ${from.toFixed(2)}% ${to.toFixed(2)}%`
-  })
-  return `linear-gradient(to right, ${bands.join(', ')})`
-}
-
 /** The values the maps may show: the ones of the scan which is on that are on. */
 const showable = computed<{ value: number; label: string }[]>(() => {
   const scan = drawn.value
@@ -212,7 +195,14 @@ function toggle(scan: ScanChoice, value: number): void {
           role="img"
           :aria-label="`${one.values.length} values of ${one.knob.label}`"
         >
-          <span class="scan-gradient" :style="{ background: barOf(one) }"></span>
+          <span class="scan-gradient">
+            <span
+              v-for="(value, index) of one.values"
+              :key="value"
+              class="scan-band"
+              :style="{ background: colourOf(one, index) }"
+            ></span>
+          </span>
           <span class="scan-ends">
             <span>{{ one.labels[0] }}</span>
             <span>{{ one.values.length }} values</span>
@@ -362,9 +352,16 @@ function toggle(scan: ScanChoice, value: number): void {
   width: min(100%, 320px);
 }
 
+/* a band of the colour of every value, in the order of the scan */
 .scan-gradient {
+  display: flex;
+  overflow: hidden;
   height: 10px;
   border-radius: 2px;
+}
+
+.scan-band {
+  flex: 1 1 0;
 }
 
 .scan-ends {
