@@ -619,14 +619,79 @@ describe('plotSvg', () => {
       return Math.max(...ys)
     }
     // a column of ten labels of two lines each does not fit the plot box, so
-    // every entry is written on one line and cut
-    const full = plotSvg(columnLegend([], { height: 300 }))
+    // every entry is written on one line and cut; the labels differ at their
+    // start, so the cut at their end keeps them apart and the column stays
+    const apart = FILLERS.map(
+      (_, index) => `level ${String(index + 1)} of the hydrochlorothiazide plasma concentration`,
+    )
+    const full = plotSvg(columnLegend(apart, { height: 300 }))
+    expect(full).not.toContain('class="legend below"')
     expect(bottom(full)).toBeLessThanOrEqual(300 - 42)
     expect(lines(full)).toEqual(Array.from({ length: 10 }, () => 1))
     expect(texts(full).some((one) => one.endsWith('…'))).toBe(true)
     // where the column is tall enough the same labels wrap onto two lines
     const tall = plotSvg(columnLegend([]))
     expect(lines(tall)).toEqual(Array.from({ length: 10 }, () => 2))
+  })
+
+  /** The curves of the kidney of the HCTZ body model, which share their start in pairs. */
+  const KIDNEY = ['plasma', 'interstitium', 'cells', 'interstitium unbound', 'cells unbound']
+
+  /** A figure of curves of `labels` in one unit, `width` by `height`. */
+  function curves(labels: string[], width: number, height: number): PlotSpec {
+    return spec(labels.length, {
+      width,
+      height,
+      yLabel: 'concentration',
+      series: labels.map((label, index) => ({ ...series(index + 1), label, unit: 'µM' })),
+      measure: chromeLike,
+    })
+  }
+
+  it('puts a legend below the plot where its column would cut two labels to one text (#40)', () => {
+    // the kidney of the body figure at 1440 px beside the liver: its column of
+    // a third of the width cut `interstitium` and `interstitium unbound` to
+    // `interstiti…`, while the band below the plot writes every label whole
+    for (const measure of [tableMeasure, chromeLike]) {
+      const one = { ...curves(KIDNEY, 254, 178), measure }
+      expect(plotSvg(one)).toContain('class="legend below"')
+      expect(legendEntries(plotSvg(one))).toEqual(KIDNEY)
+      // the column is counted at three quarters of its plot
+      const [column] = marginFits(one)
+      expect(column?.worth).toBeCloseTo((column?.area ?? 0) * 0.75)
+    }
+    // where the column is the larger plot by less than a third, the band wins
+    // on the worth of the column alone
+    const close = { ...curves(KIDNEY, 240, 178), measure: tableMeasure }
+    const [column, band] = marginFits(close)
+    expect(column?.area ?? 0).toBeGreaterThan(band?.area ?? 0)
+    expect(plotSvg(close)).toContain('class="legend below"')
+  })
+
+  it('cuts labels which share their start in their middle where the column stays', () => {
+    // ten curves whose band cannot be drawn in a figure this short keep the
+    // column, where a cut at the end would leave ten times one start
+    const labels = FILLERS.map(
+      (_, index) => `hydrochlorothiazide in the ${String(index + 1)}th organ`,
+    )
+    const svg = plotSvg(curves(labels, 480, 160))
+    expect(svg).not.toContain('class="legend below"')
+    const written = legendEntries(svg)
+    expect(written).toHaveLength(10)
+    expect(new Set(written).size).toBe(10)
+    for (const [index, one] of written.entries()) {
+      // the start and the end of the label, around an ellipsis
+      expect(one).toMatch(/^hydro.*….*organ$/)
+      expect(one).toContain(`${String(index + 1)}th`.slice(-3))
+    }
+  })
+
+  it('cuts no label in its middle which a cut at its end keeps apart', () => {
+    const labels = FILLERS.map((_, index) => `${String(index + 1)} hydrochlorothiazide in an organ`)
+    const svg = plotSvg(curves(labels, 480, 160))
+    for (const one of legendEntries(svg)) {
+      expect(one.endsWith('…') || !one.includes('…')).toBe(true)
+    }
   })
 
   it('spaces the entries of a legend by the lines they wrap to, so none overlaps', () => {
@@ -1267,19 +1332,39 @@ describe('the label of an axis', () => {
     expect(lines[1]?.endsWith('[mM]')).toBe(true)
   })
 
-  it('reads a label whole on two lines where its measured width fits', () => {
+  it('reads a y label on one line past the ends of a low plot, as far as the figure holds it', () => {
     // `anti-Xa activity [ng/ml]` beside the plot of a 316 px figure under the
-    // band of its studies: the words are 78 px wide in the table and in
-    // Chrome, which two lines of the height of the plot hold, while the 0.55 em
-    // a character the renderer once guessed made them 106 px and cut the label
+    // band of its studies, which leaves the plot lower than the label is long:
+    // the label runs along the margin left of the plot past its ends, where
+    // nothing else is drawn, and stays inside the figure
     for (const measure of [tableMeasure, chromeLike]) {
-      const lines = labelLines(plotSvg({ ...antiXa(316), measure }), false)
+      const svg = plotSvg({ ...antiXa(316), measure })
+      expect({ measure: measure.name, lines: labelLines(svg, false) }).toEqual({
+        measure: measure.name,
+        lines: ['anti-Xa activity [ng/ml]'],
+      })
+      const box = plotGeometry({ ...antiXa(316), measure }).box
+      const long = measure('anti-Xa activity [ng/ml]', 12)
+      expect(long).toBeGreaterThan(box.y1 - box.y0)
+      const centre = Number(/class="axis-label"[^>]*\sy="([^"]*)" transform="rotate/.exec(svg)?.[1])
+      expect(centre - long / 2).toBeGreaterThanOrEqual(8 - 0.5)
+      expect(centre + long / 2).toBeLessThanOrEqual(200 - 8 + 0.5)
+    }
+  })
+
+  it('reads a label whole on two lines where its measured width fits', () => {
+    // the same label in a figure of 120 px, which no line holds whole: the
+    // words are 78 px wide in the table and in Chrome, which two lines of the
+    // height of the figure hold, while the 0.55 em a character the renderer
+    // once guessed made them 106 px and cut the label
+    for (const measure of [tableMeasure, chromeLike]) {
+      const lines = labelLines(plotSvg({ ...antiXa(316, 120), measure }), false)
       expect({ measure: measure.name, lines }).toEqual({
         measure: measure.name,
         lines: ['anti-Xa activity', '[ng/ml]'],
       })
     }
-    const guessed = labelLines(plotSvg({ ...antiXa(316), measure: estimate }), false)
+    const guessed = labelLines(plotSvg({ ...antiXa(316, 120), measure: estimate }), false)
     expect(guessed).toEqual(['anti-Xa', '\u2026[ng/ml]'])
   })
 
@@ -1885,10 +1970,13 @@ describe('the measure of the text', () => {
     const boxes = [narrow, tableMeasure, wide].map(
       (measure) => plotGeometry({ ...urine(316), measure }).box,
     )
-    expect(boxes[0]).not.toEqual(boxes[1])
+    // the y label is on one line under each, so the narrow measure and the
+    // table pack the same box and the wide one another
+    expect(boxes[0]).not.toEqual(boxes[2])
     expect(boxes[1]).not.toEqual(boxes[2])
-    // a wider font needs more room for the lines of its labels
-    expect(boxes[2]?.x0 ?? 0).toBeGreaterThan(boxes[0]?.x0 ?? 0)
+    // a wider font needs more room for its labels: it packs the legend of
+    // the studies into a column, where the narrow one packs it into a band
+    expect(boxes[2]?.x1 ?? 0).toBeLessThan(boxes[0]?.x1 ?? 0)
   })
 
   it('wraps a label by the measure and not by a guess of its characters', () => {
@@ -1905,8 +1993,8 @@ describe('the measure of the text', () => {
     }
     expect(lines(tableMeasure)).toEqual([label])
     expect(lines((text, size) => tableMeasure(text, size) * 2)).toEqual([
-      'time after the',
-      'first dose [h]',
+      'time after the first',
+      'dose [h]',
     ])
   })
 
@@ -2080,12 +2168,14 @@ describe('the choice of the legend', () => {
   const tall: number[] = []
 
   it.each(BOX_SWEEPS)(
-    'draws the larger of the boxes it can draw and follows no other rule, $label',
+    'draws the box of the larger worth it can draw and follows no other rule, $label',
     ({ y }) => {
       // the larger of two boxes loses no more plot to a change of the content
       // than the layout which loses more, so one row more never halves a plot,
       // which a cap on the share of the height a band takes did: it threw away a
-      // band which still left the larger plot
+      // band which still left the larger plot. The worth of a box is its area,
+      // and a column which cuts two labels which differ to one text counts at
+      // half of it (`CLASH_WORTH`), which the arms of a study do in a narrow one
       const problems: string[] = []
       let count = 0
       for (const studies of [[], ['Beermann 1976'], STUDIES, ARMS]) {
@@ -2093,8 +2183,9 @@ describe('the choice of the legend', () => {
           for (const height of [120, 200, 300]) {
             const one = { ...figure(width, height, [0, 143000], y, studies), measure: chromeLike }
             const fits = marginFits(one)
-            const best = Math.max(...fits.filter((fit) => fit.candidate).map((fit) => fit.area))
-            if (Math.abs(drawnArea(one) - best) > 1e-6) {
+            const candidates = fits.filter((fit) => fit.candidate)
+            const best = candidates.reduce((most, fit) => (fit.worth > most.worth ? fit : most))
+            if (Math.abs(drawnArea(one) - best.area) > 1e-6) {
               problems.push(
                 `${String(y)} ${String(studies.length)} ${String(width)}x${String(height)}`,
               )

@@ -33,10 +33,14 @@
  *   the two leaves the larger plot box, so a figure which grows never loses
  *   plot at a width where the two trade places; it is laid out over the
  *   legends it may show (`declaredLegends`) and drawn with the one it has, so
- *   an entry which comes and goes does not move the box either,
- * - the label of an axis wraps at its words onto at most `AXIS_LINES` lines of
- *   the length of that axis, which is `_fit_margins` and `_wrap_label` of
- *   `sbmlsim.plot.serialization_matplotlib`; the margin of the figure grows by
+ *   an entry which comes and goes does not move the box either; a column which
+ *   would cut two labels which differ to one text counts at `CLASH_WORTH` of
+ *   its plot, and where it still wins it cuts them in their middle,
+ * - the x label wraps at its words onto at most `AXIS_LINES` lines of the
+ *   length of its axis, the y label onto lines of the height of the figure,
+ *   along the margin left of the plot (`yLabelRoom`), which is `_fit_margins`
+ *   and `_wrap_label` of `sbmlsim.plot.serialization_matplotlib` but for the
+ *   length of the y label; the margin of the figure grows by
  *   the lines it takes and by what the tick labels of either axis need beyond
  *   it,
  * - a line takes its colour from the colour map at its position, viridis over
@@ -349,6 +353,13 @@ const BOTTOM = 42
  * the height of the plot, keeps its column either way.
  */
 const COLUMN_SHARE = 0.35
+
+/**
+ * The share of its plot a legend beside the plot is counted at where it cuts
+ * two labels which differ to one text (`sideClashes`): the band below the plot
+ * wins while it leaves the plot more than this share of the plot of the column.
+ */
+const CLASH_WORTH = 0.75
 /** The units of an em of the advance widths of `ADVANCES`. */
 const UNITS_PER_EM = 2048
 /**
@@ -1028,6 +1039,73 @@ function fittingLabel(label: string, room: number, fontSize: number, measure: Te
   const characters = charactersOf(label)
   const kept = fittingStart(characters, room, fontSize, measure, ELLIPSIS)
   return characters.slice(0, kept).join('') + ELLIPSIS
+}
+
+/**
+ * Cut a label to the room it has, keeping its start and its end.
+ *
+ * @param label the label
+ * @param room the pixels it has
+ * @param fontSize the size of its font in pixels
+ * @param measure the measure of the figure
+ * @returns the label where it fits, else the longest start and end of it which
+ *   fit around an ellipsis, the end as long as the start or one character
+ *   longer; nothing at all where not even the ellipsis fits
+ */
+function middleCutLabel(
+  label: string,
+  room: number,
+  fontSize: number,
+  measure: TextMeasure,
+): string {
+  if (fits(label, room, fontSize, measure)) {
+    return label
+  }
+  if (!fits(ELLIPSIS, room, fontSize, measure)) {
+    return ''
+  }
+  const characters = charactersOf(label)
+  for (let kept = characters.length - 1; kept > 0; kept -= 1) {
+    const end = Math.ceil(kept / 2)
+    const cut =
+      characters.slice(0, kept - end).join('') +
+      ELLIPSIS +
+      characters.slice(characters.length - end).join('')
+    if (fits(cut, room, fontSize, measure)) {
+      return cut
+    }
+  }
+  return ELLIPSIS
+}
+
+/**
+ * Cut the labels of a legend to the room each has, so that labels which differ
+ * stay apart.
+ *
+ * A label is cut at its end first (`fittingLabel`), which keeps the words it
+ * starts with. Labels of one figure often share their start, `interstitium` and
+ * `interstitium unbound`, and are told apart by their end, which that cut
+ * drops: two labels whose cuts read the same are cut in their middle instead,
+ * which keeps the start and the end of each.
+ *
+ * @param labels the labels, in their order
+ * @param room the pixels each label has
+ * @param fontSize the size of its font in pixels
+ * @param measure the measure of the figure
+ * @returns the cut labels, in the order of `labels`
+ */
+function legibleLabels(
+  labels: string[],
+  room: (index: number) => number,
+  fontSize: number,
+  measure: TextMeasure,
+): string[] {
+  const cuts = labels.map((one, index) => fittingLabel(one, room(index), fontSize, measure))
+  return cuts.map((cut, index) =>
+    cuts.some((other, at) => at !== index && other === cut && labels[at] !== labels[index])
+      ? middleCutLabel(labels[index] ?? '', room(index), fontSize, measure)
+      : cut,
+  )
 }
 
 /**
@@ -1886,6 +1964,7 @@ function markersOf(points: Points, colour: string, shape: MarkerShape, x: Axis, 
  * @param room the pixels the margin of the axis has, which is where its label
  *   and its tick labels are written
  * @param type the lettering of the figure
+ * @param height the height of the figure, which the y label is kept inside
  * @returns the group of the axis
  */
 function axisGroup(
@@ -1895,6 +1974,7 @@ function axisGroup(
   lines: string[],
   room: number,
   type: Lettering,
+  height = Infinity,
 ): string {
   const labels = tickLabels(axis.ticks)
   const line = horizontal
@@ -1950,7 +2030,15 @@ function axisGroup(
       return tag('g', { class: 'tick' }, `${mark}${written}`)
     })
     .join('')
-  const middle = horizontal ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2
+  // the y label is centred on the plot, and one which is longer than the plot
+  // is high reaches past its ends into the margin left of the plot, which
+  // nothing else is drawn in, as far as the figure leaves it (`yLabelRoom`):
+  // it is moved from the centre where an end would leave the figure
+  const reach = horizontal
+    ? 0
+    : Math.max(0, ...lines.map((one) => type.measure(one, type.label))) / 2
+  const centre = horizontal ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2
+  const middle = horizontal ? centre : Math.max(PAD + reach, Math.min(height - PAD - reach, centre))
   // a label which is longer than its axis wraps at its words onto the lines the
   // margin was grown for, and the last of them is cut with an ellipsis in front
   // of it, which keeps the unit at its end: the unit is what a reader cannot
@@ -2089,9 +2177,18 @@ function legendGroup(
     return ''
   }
   let at = y
+  // labels on one line are cut together, so two which differ are never cut to one text
+  const cut = wrap
+    ? []
+    : legibleLabels(
+        entries.map((entry) => entry.label),
+        () => room,
+        type.small,
+        type.measure,
+      )
   const rows = entries
-    .map((entry) => {
-      const lines = legendLines(entry.label, room, wrap, type)
+    .map((entry, index) => {
+      const lines = wrap ? legendLines(entry.label, room, true, type) : [cut[index] ?? '']
       const written = legendEntry(entry, x, at, lines, type)
       at += type.row + (lines.length - 1) * type.legendLine
       return written
@@ -2135,19 +2232,37 @@ function belowLegendGroup(
   if (rows.length === 0) {
     return ''
   }
+  // the labels are cut to the row as if it started where the plot starts, each
+  // to the room the labels before it in its row leave
+  const rooms = rows.map((row) => {
+    let end = x
+    return row.map((entry) => {
+      const left = x + room - end - SWATCH - LABEL_GAP * 2
+      const label = fittingLabel(entry.label, left, type.small, type.measure)
+      end += entryRoom({ ...entry, label }, type) + COLUMN_GAP
+      return left
+    })
+  })
+  // and together, so two labels which differ are never cut to one text. Only a
+  // label longer than a whole row is cut, which is alone in its row
+  // (`legendRows`), so no label after it in the row depends on its width
+  const flat = rows.flat()
+  const flatRooms = rooms.flat()
+  const cut = legibleLabels(
+    flat.map((entry) => entry.label),
+    (index) => flatRooms[index] ?? 0,
+    type.small,
+    type.measure,
+  )
+  let next = 0
   const written = rows
     .map((row, index) => {
-      // the labels are cut to the row as if it started where the plot starts,
-      // and the row is centred by what is written of them, so a row which is
+      // the row is centred by what is written of its labels, so a row which is
       // cut is centred as well as one which is whole
       let end = x
       const labels = row.map((entry) => {
-        const label = fittingLabel(
-          entry.label,
-          x + room - end - SWATCH - LABEL_GAP * 2,
-          type.small,
-          type.measure,
-        )
+        const label = cut[next] ?? ''
+        next += 1
         end += entryRoom({ ...entry, label }, type) + COLUMN_GAP
         return label
       })
@@ -2289,6 +2404,8 @@ interface Layout {
   fits: Fitted[]
   /** The fits it chose the larger box of, which are those it can draw. */
   candidates: Fitted[]
+  /** Whether the legend beside the plot cuts two labels which differ to one text (`sideClashes`). */
+  clash: boolean
   /** The measure and the sizes every text of the layout was laid out with. */
   type: Lettering
 }
@@ -2609,6 +2726,23 @@ function passBound(entries: number): number {
 }
 
 /**
+ * Get the pixels a line of the y label has.
+ *
+ * The label runs along the margin left of the plot, which holds nothing but
+ * the y tick labels beside the plot, from the top of the figure to its bottom:
+ * a label longer than the plot is high reaches past its ends there, and only
+ * one longer than the figure wraps. A label which wraps where the plot is low,
+ * the plot of a narrow card over a legend below it, takes a second line of the
+ * left margin from the plot while the room above and below it stays empty.
+ *
+ * @param height the height of the figure in whole pixels
+ * @returns the pixels of a line of the y label
+ */
+function yLabelRoom(height: number): number {
+  return height - 2 * PAD
+}
+
+/**
  * Fit the plot box of a figure into the room beside and below it.
  *
  * The label of an axis takes the length of that axis, which the margin the
@@ -2676,7 +2810,7 @@ function fitBox(
       y1: Math.max(type.top + MIN_PLOT, height - bottomRoom - under),
     }
     xLines = wrapLabel(spec.xLabel, box.x1 - box.x0, type.label, AXIS_LINES, type.measure)
-    yLines = wrapLabel(full, box.y1 - type.top, type.label, AXIS_LINES, type.measure)
+    yLines = wrapLabel(full, yLabelRoom(height), type.label, AXIS_LINES, type.measure)
     const xTicks = xTicksOf(xs, box.x0, box.x1, type)
     const reach = tickReach(xs, xTicks, box.x0, box.x1, edge, type)
     const yCount = tickCount(box.y1 - box.y0, Y_TICK_ROOM)
@@ -2773,6 +2907,39 @@ function loneCurve(spec: PlotSpec): boolean {
     (spec.frozen ?? []).length === 0 &&
     (spec.declaredLegends ?? []).every((labels) => labels.length === 0)
   )
+}
+
+/**
+ * Get whether a legend beside the plot would write two labels which differ as one text.
+ *
+ * It is the column `plotSvg` draws: the labels wrap at their words where the
+ * wrapped legend fits the height of the plot and are cut on one line where it
+ * does not, and the cut keeps the start of a label. Two labels which share
+ * their start, `interstitium` and `interstitium unbound`, then read the same.
+ *
+ * @param legends the legends the figure may show, each its entries in order
+ * @param fitted the layout with the legend beside the plot
+ * @param hasColourbar whether the column holds a colour bar above the legend
+ * @param type the lettering of the figure
+ * @returns whether any of the legends writes two of its labels which differ alike
+ */
+function sideClashes(
+  legends: Entry[][],
+  fitted: Fitted,
+  hasColourbar: boolean,
+  type: Lettering,
+): boolean {
+  const room = fitted.column - COLUMN_GAP - SWATCH - LABEL_GAP * 2
+  const height = fitted.box.y1 - fitted.box.y0 - (hasColourbar ? MIN_PLOT + type.row : 0)
+  return legends.some((legend) => {
+    const wrap = legendHeight(legend, room, true, type) <= height
+    const written = legend.map((entry) => legendLines(entry.label, room, wrap, type).join('\n'))
+    return written.some((one, index) =>
+      written.some(
+        (other, at) => at !== index && other === one && legend[at]?.label !== legend[index]?.label,
+      ),
+    )
+  })
 }
 
 /**
@@ -2952,9 +3119,18 @@ function layoutFor(spec: PlotSpec): Layout {
   // labels is none: a figure keeps a scale over a few pixels of plot
   const scaled = drawable.filter((one) => one.apart)
   const candidates = scaled.length > 0 ? scaled : drawable.length > 0 ? drawable : [beside]
-  const fitted = candidates.reduce((best, one) =>
-    boxArea(one.box) > boxArea(best.box) ? one : best,
-  )
+  // a legend beside the plot whose column cuts two labels which differ to one
+  // start, `interstitium` and `interstitium unbound`, says less than a band
+  // below it, whose rows are the width of the plot and write them whole: such a
+  // column counts its plot at `CLASH_WORTH` of its area, so it wins only where
+  // the band would leave a plot of less than that share of its own. Every
+  // legend the figure may show is asked, as the band reserves its rows for
+  // each, so the layout does not change with the state of the knobs; and a
+  // column which still wins cuts those labels in their middle (`legibleLabels`)
+  const clash = sideClashes(held, beside, hasColourbar, type)
+  const worth = (one: Fitted): number =>
+    boxArea(one.box) * (one === beside && clash ? CLASH_WORTH : 1)
+  const fitted = candidates.reduce((best, one) => (worth(one) > worth(best) ? one : best))
   const below = fitted !== beside
   const { box, xLines, yLines, bottomRoom, column } = fitted
 
@@ -2973,6 +3149,7 @@ function layoutFor(spec: PlotSpec): Layout {
     belowHeight: below ? fitted.under : 0,
     fits: under === null ? [beside] : [beside, under],
     candidates,
+    clash,
     xLines,
     yLines,
     bottomRoom,
@@ -3016,23 +3193,32 @@ export function plotGeometry(spec: PlotSpec): PlotGeometry {
  * It is no part of the API of the library, which `index.ts` does not export it
  * from: a fit which reaches its bound has ended on a box it did not measure,
  * which `passBound` says cannot happen, and a figure which does not draw the
- * larger box of the fits it can draw has a rule beside the comparison of the
- * areas, which the layout says it has not; this is how the tests check both.
+ * fit of the larger worth of the fits it can draw has a rule beside the
+ * comparison of their worths, which the layout says it has not; this is how
+ * the tests check both. The worth of a fit is the area of its plot box, which
+ * a legend beside the plot that cuts two labels which differ to one text
+ * counts at `CLASH_WORTH`.
  *
  * @param spec the figure
  * @returns every fit the layout made, the one beside the plot first, with the
  *   passes it took, its bound, whether it ended on a measurement, the area of
- *   its plot box and whether the layout could draw it
+ *   its plot box, its worth and whether the layout could draw it
  */
-export function marginFits(
-  spec: PlotSpec,
-): { passes: number; bound: number; settled: boolean; area: number; candidate: boolean }[] {
+export function marginFits(spec: PlotSpec): {
+  passes: number
+  bound: number
+  settled: boolean
+  area: number
+  worth: number
+  candidate: boolean
+}[] {
   const layout = layoutOf(spec)
-  return layout.fits.map((fit) => ({
+  return layout.fits.map((fit, index) => ({
     passes: fit.passes,
     bound: fit.bound,
     settled: fit.settled,
     area: boxArea(fit.box),
+    worth: boxArea(fit.box) * (index === 0 && layout.clash ? CLASH_WORTH : 1),
     candidate: layout.candidates.includes(fit),
   }))
 }
@@ -3065,7 +3251,13 @@ export function marginFits(
  * larger of the two boxes never loses more plot to a change of the content
  * than the layout which loses more, so one row more never halves a plot. A
  * legend of many long labels, whose rows cost more plot than the column,
- * stays beside the plot and is cut there. A colour
+ * stays beside the plot and is cut there. A column which would cut two labels
+ * which differ to one text, `interstitium` and `interstitium unbound` cut to
+ * `interstiti…`, counts at `CLASH_WORTH` of its plot, so the band, which
+ * writes them whole, wins while it leaves the plot more than that share of
+ * the plot of the column; where the column still wins, the labels which a cut
+ * at their end would make one text are cut in their middle and keep both their
+ * ends (`legibleLabels`). A colour
  * bar keeps its column whatever its labels need, since it is an axis of the
  * figure and is read against the height of the plot, and its labels are cut
  * with an ellipsis there; a figure of both keeps the bar beside the plot and
@@ -3258,7 +3450,7 @@ export function plotSvg(spec: PlotSpec): string {
   const body =
     `${title}${defs}${background}` +
     axisGroup(x, true, box, xLines, bottomRoom, type) +
-    axisGroup(y, false, box, yLines, box.x0, type) +
+    axisGroup(y, false, box, yLines, box.x0, type, height) +
     tag(
       'g',
       { class: 'data', 'clip-path': `url(#${clip})` },

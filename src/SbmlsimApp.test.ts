@@ -281,6 +281,15 @@ function part(element: AppElement, selector: string): Element {
   return found
 }
 
+/** Get the first element under another one which matches a selector. */
+function inside(element: Element, selector: string): Element {
+  const found = element.querySelector(selector)
+  if (found === null) {
+    throw new Error(`the element has no '${selector}'`)
+  }
+  return found
+}
+
 /**
  * Get the versions which simulated what the shell shows, which the information view names: the
  * test opens it, which stops the panels, so it reads them last.
@@ -2611,9 +2620,62 @@ describe('the settings and the information of an app', () => {
     ;(part(element, '.information-tab') as HTMLButtonElement).click()
     await settled()
     const doi = part(element, '[part="information-doi"]')
-    // a paragraph of text, not a row of flex items which spaces the word from its link
-    expect(doi.classList.contains('facts')).toBe(false)
-    expect(doi.textContent.replace(/\s+/g, ' ').trim()).toBe('DOI 10.5281/zenodo.0000000')
+    // a label and its value, the label in a column of its own
+    expect(inside(doi, 'dt').textContent.trim()).toBe('DOI')
+    expect(inside(doi, 'dd').textContent.trim()).toBe('10.5281/zenodo.0000000')
+    expect(getComputedStyle(inside(doi, 'dd a')).color).not.toBe('')
+  })
+
+  it('lists the licenses under a label of their own, which never runs into a value (#44)', async () => {
+    declared = { ...figured(), licenses: ['Models: CC BY-SA 4.0', 'Source code: MIT'] }
+    const element = await shell()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    const licenses = part(element, '[part="information-licenses"]')
+    expect(inside(licenses, 'dt').textContent.trim()).toBe('Licenses')
+    expect([...licenses.querySelectorAll('dd')].map((one) => one.textContent.trim())).toEqual([
+      'Models: CC BY-SA 4.0',
+      'Source code: MIT',
+    ])
+    // the labels are a column of the grid of the facts, which the browser tests measure
+    expect(getComputedStyle(part(element, '.information-facts')).display).toBe('grid')
+  })
+
+  it('names one license in the singular', async () => {
+    declared = { ...figured(), licenses: ['CC BY 4.0'] }
+    const element = await shell()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    expect(part(element, '[part="information-licenses"] dt').textContent.trim()).toBe('License')
+  })
+
+  it('repeats neither the title nor the subtitle of the head, and names no last run (#45, #42)', async () => {
+    declared = figured()
+    const element = await shell({ variant: 'variantA' })
+    answer(element, 'glimepiride', { created: '2999-01-01T00:00:01+00:00' })
+    await settled()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    const information = part(element, '.information')
+    expect(part(element, '.head').textContent).toContain('Model A')
+    expect(information.textContent).not.toContain('Model A')
+    expect(information.textContent).not.toContain('what model A is')
+    expect(information.querySelector('h1, h2, h3, h4, h5, h6')).toBeNull()
+    expect(information.textContent).not.toContain('Last run')
+    expect(information.querySelector('[part="information-run"]')).toBeNull()
+  })
+
+  it('names the versions which simulated in the body font of the secondary text (#43)', async () => {
+    declared = figured()
+    const element = await shell({ variant: 'variantA' })
+    answer(element, 'glimepiride', { created: '2999-01-01T00:00:01+00:00' })
+    await settled()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    const simulated = part(element, '[part="information-simulated"]')
+    const style = getComputedStyle(simulated)
+    expect(style.fontFamily).not.toContain('monospace')
+    expect(style.fontSize).toBe(getComputedStyle(part(element, '.information-host')).fontSize)
   })
 
   it('names every form field it draws, by an id or a name, and by no reference into its root', async () => {
@@ -2723,8 +2785,6 @@ describe('the settings and the information of an app', () => {
     await settled()
     const text = part(element, '.information').textContent
     for (const wanted of [
-      'Model A',
-      'what model A is',
       'Author et al. (2026)',
       'CC BY-SA 4.0',
       '10.5281/zenodo.0000000',
