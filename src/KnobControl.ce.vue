@@ -49,8 +49,6 @@ import {
 const CUSTOM = 'custom'
 /** The value a select shows while the page scans its knob, which no value of a knob is. */
 const SCANNED = 'scanned'
-/** The text of the value of a slider while the page scans its knob, as wide as the value is. */
-const SCANNED_VALUE = 'scan'
 
 const props = defineProps({
   /** The knob. */
@@ -228,6 +226,7 @@ function key(event: KeyboardEvent): void {
             :max="props.axis.max ?? 1"
             step="any"
             :value="props.value"
+            :class="{ scanned: props.scanned }"
             :aria-valuetext="props.scanned ? SCANNED : valueText"
             :aria-describedby="props.describedBy"
             :disabled="props.disabled || props.scanned"
@@ -236,7 +235,7 @@ function key(event: KeyboardEvent): void {
             @keydown="key($event)"
           />
           <output class="knob-value" :for="controlId()" aria-live="off">{{
-            props.scanned ? SCANNED_VALUE : shortNumber(props.value, KNOB_DIGITS)
+            props.scanned ? SCANNED : shortNumber(props.value, KNOB_DIGITS)
           }}</output>
         </div>
       </template>
@@ -277,6 +276,11 @@ function key(event: KeyboardEvent): void {
   flex: 1 1 auto;
   min-width: 0;
   accent-color: var(--_accent);
+}
+
+/* the slider of a scanned knob keeps its room and draws no thumb at a value no figure draws */
+input.scanned {
+  visibility: hidden;
 }
 
 .knob-value {

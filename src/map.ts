@@ -645,7 +645,12 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
       label_weight: 'normal',
     },
     grid: { rows, columns, wspace: 0.3, hspace: 0.35 },
-    legend: { scope: 'plot', position: 'inside' },
+    // the lines of a scan on a phone leave a legend inside or beside the plot no room, which would
+    // squeeze the plot, so its legend goes below the grid
+    legend:
+      scan !== undefined && width < NARROW
+        ? { scope: 'plot', position: 'bottom' }
+        : { scope: 'plot', position: 'inside' },
     plots,
   }
 }

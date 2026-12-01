@@ -268,4 +268,23 @@ describe('a map of a scan of the page', () => {
     const types = lines.map((one) => (one.style as { line: { type: string } }).line.type)
     expect(new Set(types)).toEqual(new Set(['solid', 'dashed']))
   })
+
+  it('puts the legend of the curves of a zone of a scan below the plot on a phone', () => {
+    const curves = zoneCurves(MAP, 'z7')
+    const run = { x: [0, 1], curves: Object.fromEntries(curves.map((c) => [c.id, [[1, 2]]])) }
+    const of = (width: number, scan: boolean) =>
+      (
+        zoneSpec({
+          curves,
+          run,
+          time: 0,
+          xUnit: 'min',
+          width,
+          ...(scan ? { scan: { runs: [run, run], colors: ['#440154', '#fde725'] } } : {}),
+        }) as { legend: { position: string } }
+      ).legend.position
+    expect(of(300, true)).toBe('bottom')
+    expect(of(640, true)).toBe('inside')
+    expect(of(300, false)).toBe('inside')
+  })
 })
