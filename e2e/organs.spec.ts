@@ -149,7 +149,7 @@ for (const [width, least] of [
     await page.goto(PAGE)
     const figure = page.locator('sbmlsim-app sbmlsim-figure')
     for (const organ of Object.keys(ORGANS)) {
-      await figure.locator(`[data-k=${organ}] rect`).click({ force: true })
+      await figure.locator(`[data-k=${organ}] rect:not(.k-hit)`).click({ force: true })
     }
     const panels = page.locator('sbmlsim-app sbmlsim-panel')
     await expect(panels).toHaveCount(2)

@@ -3,10 +3,14 @@
  * (`SbmlsimPanel.ce.vue`): a column of a head, a body and a foot, each naming the row it is, so
  * the shell of an app lays them out on the rows of its grid (`::part(panel)`) beside panels.
  *
- * Their figures are drawn by the renderer of sbmlsim-core, which draws a figure on a white page,
- * as the figures of a report and of a paper are: a figure sits on that page (`.paper`) in either
- * scheme, a sheet with the corner and the line of a box of the design, so the colours of a map
- * are the colours of its colour bar and of its static figure, whatever the page around it is.
+ * Their figures are drawn by the renderer of sbmlsim-core, which writes the colours of its light
+ * theme as presentation attributes and its semantic classes, for a page to restyle. The maps
+ * and the curves of a zone, every colour of which this library chooses, take the scheme of the
+ * page that way (`.restyled`): the canvas is the card, the texts, the axes, the outline, the
+ * marks and the selected zone are the text colours of the scheme, while the fills of the
+ * polygons and their colour bar are the colours of the scale in either scheme. A live figure is
+ * a figure of the paper with the colours its experiment chose for a white page, its study data
+ * black, so it sits on that page (`.paper`) in either scheme.
  */
 :host {
   display: block;
@@ -77,7 +81,7 @@
   min-width: 0;
 }
 
-/* the page of a figure of the renderer, white in either scheme */
+/* the page of a live figure, white in either scheme */
 .paper {
   box-sizing: border-box;
   overflow: hidden;
@@ -105,8 +109,41 @@
   pointer-events: none;
 }
 
+/* the colours of the light theme of the renderer as the colours of the scheme of the page */
+.restyled svg .charton-background rect {
+  fill: transparent;
+}
+
+.restyled svg defs [fill='#ffffff'] {
+  fill: var(--_bg-card);
+}
+
+.restyled svg [fill='#1b1f24'] {
+  fill: var(--_fg);
+}
+
+.restyled svg [fill='#3b424d'] {
+  fill: var(--_fg-soft);
+}
+
+.restyled svg [stroke='#1b1f24'] {
+  stroke: var(--_fg);
+}
+
+.restyled svg [stroke='#3b424d'] {
+  stroke: var(--_fg-soft);
+}
+
+.restyled svg [stroke='#e3e6ea'] {
+  stroke: var(--_line);
+}
+
+.restyled svg .sbmlsim-legend-frame {
+  fill: var(--_bg-card);
+}
+
 /* a run on its way: the maps of the state before are drawn dimmed until it arrives */
-.paper.waiting .drawn {
+.waiting .drawn {
   opacity: 0.55;
   transition: opacity 120ms linear 150ms;
 }

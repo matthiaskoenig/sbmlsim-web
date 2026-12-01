@@ -482,5 +482,7 @@ defineExpose({ activate, freeze, reset, result })
   </div>
 </template>
 
-<style src="./theme.css"></style>
+<!-- the layout first: a style of a file of its own at a later position than the first is
+     resolved before its component by the plugin of vue in a test, which then fails -->
 <style src="./part.css"></style>
+<style src="./theme.css"></style>

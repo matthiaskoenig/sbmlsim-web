@@ -18,6 +18,22 @@ const PLOT_WIDTH = 320
 /** The least font size of a figure, in px. */
 const LEAST_FONT = 11
 
+/**
+ * The most size of each font of a live figure, in px: the type scale of the app, which the map
+ * panels and the panels of curves draw in, so a figure of an experiment of large type is drawn in
+ * the type of the page around it; a smaller size is kept, its weight always.
+ */
+const FONT_CAPS: Record<string, number> = {
+  title: 14,
+  plot_title: 13,
+  label: 12,
+  colorbar_label: 12,
+  tick: 11,
+  tick_y: 11,
+  colorbar_tick: 11,
+  legend: 11,
+}
+
 /** The least share of its sizes the fonts of a figure are drawn at in a narrow width. */
 const LEAST_FONT_SCALE = 0.7
 
@@ -66,8 +82,9 @@ export function filledSpec(
 /**
  * Get a spec laid out for the width it is drawn in.
  *
- * The figure is drawn at the width of its box with its fonts at their sizes in px, which shrink
- * with a narrower box to `LEAST_FONT_SCALE` of them and never below `LEAST_FONT`. A grid whose
+ * The figure is drawn at the width of its box with its fonts at their sizes in px, at most the
+ * type scale of the app (`FONT_CAPS`), which shrink with a narrower box to `LEAST_FONT_SCALE` of
+ * them and never below `LEAST_FONT`. A grid whose
  * columns would be narrower than `PLOT_WIDTH` takes fewer columns, its plots in their order
  * (where none spans several cells), so a phone draws the plots one below the other.
  *
@@ -84,17 +101,30 @@ export function fittedSpec(spec: FigureSpec, width: number): FigureSpec {
   const plots = (copy.plots as SpecPlot[] | undefined) ?? []
   const factor = Math.min(1, Math.max(LEAST_FONT_SCALE, drawn / spec.width))
   const fonts = (copy.fonts as Record<string, unknown> | undefined) ?? {}
-  const sized: Record<string, unknown> = { ...fonts }
-  for (const [name, size] of Object.entries({
-    title: 16,
-    label: 13,
-    tick: 11,
-    legend: 11,
-    ...Object.fromEntries(Object.entries(fonts).filter(([, value]) => typeof value === 'number')),
-  })) {
-    if (typeof size === 'number') {
-      sized[name] = Math.max(LEAST_FONT, Math.round(size * factor * 10) / 10)
+  const given = (name: string, fallback: number): number => {
+    const value = fonts[name]
+    return typeof value === 'number' && value > 0 ? value : fallback
+  }
+  // the sizes of the renderer where the spec gives none, the plot titles the size of the labels
+  const label = given('label', 13)
+  const tick = given('tick', 11)
+  const sizes: Record<string, number> = {
+    title: given('title', 16),
+    plot_title: given('plot_title', label),
+    label,
+    tick,
+    tick_y: given('tick_y', tick),
+    legend: given('legend', 11),
+  }
+  for (const name of ['colorbar_label', 'colorbar_tick']) {
+    if (typeof fonts[name] === 'number') {
+      sizes[name] = fonts[name]
     }
+  }
+  const sized: Record<string, unknown> = { ...fonts }
+  for (const [name, size] of Object.entries(sizes)) {
+    const cap = FONT_CAPS[name] ?? LEAST_FONT
+    sized[name] = Math.max(LEAST_FONT, Math.min(cap, Math.round(size * factor * 10) / 10))
   }
   copy.fonts = sized
   copy.width = drawn

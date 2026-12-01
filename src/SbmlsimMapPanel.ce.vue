@@ -66,8 +66,10 @@ import {
   headingTagOf,
   hostedValues,
   requestValues,
+  resolvedColours,
   runItems,
 } from './part'
+import { seriesColour } from './plot'
 import { PICK_EVENT, adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
 import ResetButton from './ResetButton.ce.vue'
@@ -127,6 +129,7 @@ const host = useHost()
 const mapsBox = useTemplateRef<HTMLElement>('mapsBox')
 const zoneBox = useTemplateRef<HTMLElement>('zoneBox')
 const frame = useTemplateRef<HTMLElement>('frame')
+const root = useTemplateRef<HTMLElement>('root')
 
 /** The declaration, `null` until it was read. */
 const declaration = shallowRef<MapDeclaration | null>(null)
@@ -229,7 +232,7 @@ const timeText = computed<string>(() => {
 const units = computed<(string | null)[]>(
   () =>
     declaration.value?.readouts.map(
-      (one) => one.unit ?? answer.value?.units[one.targets[0] ?? ''] ?? null,
+      (one) => answer.value?.units[one.targets[0] ?? ''] ?? one.unit ?? null,
     ) ?? [],
 )
 
@@ -256,17 +259,26 @@ const mapsSpec = computed<Record<string, unknown> | null>(() => {
       scales.value.length > 0 ? scales.value : declared.readouts.map((one) => scaleOf(one, null)),
     row: row.value,
     selected: selected.value,
-    width: Math.max(MIN_WIDTH, drawnWidth.value - 2 - mapsOverflow.value),
+    width: Math.max(MIN_WIDTH, drawnWidth.value - mapsOverflow.value),
     units: units.value,
   })
 })
 
-/** The curves of the selected zone. */
+/**
+ * The curves of the selected zone, each in the unit the run delivers it in, the one the panels
+ * and the colour bars name, so one quantity has one spelling on a page.
+ */
 const zoned = computed(() =>
   declaration.value === null || selected.value === null
     ? []
-    : zoneCurves(declaration.value, selected.value),
+    : zoneCurves(declaration.value, selected.value).map((curve) => ({
+        ...curve,
+        unit: answer.value?.units[curve.id] ?? curve.unit,
+      })),
 )
+
+/** A change of the scheme of the page, which the colours of the curves of a zone follow. */
+const schemeChanges = ref(0)
 
 /** The spec of the curves of the selected zone, `null` without one. */
 const zonesSpec = computed<Record<string, unknown> | null>(() =>
@@ -277,10 +289,32 @@ const zonesSpec = computed<Record<string, unknown> | null>(() =>
         run: run.value,
         time: time.value,
         xUnit: xUnit.value,
-        width: Math.max(MIN_WIDTH, drawnWidth.value - 2 - zoneOverflow.value),
-        labels: declaration.value === null ? {} : zoneLabels(declaration.value),
+        width: Math.max(MIN_WIDTH, drawnWidth.value - zoneOverflow.value),
+        labels: declaration.value === null ? {} : zoneLabels(declaration.value, delivered.value),
+        colors: zoneColours(),
       }),
 )
+
+/** The units the run delivers its selections in, by their ids. */
+const delivered = computed<Record<string, string | null>>(() => answer.value?.units ?? {})
+
+/**
+ * The colours of the curves of the selected zone: the ones a panel of curves gives its curves,
+ * the ramp of the scheme of the page by their position, so the curves of a zone and a panel of
+ * zones beside it are of one palette.
+ */
+function zoneColours(): string[] {
+  // read, so the spec of the zone is written again when the scheme of the page changes
+  if (schemeChanges.value < 0) {
+    return []
+  }
+  const count = zoned.value.length
+  const colours = resolvedColours(
+    root.value,
+    zoned.value.map((_, index) => seriesColour(index, count)),
+  ).filter((one): one is string => one !== undefined)
+  return colours.length === count ? colours : []
+}
 
 /** The height the card of a zone keeps, so a click moves nothing below it. */
 const zoneHeight = computed<number>(() => (narrow.value ? 200 : 230))
@@ -315,9 +349,10 @@ const failureText = computed<string>(() => {
   return kind === 'renderer' ? NO_RENDERER : FAILURE_MESSAGES[kind]
 })
 
-/** Stop play. */
+/** Stop play, also the play a run on its way would start. */
 function stopPlay(): void {
   playing.value = false
+  replay = false
   if (timer !== null) {
     clearTimeout(timer)
     timer = null
@@ -327,7 +362,12 @@ function stopPlay(): void {
 /** Draw the next frame of play and plan the one after it. */
 function tick(): void {
   timer = null
-  if (!playing.value || pending.value) {
+  if (!playing.value) {
+    return
+  }
+  if (pending.value) {
+    // a run on its way: play goes on from the first frame of its run when it arrives
+    replay = true
     return
   }
   const last = frames.value.length - 1
@@ -346,12 +386,19 @@ function startPlay(): void {
   if (frames.value.length < 2) {
     return
   }
-  if (at.value >= frames.value.length - 1) {
-    at.value = 0
-  }
   playing.value = true
   if (timer !== null) {
     clearTimeout(timer)
+    timer = null
+  }
+  if (pending.value) {
+    // pressed while a run is on its way: its run is played from its first frame when it
+    // arrives, and no frame of the run before is drawn meanwhile
+    replay = true
+    return
+  }
+  if (at.value >= frames.value.length - 1) {
+    at.value = 0
   }
   timer = setTimeout(tick, playStep(frames.value.length, speed.value).interval)
 }
@@ -416,8 +463,8 @@ function draw(
  */
 function drawMaps(): void {
   mapsHandle = draw(mapsBox.value, mapsHandle, mapsSpec.value)
-  const wider = drawnOverflow(mapsBox.value, drawnWidth.value - 2)
-  if (wider > 0 && drawnWidth.value - 2 - mapsOverflow.value - wider >= MIN_WIDTH) {
+  const wider = drawnOverflow(mapsBox.value, drawnWidth.value)
+  if (wider > 0 && drawnWidth.value - mapsOverflow.value - wider >= MIN_WIDTH) {
     mapsOverflow.value += wider
   }
 }
@@ -425,8 +472,8 @@ function drawMaps(): void {
 /** Draw the curves of the zone, narrower where a legend widened them, as the maps. */
 function drawZone(): void {
   zoneHandle = draw(zoneBox.value, zoneHandle, zonesSpec.value)
-  const wider = drawnOverflow(zoneBox.value, drawnWidth.value - 2)
-  if (wider > 0 && drawnWidth.value - 2 - zoneOverflow.value - wider >= MIN_WIDTH) {
+  const wider = drawnOverflow(zoneBox.value, drawnWidth.value)
+  if (wider > 0 && drawnWidth.value - zoneOverflow.value - wider >= MIN_WIDTH) {
     zoneOverflow.value += wider
   }
 }
@@ -680,13 +727,26 @@ watch(mapsBox, (box, before) => {
   box?.addEventListener(PICK_EVENT, onPick)
 })
 
+/** The query of a dark system, which a page of the scheme `light dark` follows. */
+const darkQuery =
+  typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null
+
+/** Take a change of the scheme of the system. */
+function onScheme(): void {
+  schemeChanges.value += 1
+}
+
+watch(() => props.theme, onScheme, { flush: 'post' })
+
 onMounted(() => {
+  darkQuery?.addEventListener('change', onScheme)
   if (props.auto) {
     void activate()
   }
 })
 
 onBeforeUnmount(() => {
+  darkQuery?.removeEventListener('change', onScheme)
   freeze()
   resized?.disconnect()
   mapsHandle?.dispose()
@@ -697,7 +757,7 @@ defineExpose({ activate, freeze, reset, result })
 </script>
 
 <template>
-  <div v-if="active" part="panel" class="panel">
+  <div v-if="active" ref="root" part="panel" class="panel">
     <header v-if="shownHead.title !== '' || shownHead.subtitle !== ''" class="head">
       <component :is="headingTag" v-if="shownHead.title !== ''" class="title">
         {{ shownHead.title }}
@@ -736,7 +796,7 @@ defineExpose({ activate, freeze, reset, result })
         :aria-busy="pending ? 'true' : 'false'"
       >
         <div
-          class="paper maps"
+          class="maps restyled"
           :class="{ waiting: pending && answer !== null }"
           :style="{ minHeight: `${String(mapsSpec?.height ?? 0)}px` }"
         >
@@ -796,7 +856,7 @@ defineExpose({ activate, freeze, reset, result })
           </div>
           <div
             class="zone-plot"
-            :class="selected === null ? 'empty' : 'paper'"
+            :class="selected === null ? 'empty' : 'restyled'"
             :style="{ minHeight: `${String(zoneHeight)}px` }"
           >
             <p v-if="selected === null" class="zone-hint">{{ ZONE_HINT }}</p>
@@ -820,5 +880,7 @@ defineExpose({ activate, freeze, reset, result })
   </div>
 </template>
 
-<style src="./theme.css"></style>
+<!-- the layout first: a style of a file of its own at a later position than the first is
+     resolved before its component by the plugin of vue in a test, which then fails -->
 <style src="./part.css"></style>
+<style src="./theme.css"></style>

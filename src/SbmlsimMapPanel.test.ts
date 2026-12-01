@@ -424,6 +424,37 @@ describe('the map panel', () => {
     expect(fills(element, 'o2')).toEqual(expectedFills('o2', 1, 2))
   })
 
+  it('plays the run a change of the knobs started when play is pressed while it is on its way', async () => {
+    const element = await part(MAP_TAG, 'lobule', JSON.stringify({ flow: 1, o2_in: 0.2 }))
+    holding = true
+    element.setAttribute('values', JSON.stringify({ flow: 2, o2_in: 0.2 }))
+    for (let round = 0; round < 6; round += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    expect(held).toHaveLength(1)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    root(element).querySelector<HTMLButtonElement>('button.play')?.click()
+    await nextTick()
+    const { interval } = playStep(TIMES.length, 1)
+    vi.advanceTimersByTime(interval * 3)
+    await nextTick()
+    // nothing of the run before moves while the new one is on its way
+    expect(shownTime(element)).toBe('10 min')
+    held[0]?.resolve()
+    for (let round = 0; round < 12; round += 1) {
+      await Promise.resolve()
+      await nextTick()
+    }
+    expect(shownTime(element)).toBe('0 min')
+    expect(root(element).querySelector('button.play')?.getAttribute('aria-pressed')).toBe('true')
+    vi.advanceTimersByTime(interval)
+    await nextTick()
+    await nextTick()
+    expect(shownTime(element)).toBe('1 min')
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 1, 2))
+  })
+
   it('a constant readout draws the middle colour with one tick of its colour bar', async () => {
     const element = await part(MAP_TAG, 'lobule')
     // every value of every zone and time one number

@@ -1313,6 +1313,22 @@ const curvesPlaced = computed<boolean>(() =>
   placed.value.some((id) => kindOf(heads.value.get(id)) === 'panel'),
 )
 
+/**
+ * Whether the page shows map panels and live figures alone, figures of the renderer, which take
+ * none of the settings of the plots of panels of curves: the scale of y, the draws and the frozen
+ * runs, so the card of the settings draws none of them.
+ */
+const figuresOnly = computed<boolean>(() => placed.value.length > 0 && !curvesPlaced.value)
+
+/**
+ * Whether the card of the settings is drawn: not on a page of map panels and live figures alone
+ * without a drawing of the model and without shared knobs, where its Reset would repeat the
+ * Reset of each figure and nothing else would be in it.
+ */
+const settingsShown = computed<boolean>(
+  () => !figuresOnly.value || figure.value !== null || sharedKnobs.value.length > 0,
+)
+
 /** The knobs the regions of the figure open, the shared knobs of the page. */
 const figureKnobs = computed<PanelAxis[]>(() => sharedKnobs.value.map((one) => one.knob))
 
@@ -2043,6 +2059,7 @@ onBeforeUnmount(() => {
         ></component>
         <div class="main">
           <div
+            v-if="settingsShown"
             ref="settingsCard"
             class="settings"
             :class="{ 'compare-line': compareLine }"
@@ -2050,7 +2067,7 @@ onBeforeUnmount(() => {
             role="group"
             aria-label="Settings of every plot"
           >
-            <label v-show="curvesPlaced || placed.length === 0" class="setting" part="settings-log">
+            <label v-if="!figuresOnly" class="setting" part="settings-log">
               <input
                 type="checkbox"
                 :checked="logState === 'all'"
@@ -2060,6 +2077,7 @@ onBeforeUnmount(() => {
               <span>logarithmic y</span>
             </label>
             <label
+              v-if="!figuresOnly"
               v-show="drawsKnown || drawsHeld"
               class="setting draws-setting"
               part="settings-draws"
@@ -2089,7 +2107,12 @@ onBeforeUnmount(() => {
             <span class="setting-reset" part="settings-reset">
               <ResetButton :disabled="switching" :idle="pageIdle" @reset="resetPage()" />
             </span>
-            <div ref="compareGroup" class="compare" part="settings-compare">
+            <div
+              v-if="!figuresOnly || figure !== null"
+              ref="compareGroup"
+              class="compare"
+              part="settings-compare"
+            >
               <button
                 v-if="figure !== null"
                 type="button"
@@ -2103,7 +2126,7 @@ onBeforeUnmount(() => {
                 Clear selection
               </button>
               <button
-                v-show="curvesPlaced || placed.length === 0"
+                v-if="!figuresOnly"
                 type="button"
                 class="action"
                 part="settings-freeze"

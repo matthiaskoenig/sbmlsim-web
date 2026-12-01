@@ -802,6 +802,33 @@ describe('the regions of knobs of the figure', () => {
     expect(root(element).querySelectorAll('.k-value')).toHaveLength(1)
   })
 
+  it('gives a control of a group a box over its parts which takes its clicks in any browser', async () => {
+    const proto = SVGGraphicsElement.prototype as unknown as {
+      getBBox?: () => DOMRect
+    }
+    const before = proto.getBBox
+    proto.getBBox = () => new DOMRect(18, 38, 44, 50)
+    try {
+      const element = await circuit(900)
+      const hit = root(element).querySelector('[data-k="pump"] > .k-hit')
+      expect(hit?.getAttribute('pointer-events')).toBe('all')
+      expect(hit?.getAttribute('fill')).toBe('none')
+      expect([hit?.getAttribute('x'), hit?.getAttribute('width')]).toEqual(['18', '44'])
+      // one box per control, also after the figure is decorated again
+      ;(element as unknown as { knobs: unknown }).knobs = [FLOW]
+      await settled()
+      expect(root(element).querySelectorAll('[data-k="pump"] .k-hit')).toHaveLength(1)
+      // a click on the box inside the outline opens the knobs of the region
+      root(element)
+        .querySelector('[data-k="pump"] > .k-hit')
+        ?.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+      await settled()
+      expect(root(element).querySelector('.knob-pop')).not.toBeNull()
+    } finally {
+      proto.getBBox = before
+    }
+  })
+
   it('keeps the regions of panels as they are', async () => {
     const element = await circuit(900)
     click(element, '#liver path')

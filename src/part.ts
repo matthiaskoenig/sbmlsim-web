@@ -124,3 +124,53 @@ export function drawnOverflow(box: HTMLElement | null, width: number): number {
   const drawn = Number(box?.querySelector('svg')?.getAttribute('width') ?? Number.NaN)
   return Number.isFinite(drawn) && drawn > width + 0.5 ? Math.ceil(drawn - width) : 0
 }
+
+/**
+ * Get a colour of CSS as `#rrggbb`, which the renderer of sbmlsim-core takes: a colour as the
+ * browser computes it, `rgb()` or `color(srgb ...)` of a `color-mix()`.
+ *
+ * @param computed the computed colour
+ * @returns the colour, `null` for one which is no colour of sRGB
+ */
+export function hexColour(computed: string): string | null {
+  const channel = (value: number): string =>
+    Math.round(Math.min(255, Math.max(0, value)))
+      .toString(16)
+      .padStart(2, '0')
+  const rgb = /^rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(computed)
+  if (rgb !== null) {
+    return `#${channel(Number(rgb[1]))}${channel(Number(rgb[2]))}${channel(Number(rgb[3]))}`
+  }
+  const srgb = /^color\(srgb\s+([\d.]+)\s+([\d.]+)\s+([\d.]+)/.exec(computed)
+  if (srgb !== null) {
+    return `#${channel(Number(srgb[1]) * 255)}${channel(Number(srgb[2]) * 255)}${channel(Number(srgb[3]) * 255)}`
+  }
+  return null
+}
+
+/**
+ * Get the colours of CSS as the renderer takes them, resolved where they are drawn, so a colour of
+ * the tokens of the scheme of the page (`var()`, `light-dark()`, `color-mix()`) is the colour the
+ * page shows there.
+ *
+ * @param where the element whose scheme and tokens resolve them
+ * @param colours the colours of CSS
+ * @returns the colours as `#rrggbb`, `undefined` for one which does not resolve
+ */
+export function resolvedColours(where: Element | null, colours: string[]): (string | undefined)[] {
+  if (where === null || typeof getComputedStyle !== 'function') {
+    return colours.map(() => undefined)
+  }
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  where.append(probe)
+  try {
+    return colours.map((colour) => {
+      probe.style.color = ''
+      probe.style.color = colour
+      return hexColour(getComputedStyle(probe).color) ?? undefined
+    })
+  } finally {
+    probe.remove()
+  }
+}

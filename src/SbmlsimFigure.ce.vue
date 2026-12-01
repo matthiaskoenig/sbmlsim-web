@@ -94,6 +94,9 @@ const MARKED = 'k-marked'
 /** The attribute of an element of a drawing of the renderer of sbmlsim-core, its id. */
 const ELEMENT = 'data-element'
 
+/** The class of the transparent box of a group which is a control, which takes its clicks. */
+const HIT = 'k-hit'
+
 /** The class of the text of the value of a knob beside its region. */
 const VALUE = 'k-value'
 
@@ -731,12 +734,58 @@ function press(event: KeyboardEvent): void {
   }
 }
 
+/**
+ * Give every group which is a control a transparent box over its parts, which takes the clicks
+ * inside it in every browser: an outline without a fill takes a click on its line alone, and
+ * `pointer-events: bounding-box`, which would take the box, is a property of Chromium only.
+ *
+ * @param root the wrapper of the drawing
+ */
+function hitBoxes(root: HTMLElement): void {
+  for (const old of root.querySelectorAll(`.${HIT}`)) {
+    old.remove()
+  }
+  for (const group of root.querySelectorAll<SVGGElement>(`g.${LIVE}`)) {
+    if (typeof group.getBBox !== 'function') {
+      continue
+    }
+    const box = group.getBBox()
+    if (!(box.width > 0 && box.height > 0)) {
+      continue
+    }
+    const hit = document.createElementNS('http://www.w3.org/2000/svg', 'rect')
+    hit.setAttribute('class', HIT)
+    for (const [name, value] of [
+      ['x', box.x],
+      ['y', box.y],
+      ['width', box.width],
+      ['height', box.height],
+    ] as const) {
+      hit.setAttribute(name, String(value))
+    }
+    hit.setAttribute('fill', 'none')
+    hit.setAttribute('pointer-events', 'all')
+    hit.setAttribute('aria-hidden', 'true')
+    group.insertBefore(hit, group.firstChild)
+  }
+}
+
 /** Draw what the element is told: which elements are controls and which are marked. */
 function decorate(): void {
   const root = drawing.value
   if (root === null) {
     return
   }
+  decorateControls(root)
+  hitBoxes(root)
+}
+
+/**
+ * Mark the controls of the drawing: the regions of knobs and the paths which open panels.
+ *
+ * @param root the wrapper of the drawing
+ */
+function decorateControls(root: HTMLElement): void {
   const marked = new Set(props.marked)
   for (const element of root.querySelectorAll<HTMLElement>(`[${KEY}], [${ELEMENT}]`)) {
     const keyed = element.hasAttribute(KEY)
@@ -1136,10 +1185,14 @@ onBeforeUnmount(() => {
 
 /* only what opens a panel or knobs is drawn as a control; a part of a technical drawing is
    often an outline without a fill, which is a control over the whole of its box and not only
-   over its lines */
+   over its lines: a group takes clicks on the box of its parts (`HIT`), a single shape on its
+   inside as well as on its line */
 .drawing .k-live {
   cursor: pointer;
-  pointer-events: bounding-box;
+}
+
+.drawing .k-live:not(g) {
+  pointer-events: all;
 }
 
 /* a pointer over a control is a soft glow of the text colour, a hint and no state */

@@ -1714,11 +1714,11 @@ test.describe('the app shell', () => {
     const organ = app.locator('sbmlsim-figure [data-k=organ]')
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
     await expect(organ).toHaveAttribute('aria-pressed', 'false')
-    await organ.locator('rect').click()
+    await organ.locator('rect:not(.k-hit)').click()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(2)
     await expect(organ).toHaveAttribute('aria-pressed', 'true')
     // a second press takes the panel away again
-    await organ.locator('rect').click()
+    await organ.locator('rect:not(.k-hit)').click()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
     await expect(organ).toHaveAttribute('aria-pressed', 'false')
   })
@@ -1989,7 +1989,7 @@ test.describe('the app shell', () => {
     // own size again, it is centred again
     await dialog.locator('.scale').click()
     await expect.poll(async () => Math.abs((await centred()).middle - opened.half)).toBeLessThan(2)
-    await dialog.locator('[data-k=organ] rect').click()
+    await dialog.locator('[data-k=organ] rect:not(.k-hit)').click()
     await expect(dialog).toBeHidden()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
@@ -2022,7 +2022,7 @@ test.describe('the app shell', () => {
     expect(caption.hintRight).toBeLessThanOrEqual(390 - 16 + 0.5)
     // a tap on the organ in the page, whose label is far too small to aim at, enlarges the
     // drawing and picks nothing
-    await figure.locator('[data-k=organ] rect').click()
+    await figure.locator('[data-k=organ] rect:not(.k-hit)').click()
     const dialog = figure.locator('dialog')
     await expect(dialog).toBeVisible()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(0)
@@ -2045,7 +2045,7 @@ test.describe('the app shell', () => {
     expect(Math.abs(offset.y)).toBeLessThan(6)
     // the organ is picked in the enlarged drawing, which closes on its panel, whose run replaces
     // the hint of the card
-    await dialog.locator('[data-k=organ] rect').click()
+    await dialog.locator('[data-k=organ] rect:not(.k-hit)').click()
     await expect(dialog).toBeHidden()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
     await expect(hint).toHaveCount(0)
@@ -2096,7 +2096,7 @@ test.describe('the app shell', () => {
       'Select a part of the figure to see its curves.',
     )
     await expect(figure.locator('.hint')).toHaveCount(0)
-    await figure.locator('[data-k=organ] rect').click()
+    await figure.locator('[data-k=organ] rect:not(.k-hit)').click()
     await expect(figure.locator('dialog')).toBeHidden()
     await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
     await expect(app.locator('.settings [part=settings-hint]')).toHaveCount(0)
@@ -2139,12 +2139,12 @@ test.describe('the app shell', () => {
       await expect(draws.locator('input')).toBeDisabled()
       const before = await controls()
       const figure = app.locator('sbmlsim-figure')
-      await figure.locator('[data-k=organ] rect').click()
+      await figure.locator('[data-k=organ] rect:not(.k-hit)').click()
       const dialog = figure.locator('dialog')
       if (width < 480) {
         // on a phone the tap enlarges the drawing, where the organ is picked
         await expect(dialog).toBeVisible()
-        await dialog.locator('[data-k=organ] rect').click()
+        await dialog.locator('[data-k=organ] rect:not(.k-hit)').click()
       }
       await expect(dialog).toBeHidden()
       await expect(app.locator('sbmlsim-panel')).toHaveCount(1)
@@ -2162,7 +2162,7 @@ test.describe('the app shell', () => {
     await openApp(page)
     const app = page.locator('sbmlsim-app')
     await app.locator('.nav .tab', { hasText: 'Whole-body model' }).click()
-    await app.locator('sbmlsim-figure [data-k=organ] rect').click()
+    await app.locator('sbmlsim-figure [data-k=organ] rect:not(.k-hit)').click()
     const panel = app.locator('sbmlsim-panel')
     await expect(panel).toHaveCount(1)
     // its own switch, its Reset and the line of its run, as every card of the app has (#37)

@@ -2885,16 +2885,28 @@ describe('the map panels and live figures of a page', () => {
     expect(before.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelA')
   })
 
-  it('leaves the scale of the y axis and the frozen runs out of a page of figures alone', async () => {
+  it('leaves the settings of the plots of panels of curves out of a page of figures', async () => {
     kindsOf = { panelB: 'map', panelC: 'figure' }
     const element = await shell({ page: 'pageB' })
-    // settings of the plots of panels of curves, which a map and a live figure do not take
-    expect((part(element, '[part=settings-log]') as HTMLElement).style.display).toBe('none')
-    expect((part(element, '[part=settings-freeze]') as HTMLElement).style.display).toBe('none')
+    // the scale of y, the draws and the frozen runs are settings of panels of curves
+    const card = part(element, '[part=settings]')
+    for (const gone of ['settings-log', 'settings-draws', 'settings-freeze', 'settings-compare']) {
+      expect(card.querySelector(`[part=${gone}]`)).toBeNull()
+    }
+    // the Reset of the shared knob stays
+    expect(card.querySelector('[part=settings-reset]')).not.toBeNull()
     kindsOf = { panelB: 'map' }
     const mixed = await shell({ page: 'pageB' })
-    expect((part(mixed, '[part=settings-log]') as HTMLElement).style.display).toBe('')
-    expect((part(mixed, '[part=settings-freeze]') as HTMLElement).style.display).toBe('')
+    for (const kept of ['settings-log', 'settings-freeze']) {
+      expect(part(mixed, `[part=${kept}]`)).toBeTruthy()
+    }
+  })
+
+  it('draws no card of the settings on a page of a figure alone without shared knobs', async () => {
+    kindsOf = { panelA: 'figure' }
+    const element = await shell({ page: 'pageA' })
+    expect(element.shadowRoot.querySelector('sbmlsim-live-figure')).not.toBeNull()
+    expect(element.shadowRoot.querySelector('[part=settings]')).toBeNull()
   })
 
   it('sets a shared knob of the page from a control of a region of the figure', async () => {

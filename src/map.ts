@@ -24,14 +24,23 @@ export const ZONE_ID = '{zone}'
 /** The colour of a polygon without a value, the light grey of the renderer. */
 export const MISSING = '#d3d3d3'
 
-/** The colour of the lines of the drawing over the maps, the outline and the marks. */
+/**
+ * The colours of the lines over a map, which are the colours of the axes and the titles of the
+ * renderer (`FG_SOFT` and `FG` of its light theme): a page restyles all of them together through
+ * the classes and colours of the renderer, so the outline, the marks, the selected zone and the
+ * line of the time take the scheme of the page with the text of the figure (`part.css`), while
+ * the fills of the polygons and their colour bar are the colours of the scale in either scheme.
+ */
 const INK = '#3b424d'
 
 /** The colour of the outline of the zone a reader selected. */
 const SELECTED = '#1b1f24'
 
 /** The colour of the line of the time of the slider in the curves of a zone. */
-const NOW = '#57606a'
+const NOW = INK
+
+/** The fill of a mark, the canvas of the renderer, which a page restyles as its surface. */
+const CANVAS = '#ffffff'
 
 /** The width of a figure below which it is laid out for a phone, in px. */
 export const NARROW = 480
@@ -250,6 +259,42 @@ const NO_AXIS = {
 }
 
 /**
+ * Get the label of the colour bar of a map, labelled as an axis is: `[unit]` for the bar of one
+ * map, whose title names its readout, and the labels of the readouts with the unit for a bar
+ * the maps of a row before it share (`oxygen, ATP [mmol/l]`); empty for a readout of no unit.
+ *
+ * @param readouts the readouts
+ * @param units the unit of every readout as it is shown
+ * @param index the readout the bar is drawn beside, the last of the maps which share it
+ * @param columns the columns of the grid of the maps
+ * @returns the label
+ */
+export function barLabel(
+  readouts: MapReadout[],
+  units: (string | null)[],
+  index: number,
+  columns: number,
+): string {
+  const unit = units[index] ?? ''
+  let first = index
+  while (
+    first > 0 &&
+    Math.floor((first - 1) / columns) === Math.floor(index / columns) &&
+    (units[first - 1] ?? '') === unit &&
+    JSON.stringify(readouts[first - 1]?.scale ?? null) ===
+      JSON.stringify(readouts[index]?.scale ?? null)
+  ) {
+    first -= 1
+  }
+  const shown = unit === '' ? '' : `[${unit}]`
+  if (first === index) {
+    return shown
+  }
+  const names = readouts.slice(first, index + 1).map((one) => one.label)
+  return [names.join(', '), shown].filter((one) => one !== '').join(' ')
+}
+
+/**
  * Get the columns of a grid of plots in a width.
  *
  * @param width the width, in px
@@ -377,7 +422,7 @@ export function mapSpec(state: MapState): Record<string, unknown> {
         style: {
           color: INK,
           line: { type: 'none', width: 0 },
-          marker: { type: 'circle', size: 6, fill: '#ffffff', edge: INK, edge_width: 1.2 },
+          marker: { type: 'circle', size: 6, fill: CANVAS, edge: INK, edge_width: 1.2 },
         },
       })
     }
@@ -390,7 +435,9 @@ export function mapSpec(state: MapState): Record<string, unknown> {
       y: NO_AXIS,
       aspect: 'equal',
       legend: false,
-      ...(sharesBar ? {} : { colorbar: { scale, label: units[index] ?? '' } }),
+      ...(sharesBar
+        ? {}
+        : { colorbar: { scale, label: barLabel(readouts, units, index, columns) } }),
       elements,
     }
   })
@@ -425,6 +472,12 @@ export interface ZoneState {
   width: number
   /** The label of the y axis of the curves of a unit, by the unit; none without. */
   labels?: Record<string, string>
+  /**
+   * The colour of every curve in the order of `curves`, `#rrggbb`: the colours the curves of a
+   * panel take (the ramp of the scheme of the page), so a zone and a panel of zones are drawn in
+   * one palette; the colours of the renderer without.
+   */
+  colors?: string[]
 }
 
 /**
@@ -432,13 +485,18 @@ export interface ZoneState {
  * labels of the readouts whose curves are of it.
  *
  * @param declaration the map panel
+ * @param delivered the units the run delivers its selections in, which win over the declared ones
  * @returns the label by the unit, `''` for the curves of no unit
  */
-export function zoneLabels(declaration: MapDeclaration): Record<string, string> {
+export function zoneLabels(
+  declaration: MapDeclaration,
+  delivered: Record<string, string | null> = {},
+): Record<string, string> {
   const named = new Map<string, string[]>()
   for (const readout of declaration.readouts) {
     for (const template of declaration.curves_of_zone) {
-      const unit = template.unit ?? readout.unit ?? ''
+      const curve = template.id.split(ZONE_TARGET).join(readout.targets[0] ?? '')
+      const unit = delivered[curve] ?? template.unit ?? readout.unit ?? ''
       const labels = named.get(unit) ?? []
       if (!labels.includes(readout.label)) {
         labels.push(readout.label)
@@ -457,7 +515,7 @@ export function zoneLabels(declaration: MapDeclaration): Record<string, string> 
  * @returns the spec
  */
 export function zoneSpec(state: ZoneState): Record<string, unknown> {
-  const { curves, run, time, xUnit, width, labels = {} } = state
+  const { curves, run, time, xUnit, width, labels = {}, colors = [] } = state
   const units = [...new Set(curves.map((curve) => curve.unit ?? ''))]
   const columns = columnsOf(width, units.length, ZONE_PLOT_WIDTH)
   const rows = Math.ceil(units.length / columns)
@@ -474,11 +532,13 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
     legend_loc: 'best',
     elements: [
       ...curves
-        .filter((curve) => (curve.unit ?? '') === unit)
-        .map((curve) => ({
+        .map((curve, position) => ({ curve, color: colors[position] }))
+        .filter(({ curve }) => (curve.unit ?? '') === unit)
+        .map(({ curve, color }) => ({
           id: `zone-${curve.id}`,
           kind: 'curve',
           label: curve.label,
+          ...(color === undefined ? {} : { style: { color } }),
           x: run === null ? [] : x,
           y: run === null ? [] : (run.curves[curve.id]?.[0] ?? []).map(drawnValue),
         })),

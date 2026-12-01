@@ -24,6 +24,24 @@ describe('the spec of a live figure', () => {
     expect(elements(LIVE.spec).get('e0')).toMatchObject({ x: [], y: [] })
   })
 
+  it('draws the fonts of an experiment on the type scale of the app, keeping their weights', () => {
+    // the experiment draws a title of 20 px, labels of 18 px and ticks of 15 px, bold
+    const fitted = fittedSpec(LIVE.spec, 1008)
+    expect(fitted.fonts).toMatchObject({
+      title: 14,
+      plot_title: 13,
+      label: 12,
+      tick: 11,
+      tick_y: 11,
+      legend: 11,
+      title_weight: 'bold',
+      label_weight: 'bold',
+    })
+    // a size below the scale is kept
+    const small = fittedSpec({ ...LIVE.spec, fonts: { title: 12, label: 11 } }, 1008)
+    expect(small.fonts).toMatchObject({ title: 12, plot_title: 11, label: 11 })
+  })
+
   it('keeps the grid of a wide box and shrinks its fonts no smaller than 11 px', () => {
     const fitted = fittedSpec(LIVE.spec, 1008)
     expect(fitted.grid).toEqual(LIVE.spec.grid)

@@ -113,7 +113,7 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       const curve = live.locator('[data-element="e3"] path').first()
       await expect(curve).toHaveAttribute('d', /\S/)
       const before = await curve.getAttribute('d')
-      const knob = live.getByRole('slider', { name: 'inflow oxygen [mM]' })
+      const knob = live.getByRole('slider', { name: /^inflow oxygen/ })
       await knob.focus()
       await knob.press('End')
       await expect.poll(() => curve.getAttribute('d')).not.toBe(before)
