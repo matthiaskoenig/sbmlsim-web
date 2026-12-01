@@ -661,7 +661,7 @@
   },
   "run": {
     "contract": "panel/1",
-    "spec_hash": "87670771d1a98202a85c5ea455a6b3b687fa0835aa89db563abc94e32fac2523",
+    "spec_hash": "c0df4df5343cb781f226b10ddd55fd566c669932b0d6008fb9fe510b6b017708",
     "x": [
       0,
       28.8,

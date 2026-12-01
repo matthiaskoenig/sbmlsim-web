@@ -13,7 +13,7 @@
 # 2. sbmlsim-core prepares every SBML of the bundle (`scripts/prepare_model.py`: SBML L3V2, the
 #    uncertainties of `distrib` stripped) and compiles it into `model.wasm` and `model.json`;
 # 3. the bundle, the compiled models, the JavaScript of sbmlsim-core (the loader, the pool of
-#    workers and the panel endpoint), its runtime and its notices of third parties are copied
+#    workers, the panel endpoint and the steppers the loader imports), its runtime and its notices of third parties are copied
 #    into `docs/examples/glimepiride/`, with `SOURCES.json` naming the commits they come from;
 # 4. the npm package `pkpdutils-core`, the kernel of pkpdutils as WebAssembly, is unpacked from
 #    the registry at the version `PKPDUTILS_CORE` names and its loader and runtime are copied
@@ -70,7 +70,7 @@ for dir in "$bundle"/models/*/; do
   # which the export writes again
   cp "$dir/model.wasm" "$dir/model.json" "$out/bundle/models/$key/"
 done
-cp "$core"/js/{loader,pool,worker,panels}.mjs "$out/sbmlsim-core/"
+cp "$core"/js/{loader,pool,worker,panels,stepper}.mjs "$out/sbmlsim-core/"
 cp "$work/runtime"/{engine.wasm,mathlib.wasm} "$out/sbmlsim-core/runtime/"
 cp "$work/runtime/THIRD_PARTY.md" "$out/sbmlsim-core/THIRD_PARTY.md"
 cp "$core/LICENSE" "$out/sbmlsim-core/LICENSE"
