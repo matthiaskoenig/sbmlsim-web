@@ -5,6 +5,7 @@ import { nextTick } from 'vue'
 import { FAILURE_MESSAGES } from './client'
 import type {
   AppDeclaration,
+  AppPage,
   PanelAxis,
   PanelDeclaration,
   Provenance,
@@ -46,8 +47,24 @@ function app(more: Partial<AppDeclaration> = {}): Given {
     title: 'Model A',
     subtitle: 'what model A is',
     pages: [
-      { id: 'pageA', title: 'Page A', panels: ['panelA'], scenarios: [] },
-      { id: 'pageB', title: 'Page B', panels: ['panelB', 'panelC'], scenarios: [] },
+      {
+        id: 'pageA',
+        title: 'Page A',
+        panels: ['panelA'],
+        scenarios: [],
+        size: 'regular',
+        figure: false,
+        shown: [],
+      },
+      {
+        id: 'pageB',
+        title: 'Page B',
+        panels: ['panelB', 'panelC'],
+        scenarios: [],
+        size: 'regular',
+        figure: false,
+        shown: [],
+      },
     ],
     variants: [
       { id: 'variantA', label: 'Variant A' },
@@ -56,6 +73,7 @@ function app(more: Partial<AppDeclaration> = {}): Given {
     citation: 'Author et al. (2026)',
     doi: '10.5281/zenodo.0000000',
     licenses: ['CC BY-SA 4.0', 'MIT'],
+    figure: null,
     ...more,
   }
 }
@@ -73,6 +91,7 @@ function panelDeclaration(id: string): PanelDeclaration {
       y_min: null,
       y_max: null,
       x_max: null,
+      pk: false,
     },
     axes: [
       {
@@ -95,7 +114,16 @@ function panelDeclaration(id: string): PanelDeclaration {
       scale,
     })),
     data: [],
-    simulation: { variant: null, end: 120, points: 2, x_unit: 'h', preinit: {}, derived: {} },
+    simulation: {
+      variant: null,
+      end: 120,
+      points: 2,
+      x_unit: 'h',
+      preinit: {},
+      derived: {},
+      uncertainty: null,
+      dosing: [],
+    },
     limits: { end: 10000, points: 2000, knobs: 8, grid: 64, curves: 16 },
   }
 }
@@ -197,7 +225,7 @@ function headsOf(given: Given): AppDeclaration['heads'] {
       page.panels.map((id) => {
         const { title, subtitle } = panelDeclaration(id).panel
         const kind = kindsOf[id]
-        return kind === undefined ? { id, title, subtitle } : { id, title, subtitle, kind }
+        return { id, title, subtitle, kind: kind ?? 'panel' }
       }),
     ]),
   )
@@ -500,7 +528,17 @@ describe('the shell of an app', () => {
     document.body.innerHTML = ''
     declared = app({
       variants: [],
-      pages: [{ id: 'pageA', title: 'Page A', panels: ['panelA'], scenarios: [] }],
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
     })
     const none = await shell()
     expect(none.shadowRoot.querySelector('.variant')).toBeNull()
@@ -605,14 +643,26 @@ describe('the shell of an app', () => {
   })
 
   it('reserves no head for a panel which declares neither a title nor a subtitle', async () => {
-    declared = app({ pages: [{ id: 'pageA', title: 'Page A', panels: ['panelA'], scenarios: [] }] })
+    declared = app({
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
+    })
     const element = await shell()
     expect(element.shadowRoot.querySelector('.reserve-head')).not.toBeNull()
     // the stub derives the heads from the declarations; an empty head is none
     const answered = {
       ...declared,
       shared: {},
-      heads: { pageA: [{ id: 'panelA', title: '', subtitle: '' }] },
+      heads: { pageA: [{ id: 'panelA', title: '', subtitle: '', kind: 'panel' }] },
       variant: 'variantA',
     }
     vi.stubGlobal('fetch', (url: string) =>
@@ -848,7 +898,15 @@ describe('the knobs the panels of a page share', () => {
   it('leaves a panel which declares no shared knob alone when one moves', async () => {
     declared = app({
       pages: [
-        { id: 'pageA', title: 'Page A', panels: ['panelB', 'panelC', 'panelD'], scenarios: [] },
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelB', 'panelC', 'panelD'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
       ],
     })
     knobsOf = {
@@ -873,7 +931,15 @@ describe('the knobs the panels of a page share', () => {
   it('lists the shared knobs in the order the first panel which declares one lists them', async () => {
     declared = app({
       pages: [
-        { id: 'pageA', title: 'Page A', panels: ['panelB', 'panelC', 'panelD'], scenarios: [] },
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelB', 'panelC', 'panelD'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
       ],
     })
     knobsOf = {
@@ -921,7 +987,15 @@ describe('the knobs the panels of a page share', () => {
   it('draws every panel at the state of the shared controls whatever knob it grids over', async () => {
     declared = app({
       pages: [
-        { id: 'pageA', title: 'Page A', panels: ['panelB', 'panelC', 'panelD'], scenarios: [] },
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelB', 'panelC', 'panelD'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
       ],
     })
     // panelB and panelD grid over their range knob, panelC over the choice
@@ -1551,8 +1625,18 @@ describe('a page of small panels', () => {
           panels: ['panelA', 'panelB'],
           scenarios: [],
           size: 'small',
+          figure: false,
+          shown: [],
         },
-        { id: 'pageB', title: 'Page B', panels: ['panelB'], scenarios: [] },
+        {
+          id: 'pageB',
+          title: 'Page B',
+          panels: ['panelB'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
       ],
     })
     const element = await shell()
@@ -1561,7 +1645,7 @@ describe('a page of small panels', () => {
     for (const placed of element.shadowRoot.querySelectorAll('sbmlsim-panel')) {
       expect(placed.getAttribute('size')).toBe('small')
     }
-    // a page without a size, as a service before sbmlsim 0.28 answers it, is regular
+    // a page of the size regular
     ;(tabs(element)[1] as HTMLElement).click()
     await settled()
     expect(part(element, '.grid').classList.contains('small')).toBe(false)
@@ -1600,6 +1684,7 @@ describe('the figure of an app', () => {
           scenarios: [],
           figure: true,
           shown: ['glimepiride', 'm1'],
+          size: 'regular',
         },
       ],
       figure: {
@@ -1612,6 +1697,8 @@ describe('the figure of an app', () => {
           'ki/sub:gli': ['ki_gli'],
           frame: [],
         },
+        knobs: {},
+        values: {},
       },
       ...more,
     })
@@ -1708,7 +1795,7 @@ describe('the figure of an app', () => {
   it('draws a key which opens nothing on this page as a decoration, not as a control', async () => {
     const given = appWithFigure()
     const first = given.pages[0]
-    if (first === undefined || given.figure === null || given.figure === undefined) {
+    if (first === undefined || given.figure === null) {
       throw new Error('no page')
     }
     declared = {
@@ -1722,6 +1809,7 @@ describe('the figure of an app', () => {
           scenarios: [],
           figure: true,
           shown: ['panelB'],
+          size: 'regular',
         },
       ],
       figure: { ...given.figure, panels: { ...given.figure.panels, elsewhere: ['panelB'] } },
@@ -1760,10 +1848,7 @@ describe('the figure of an app', () => {
     variantApps.variantB = {
       ...given,
       pages: [{ ...page, panels: ['x1', 'x2'], shown: ['x1'] }],
-      figure:
-        given.figure === undefined || given.figure === null
-          ? null
-          : { ...given.figure, panels: { x: ['x1'] } },
+      figure: given.figure === null ? null : { ...given.figure, panels: { x: ['x1'] } },
     }
     declared = given
     const element = await shell({ selection: 'li_gli' })
@@ -1800,7 +1885,15 @@ describe('the figure of an app', () => {
   ]
 
   /** A second page, with no figure, for the tests which move between pages. */
-  const PLAIN = { id: 'pageB', title: 'Page B', panels: ['panelB'], scenarios: [] }
+  const PLAIN: AppPage = {
+    id: 'pageB',
+    title: 'Page B',
+    panels: ['panelB'],
+    scenarios: [],
+    size: 'regular',
+    figure: false,
+    shown: [],
+  }
 
   /** Get the page the figured app shows, with the second page after it. */
   function twoPages(): Partial<AppDeclaration> {
@@ -2046,14 +2139,25 @@ describe('the settings and the information of an app', () => {
           scenarios: [],
           figure: true,
           shown: ['glimepiride', 'm1'],
+          size: 'regular',
         },
-        { id: 'pageB', title: 'Page B', panels: ['panelB'], scenarios: [] },
+        {
+          id: 'pageB',
+          title: 'Page B',
+          panels: ['panelB'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
       ],
       figure: {
         svg: '<svg viewBox="0 0 10 10"><g data-k="li"></g></svg>',
         title: 'The body',
         credit: '',
         panels: { 'li/sub:gli': ['li_gli'] },
+        knobs: {},
+        values: {},
       },
     })
   }
@@ -2415,6 +2519,9 @@ describe('the settings and the information of an app', () => {
         title: `Page ${one}`,
         panels: ['panelA'],
         scenarios: [],
+        size: 'regular' as const,
+        figure: false,
+        shown: [],
       })),
     })
     const element = await shell()
@@ -2813,7 +2920,17 @@ describe('the settings and the information of an app', () => {
   it('has the information tab on an app of one page and hides the footer while it is shown', async () => {
     declared = app({
       variants: [],
-      pages: [{ id: 'pageA', title: 'Page A', panels: ['panelA'], scenarios: [] }],
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
     })
     const element = await shell()
     expect(tabs(element).map((one) => one.textContent.trim())).toEqual(['Page A', 'Information'])
@@ -2879,7 +2996,7 @@ describe('the map panels and live figures of a page', () => {
     // each with the attributes of a panel of the page, the knobs it shares among them
     expect(JSON.parse(map?.getAttribute('values') ?? '{}')).toEqual({ knobA: 1 })
     expect(map?.getAttribute('head')).toContain('Title of panelB')
-    // a head without a kind is a panel, which an app before sbmlsim 0.60 is
+    // a head of the kind panel is a panel
     kindsOf = {}
     const before = await shell({ page: 'pageA' })
     expect(before.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelA')
@@ -2919,6 +3036,7 @@ describe('the map panels and live figures of a page', () => {
           scenarios: [],
           figure: true,
           shown: ['panelB', 'panelC'],
+          size: 'regular',
         },
       ],
       figure: {

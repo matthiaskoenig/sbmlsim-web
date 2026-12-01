@@ -17,7 +17,7 @@ const SVG = `<svg viewBox="0 0 10 10">
 
 /** The figure of a test with the given map of panels. */
 function figureOf(panels: Record<string, string[]>): AppFigure {
-  return { svg: SVG, title: 'a figure', credit: '', panels }
+  return { svg: SVG, title: 'a figure', credit: '', panels, knobs: {}, values: {} }
 }
 
 const selections: string[] = []
@@ -333,7 +333,14 @@ describe('the figure element', () => {
         selections.push((event as CustomEvent<{ key: string }>).detail.key)
       })
       document.body.append(element)
-      element.figure = { svg, title: 'a figure', credit: '', panels: { li: ['li_all'] } }
+      element.figure = {
+        svg,
+        title: 'a figure',
+        credit: '',
+        panels: { li: ['li_all'] },
+        knobs: {},
+        values: {},
+      }
       await settled()
       press(element, '.zoom')
       await settled()
@@ -512,7 +519,14 @@ describe('the figure element', () => {
           selections.push((event as CustomEvent<{ key: string }>).detail.key)
         })
         document.body.append(element)
-        element.figure = { svg: WIDE, title: 'a figure', credit: '', panels: { li: ['li_all'] } }
+        element.figure = {
+          svg: WIDE,
+          title: 'a figure',
+          credit: '',
+          panels: { li: ['li_all'] },
+          knobs: {},
+          values: {},
+        }
         await settled()
         return element
       }

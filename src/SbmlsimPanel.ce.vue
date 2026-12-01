@@ -2446,8 +2446,7 @@ function setLog(on: boolean): void {
  * the declaration and never for more than exist.
  */
 const requestedDraws = computed<number>(() => {
-  // a panel whose model carries no uncertainty is `null` on the service and
-  // nothing at all on one before sbmlsim 0.30, and a scan draws no band
+  // a panel whose model carries no uncertainty is `null`, and a scan draws no band
   const declared = declaration.value?.simulation.uncertainty
   if (declared === undefined || declared === null || scanned.value !== null) {
     return 0

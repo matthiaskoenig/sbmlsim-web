@@ -70,6 +70,7 @@ function declaration(): PanelDeclaration {
       y_min: null,
       y_max: null,
       x_max: null,
+      pk: false,
     },
     axes: [
       {
@@ -94,7 +95,16 @@ function declaration(): PanelDeclaration {
       { id: 'curveB', label: 'curve B', unit: 'umol', scale: 'linear' },
     ],
     data: [],
-    simulation: { variant: null, end: 120, points: 2, x_unit: 'h', preinit: {}, derived: {} },
+    simulation: {
+      variant: null,
+      end: 120,
+      points: 2,
+      x_unit: 'h',
+      preinit: {},
+      derived: {},
+      uncertainty: null,
+      dosing: [],
+    },
     limits: { end: 10000, points: 2000, knobs: 8, grid: 64, curves: 16 },
   }
 }

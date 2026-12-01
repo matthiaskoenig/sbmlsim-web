@@ -124,6 +124,8 @@ async function stage(page: Page, figure: boolean, extraEnd?: number): Promise<vo
         title: 'The body',
         credit: '',
         panels: KEYS,
+        knobs: {},
+        values: {},
       }
     }
     await route.fulfill({ response, json: bundle })
