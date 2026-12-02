@@ -1,5 +1,5 @@
 {
- "contract": "livefigure/1",
+ "contract": "livefigure/2",
  "figure": {
   "id": "flow_figure",
   "title": "Flow and oxygen"
@@ -255,6 +255,28 @@
        4.0,
        4.0
       ]
+     },
+     {
+      "id": "e7",
+      "kind": "curve",
+      "label": "O2_z20, Q = 0.5 ml/min",
+      "legend": "O2_z20, Q = 0.5 ml/min",
+      "axis": "y",
+      "style": {
+       "color": "#440154",
+       "opacity": 1.0,
+       "line": {
+        "type": "solid",
+        "width": 2.0
+       },
+       "marker": {
+        "type": "none",
+        "size": 6.0,
+        "edge_width": 1.0
+       }
+      },
+      "x": [],
+      "y": []
      }
     ]
    }
@@ -306,6 +328,20 @@
    "simulation": "task_flows[2]",
    "x": "time",
    "y": "[O2_z20]",
+   "unit": "micromolar",
+   "yerr": null
+  },
+  {
+   "element": "e7",
+   "simulation": null,
+   "points": [
+    "task_flows[0]",
+    "task_flows[1]",
+    "task_flows[2]"
+   ],
+   "at": 4.0,
+   "x": "[O2_z1]",
+   "y": "[O2_z1]",
    "unit": "micromolar",
    "yerr": null
   }

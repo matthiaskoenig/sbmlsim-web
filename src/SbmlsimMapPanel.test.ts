@@ -102,7 +102,7 @@ function liveAnswer(o2: number): LiveSimulateResponse {
     }
   })
   return {
-    contract: 'livefigure/1',
+    contract: 'livefigure/2',
     spec_hash: `live-${String(o2)}`,
     elements,
     provenance: { ...mapAnswer(1).provenance, panel: 'flow_figure' },

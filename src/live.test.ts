@@ -24,6 +24,22 @@ describe('the spec of a live figure', () => {
     expect(elements(LIVE.spec).get('e0')).toMatchObject({ x: [], y: [] })
   })
 
+  it('fills a curve over points from the answer of its binding', () => {
+    const binding = LIVE.bindings.find((one) => one.simulation === null)
+    expect(binding?.points).toHaveLength(3)
+    const filled = filledSpec(LIVE.spec, {
+      e7: {
+        simulation: null,
+        points: binding?.points ?? [],
+        x: [1, 2, 3],
+        y: [4, null, 6],
+        x_unit: null,
+        unit: 'µM',
+      },
+    })
+    expect(elements(filled).get('e7')).toMatchObject({ x: [1, 2, 3], y: [4, null, 6] })
+  })
+
   it('draws the fonts of an experiment on the type scale of the app, keeping their weights', () => {
     // the experiment draws a title of 20 px, labels of 18 px and ticks of 15 px, bold
     const fitted = fittedSpec(LIVE.spec, 1008)

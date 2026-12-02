@@ -1,5 +1,5 @@
 /**
- * The spec of a live figure (`livefigure/1`), filled with the curves of a run and laid out for the
+ * The spec of a live figure (`livefigure/2`), filled with the curves of a run and laid out for the
  * width it is drawn in.
  *
  * A live figure is the spec `figure/1` of a figure of a simulation experiment whose bound

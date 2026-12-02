@@ -23,7 +23,7 @@
  * same kind.
  */
 
-import { CONTRACTS, ContractError, checkContract } from './contract'
+import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
 import type {
   AppDeclaration,
   LiveDeclaration,
@@ -702,7 +702,7 @@ function asMap(body: unknown): MapDeclaration {
 }
 
 /**
- * Read the declaration of a live figure out of a body of `livefigure/1`.
+ * Read the declaration of a live figure out of a body of `livefigure/2`.
  *
  * @param body the parsed body
  * @returns the declaration
@@ -718,13 +718,7 @@ function asLive(body: unknown): LiveDeclaration {
     !isObject(body.spec) ||
     !Array.isArray(body.spec.plots) ||
     !Array.isArray(body.bindings) ||
-    !body.bindings.every(
-      (one) =>
-        isObject(one) &&
-        typeof one.element === 'string' &&
-        typeof one.simulation === 'string' &&
-        typeof one.y === 'string',
-    ) ||
+    !body.bindings.every(isBinding) ||
     !isObject(body.simulations) ||
     !Array.isArray(body.axes) ||
     !allIdentified(body.axes) ||
@@ -984,7 +978,7 @@ export class PanelClient {
    * @param figure the id of the live figure
    * @param signal stops the request
    * @param variant the variant whose declaration it is, the default one for ''
-   * @returns the declaration, `livefigure/1`
+   * @returns the declaration, `livefigure/2`
    */
   async live(
     model: string,

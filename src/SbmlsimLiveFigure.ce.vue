@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * `<sbmlsim-live-figure>`: a live figure of a model (`livefigure/1`).
+ * `<sbmlsim-live-figure>`: a live figure of a model (`livefigure/2`).
  *
  * A live figure is a figure of a simulation experiment whose curves a page simulates: its spec
  * `figure/1` is the spec of the static figure without the data of its bound elements, which the
