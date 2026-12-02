@@ -2,6 +2,13 @@ import { defineConfig } from '@playwright/test'
 
 /** The port of the endpoint, which also serves the pages. */
 const PORT = process.env.E2E_PORT ?? '8791'
+/**
+ * The path of python of the service: the module of the dashboards of the tests, before a path the
+ * environment sets, which it keeps.
+ */
+const PYTHONPATH = [`${process.cwd()}/e2e/models`, process.env.PYTHONPATH ?? '']
+  .filter((one) => one !== '')
+  .join(':')
 /** The checkout of the python package, which `scripts/e2e.mjs` has checked. */
 const REPO = process.env.SBMLSIM_REPO ?? '../sbmlsim'
 
@@ -23,13 +30,14 @@ export default defineConfig({
       // the dashboard of the end to end tests is a module of this repository
       // (`e2e/models/dashboard.py`), which python finds on its path
       `node scripts/stage-demo.mjs && cd "${REPO}" && ` +
-      `PYTHONPATH="${process.cwd()}/e2e/models" uv run python -m sbmlsim.serve ` +
+      `PYTHONPATH="${PYTHONPATH}" uv run python -m sbmlsim.serve ` +
       `--model hctz=examples.panels.hctz:PROJECT ` +
       // the declaration of the HCTZ panels in two variants, a device of the
       // demo which serves one SBML file twice
       `--model hctz_variants=examples.panels.hctz_variants:PROJECT_VARIANTS ` +
       // the map panel, the drawing of knobs and the live figure of a toy lobule
-      `--model lobule=examples.panels.lobule:PROJECT ` + // a page of a drawing, a map panel and twelve small panels, built of the toy lobule
+      `--model lobule=examples.panels.lobule:PROJECT ` +
+      // the dashboards of the end to end tests, built of the toy lobule (`e2e/models/dashboard.py`)
       `--model dashboard=dashboard:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +
       `--static "${process.cwd()}/.site"`,

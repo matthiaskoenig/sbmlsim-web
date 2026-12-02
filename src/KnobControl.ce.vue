@@ -42,7 +42,7 @@ import {
   nearestValue,
   sameValue,
   readoutChars,
-  shortNumber,
+  readoutText,
   stopsOf,
 } from './knob'
 
@@ -66,6 +66,11 @@ const props = defineProps({
    * is the value of the control.
    */
   scanned: { type: Boolean, default: false },
+  /**
+   * Other values the knob is set to, e.g. by the examples of a page, which the readout of a range
+   * knob reserves its width for as for the values of its slider.
+   */
+  more: { type: Array as PropType<number[]>, default: () => [] },
 })
 
 const emit = defineEmits<{
@@ -95,18 +100,20 @@ const stops = computed<PanelChoice[]>(() => stopsOf(props.axis))
  */
 const readoutWidth = computed<string>(
   () =>
-    `${String(Math.max(readoutChars(props.axis, KNOB_DIGITS), props.scanned ? SCANNED.length : 0))}ch`,
+    // a pixel more than the characters, which a text of their number never overruns by rounding
+    `calc(${String(Math.max(readoutChars(props.axis, KNOB_DIGITS, props.more), props.scanned ? SCANNED.length : 0))}ch + 1px)`,
 )
 
 /**
- * What the slider of a knob with stops says to a screen reader: its value and
- * the stop it is at, e.g. `110, normal`, so a reader of the slider alone hears
- * the stage as a reader of the select does; nothing extra off a stop or for a
- * knob without stops, whose value is what it says.
+ * What the slider says to a screen reader: its value as the readout beside it writes it, and the
+ * stop it is at, e.g. `110, normal`, so a reader of the slider alone hears the stage as a reader
+ * of the select does; the value alone off a stop. A slider without it would say the value of the
+ * input itself, all of its digits, e.g. `2.83764008888889` where the readout shows `2.838`.
  */
-const valueText = computed<string | undefined>(() => {
+const valueText = computed<string>(() => {
   const at = choiceAt(stops.value, props.value)
-  return at === null ? undefined : `${shortNumber(props.value, KNOB_DIGITS)}, ${at.label}`
+  const written = readoutText(props.value, KNOB_DIGITS)
+  return at === null ? written : `${written}, ${at.label}`
 })
 
 /** The value the select of the stops shows: the stop the knob is at, else `custom`. */
@@ -249,8 +256,8 @@ function key(event: KeyboardEvent): void {
             class="knob-value"
             :for="controlId()"
             aria-live="off"
-            :style="{ width: readoutWidth }"
-            >{{ props.scanned ? SCANNED : shortNumber(props.value, KNOB_DIGITS) }}</output
+            :style="{ minWidth: readoutWidth }"
+            >{{ props.scanned ? SCANNED : readoutText(props.value, KNOB_DIGITS) }}</output
           >
         </div>
       </template>
@@ -299,11 +306,11 @@ input.scanned {
 }
 
 /* the readout of the value is as wide as the longest value it can show (`readoutWidth`), in
-   figures of one width, so the slider beside it never narrows as the value moves */
+   figures of one width, so the slider beside it never narrows as the value moves; a value of a
+   magnitude no known value has widens it rather than run out of it */
 .knob-value {
   flex: none;
   box-sizing: content-box;
-  min-width: 4ch;
   color: var(--_fg);
   font-family: var(--_font-mono);
   font-size: var(--_font-size-small);

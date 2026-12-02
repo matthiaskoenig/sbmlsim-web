@@ -1,22 +1,26 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 
-// The dashboard of a model: a page of small panels which draws the figure of its model, here a
-// drawing of a perfusion whose pump and oxygenator open the knobs of the flow and of the oxygen of
-// the inflow, a map panel of the zones of a lobule and twelve small panels which share a third
-// knob, the oxygen uptake, which no region opens (`e2e/models/dashboard.py`, served by the
-// endpoint of the tests, `demo/dashboard.html`).
+// The dashboards of a model (`e2e/models/dashboard.py`, served by the endpoint of the tests,
+// `demo/dashboard.html`). The page `Dashboard` is shaped like the one of the machine perfusion: a
+// page of small panels which draws the figure of its model, a drawing of a perfusion whose pump
+// and oxygenator open the knobs of the flow and of the oxygen of the inflow, thirteen small panels
+// which share a third knob, the oxygen uptake, which no region opens, one with a legend below its
+// plot, and a map panel of the zones of a lobule after them. The page `Order` declares the map in
+// the middle of a row of small panels.
 
-/** The page of the dashboard. */
+/** The page of the dashboards. */
 const PAGE = '/demo/dashboard.html'
 /** The size of a desktop the dashboard is one view of every readout on. */
 const DESKTOP = { width: 1440, height: 1000 }
-/** The highest the page of the dashboard is on a desktop: two screens, at most one scroll. */
-const MOST_HEIGHT = 2 * DESKTOP.height
+/** The highest the page of the dashboard is on a desktop: less than one scroll below it. */
+const MOST_HEIGHT = 1850
 /** The widths every view is checked at: three phones and a desktop. */
 const WIDTHS = [320, 360, 390, 1440]
 /** The small panels of the dashboard. */
-const SMALL_PANELS = 12
+const SMALL_PANELS = 13
+/** The curves of the small panels: one each, and three of one of them. */
+const CURVES = 15
 /** The room the cards of the settings keep between two of their lines, in px, and a pixel. */
 const LINE_GAP = 8 + 1
 
@@ -25,12 +29,22 @@ function shell(page: Page): Locator {
   return page.locator('sbmlsim-app')
 }
 
-/** Open the dashboard at a width and wait for every readout to be drawn. */
-async function open(page: Page, width: number, scheme: 'light' | 'dark' = 'light'): Promise<void> {
+/** Open a page of the dashboards at a width and wait for every readout to be drawn. */
+async function open(
+  page: Page,
+  width: number,
+  scheme: 'light' | 'dark' = 'light',
+  tab = 'Dashboard',
+): Promise<void> {
   await page.emulateMedia({ colorScheme: scheme })
   await page.setViewportSize({ width, height: DESKTOP.height })
   await page.goto(scheme === 'dark' ? `${PAGE}?theme=dark` : PAGE)
-  await expect(shell(page).locator('sbmlsim-panel path.curve')).toHaveCount(SMALL_PANELS)
+  if (tab !== 'Dashboard') {
+    await shell(page).getByRole('button', { name: tab, exact: true }).click()
+  }
+  if (tab === 'Dashboard') {
+    await expect(shell(page).locator('sbmlsim-panel path.curve')).toHaveCount(CURVES)
+  }
   await expect(
     shell(page).locator('sbmlsim-map-panel [data-element="o2-map"] [data-index]'),
   ).toHaveCount(20)
@@ -39,6 +53,15 @@ async function open(page: Page, width: number, scheme: 'light' | 'dark' = 'light
 /** Whether the page scrolls sideways. */
 async function scrollsSideways(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+}
+
+/** The top of the grid of the panels, in px of the page. */
+async function gridTop(page: Page): Promise<number> {
+  return shell(page).evaluate(
+    (element) =>
+      (element.shadowRoot?.querySelector('.grid')?.getBoundingClientRect().top ?? 0) +
+      window.scrollY,
+  )
 }
 
 /** The boxes of the cards of the page: the cards of the knobs and the settings, and each panel. */
@@ -50,8 +73,27 @@ async function cards(page: Page): Promise<{ name: string; box: DOMRect }[]> {
   )
 }
 
+/** The gaps between the lines of the card of the settings, in px. */
+async function settingsGaps(page: Page): Promise<number[]> {
+  return shell(page).evaluate((element) => {
+    const card = element.shadowRoot?.querySelector('.settings')
+    const lines = [...(card?.querySelectorAll(':scope > *, :scope > .scan > *') ?? [])].filter(
+      (one) =>
+        one.getBoundingClientRect().height > 0 &&
+        getComputedStyle(one).visibility !== 'hidden' &&
+        !one.matches('.scan'),
+    )
+    const boxes = lines.map((one) => one.getBoundingClientRect())
+    const tops = [...new Set(boxes.map((one) => Math.round(one.top)))].sort((a, b) => a - b)
+    return tops.slice(1).map((top, index) => {
+      const above = boxes.filter((one) => Math.round(one.top) === tops[index])
+      return top - Math.max(...above.map((one) => one.bottom))
+    })
+  })
+}
+
 test.describe('the dashboard on a desktop', () => {
-  test('is one view of every readout, at most one scroll high', async ({ page }) => {
+  test('is one view of every readout, less than one scroll high', async ({ page }) => {
     await open(page, DESKTOP.width)
     const height = await page.evaluate(() => document.documentElement.scrollHeight)
     expect(height).toBeLessThanOrEqual(MOST_HEIGHT)
@@ -77,8 +119,8 @@ test.describe('the dashboard on a desktop', () => {
         cells,
       }
     })
-    // the small panels in four columns of the reading width, aligned at their tops
-    expect(layout.columns).toBeGreaterThanOrEqual(4)
+    // the small panels in five columns of the reading width, aligned at their tops
+    expect(layout.columns).toBe(5)
     expect(layout.align).toBe('start')
     // the drawing and the cards share a band above the grid: the drawing first, the cards beside
     expect(layout.figure.right).toBeLessThanOrEqual(layout.knobs.left)
@@ -88,14 +130,23 @@ test.describe('the dashboard on a desktop', () => {
       Math.max(layout.figure.bottom, layout.settings.bottom),
     )
     expect(layout.grid.width).toBeGreaterThan(layout.figure.width * 1.9)
-    // the map panel takes a row of its own, and no small card is higher than another of its row
+    // the map panel takes a row of its own, the last one
     const wide = layout.cells.filter((one) => one.wide)
     expect(wide).toHaveLength(1)
     expect(wide[0]?.box.width).toBeCloseTo(layout.grid.width, 0)
     const small = layout.cells.filter((one) => !one.wide)
     expect(small).toHaveLength(SMALL_PANELS)
-    const heights = new Set(small.map((one) => Math.round(one.box.height)))
-    expect(heights.size).toBe(1)
+    expect(Math.max(...small.map((one) => one.box.bottom))).toBeLessThan(wide[0]?.box.top ?? 0)
+    // the small cards of a row are as high as each other: the subgrid of the row
+    const rows = new Map<number, number[]>()
+    for (const one of small) {
+      const top = Math.round(one.box.top)
+      rows.set(top, [...(rows.get(top) ?? []), Math.round(one.box.height)])
+    }
+    expect(rows.size).toBe(3)
+    for (const heights of rows.values()) {
+      expect(new Set(heights).size).toBe(1)
+    }
     expect(await scrollsSideways(page)).toBe(false)
   })
 
@@ -109,11 +160,41 @@ test.describe('the dashboard on a desktop', () => {
     await expect(panels.locator('.provenance')).toHaveCount(0)
     await expect(shell(page).locator('sbmlsim-map-panel .provenance')).toHaveCount(0)
     await expect(shell(page).locator('[part="settings-run"]')).toBeVisible()
-    // the card of a zone of the map is beside its maps
+  })
+
+  test('draws the maps in one row and the curves of a zone only once one is picked', async ({
+    page,
+  }) => {
+    await open(page, DESKTOP.width)
     const map = shell(page).locator('sbmlsim-map-panel')
+    const titles = await map
+      .locator('.maps .sbmlsim-plot-title, .maps text')
+      .evaluateAll((all) =>
+        all
+          .filter((one) => ['oxygen', 'ATP'].includes(one.textContent.trim()))
+          .map((one) => Math.round(one.getBoundingClientRect().top)),
+      )
+    expect(new Set(titles).size).toBe(1)
+    // no card of an empty plot: a line which says what a click on a zone draws
+    await expect(map.locator('.zone-plot')).toBeHidden()
+    await expect(map.locator('.zone-line')).toHaveText(
+      'Select a zone of a map to see its time courses.',
+    )
+    const top = (): Promise<number> =>
+      map.evaluate((element) => element.getBoundingClientRect().top + window.scrollY)
+    const before = await top()
+    await map.locator('[data-element="o2-map"] [data-polygon="z12"]').focus()
+    await page.keyboard.press('Enter')
+    await expect(map.locator('.zone-plot')).toBeVisible()
+    await expect(map.locator('[data-element="zone-[O2_z12]"] path').first()).toHaveAttribute(
+      'd',
+      /\S/,
+    )
+    // beside the maps, which leave room for it
     const maps = await map.locator('.maps').boundingBox()
     const zone = await map.locator('.zone').boundingBox()
     expect((maps?.x ?? 0) + (maps?.width ?? 0)).toBeLessThanOrEqual(zone?.x ?? 0)
+    expect(await top()).toBe(before)
   })
 })
 
@@ -124,7 +205,7 @@ test.describe('the knobs of the dashboard', () => {
     await open(page, DESKTOP.width)
     const card = shell(page).locator('.knobs')
     await expect(card.locator('.knob:not(.scenario) .knob-label')).toHaveText([
-      'oxygen uptake [µmol/min]',
+      'oxygen uptake [nmol/min]',
     ])
     // the examples stay in the card
     await expect(card.getByRole('combobox', { name: 'Example' })).toBeVisible()
@@ -168,20 +249,106 @@ test.describe('the knobs of the dashboard', () => {
       texts.add((await readout.textContent()) ?? '')
       expect(await width()).toBe(first)
     }
-    // the value moved through texts of different lengths
+    // the value moved through texts of different lengths, which the slider says as they read
     expect(new Set([...texts].map((one) => one.trim().length)).size).toBeGreaterThan(1)
+    await expect(slider).toHaveAttribute('aria-valuetext', '24')
   })
 })
 
 test.describe('the scan of the dashboard', () => {
-  test('shows no chips while it is off', async ({ page }) => {
+  test('shows no chips while it is off, and says what a scan does instead', async ({ page }) => {
     await open(page, DESKTOP.width)
     const chips = shell(page).locator('.scan-chip:visible')
     await expect(chips).toHaveCount(0)
+    await expect(shell(page).locator('.scan-hint')).toBeVisible()
     await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
     await expect(chips).toHaveText(['0.5 ml/min', '1 ml/min', '2 ml/min'])
+    await expect(shell(page).locator('.scan-hint')).toHaveCount(0)
     await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('')
     await expect(chips).toHaveCount(0)
+  })
+
+  for (const width of [DESKTOP.width, 390]) {
+    test(`moves no readout when a scan is switched on, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await open(page, width)
+      const before = await gridTop(page)
+      const scan = shell(page).getByRole('combobox', { name: 'scan' })
+      for (const knob of ['flow', 'o2_in', '']) {
+        await scan.selectOption(knob)
+        if (knob !== '') {
+          await expect(shell(page).locator('.scan-legend:not(.hidden)')).toBeVisible()
+        }
+        expect(await gridTop(page)).toBe(before)
+        for (const gap of await settingsGaps(page)) {
+          expect(gap).toBeLessThanOrEqual(LINE_GAP)
+        }
+      }
+      // the value the maps show is picked beside their time, in the map panel
+      await scan.selectOption('flow')
+      const map = shell(page).locator('sbmlsim-map-panel')
+      await map.getByRole('combobox', { name: 'maps at' }).selectOption('2')
+      await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('2')
+      expect(await gridTop(page)).toBe(before)
+    })
+  }
+})
+
+test.describe('the order of the cards', () => {
+  test('puts a map declared in a row after the small cards which fill it', async ({ page }) => {
+    await open(page, DESKTOP.width, 'light', 'Order')
+    const order = await shell(page).evaluate((element) =>
+      [...(element.shadowRoot?.querySelectorAll('.cell') ?? [])].map((one) => {
+        const box = one.getBoundingClientRect()
+        return {
+          id: one.firstElementChild?.getAttribute('panel') ?? '',
+          top: Math.round(box.top),
+          left: Math.round(box.left),
+        }
+      }),
+    )
+    // the order of the elements is the order on screen, row by row
+    const drawn = [...order].sort((a, b) => a.top - b.top || a.left - b.left)
+    expect(order.map((one) => one.id)).toEqual(drawn.map((one) => one.id))
+    expect(order.map((one) => one.id)).toEqual([
+      'o2_z1',
+      'o2_z4',
+      'o2_z8',
+      'o2_z12',
+      'o2_z16',
+      'lobule',
+      'atp_z1',
+    ])
+  })
+
+  test('moves the focus through the cards in the order they are drawn', async ({ page }) => {
+    await open(page, DESKTOP.width, 'light', 'Order')
+    const drawn = await shell(page).evaluate((element) =>
+      [...(element.shadowRoot?.querySelectorAll('.cell') ?? [])]
+        .map((one) => {
+          const box = one.getBoundingClientRect()
+          return { id: one.firstElementChild?.getAttribute('panel') ?? '', box }
+        })
+        .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left)
+        .map((one) => one.id),
+    )
+    // tab from the tab of the page through the settings and every focusable part of the cards
+    await shell(page).getByRole('button', { name: 'Order', exact: true }).focus()
+    const visited: string[] = []
+    for (let press = 0; press < 80 && visited.length < drawn.length; press += 1) {
+      await page.keyboard.press('Tab')
+      const id = await shell(page).evaluate(
+        (element) =>
+          element.shadowRoot?.activeElement
+            ?.closest('.cell')
+            ?.firstElementChild?.getAttribute('panel') ?? '',
+      )
+      if (id !== '' && visited.at(-1) !== id) {
+        visited.push(id)
+      }
+    }
+    expect(visited).toEqual(drawn)
   })
 })
 
@@ -204,29 +371,14 @@ for (const width of WIDTHS) {
           expect(apart, `${one.name} and ${other.name}`).toBe(true)
         }
       }
-      // the card of the settings holds no empty line: its lines follow each other a gap apart
-      const gaps = await shell(page).evaluate((element) => {
-        const card = element.shadowRoot?.querySelector('.settings')
-        const lines = [...(card?.querySelectorAll(':scope > *, :scope > .scan > *') ?? [])].filter(
-          (one) => {
-            const box = one.getBoundingClientRect()
-            return (
-              box.height > 0 &&
-              getComputedStyle(one).visibility !== 'hidden' &&
-              !one.matches('.scan')
-            )
-          },
-        )
-        const boxes = lines.map((one) => one.getBoundingClientRect())
-        const tops = [...new Set(boxes.map((one) => Math.round(one.top)))].sort((a, b) => a - b)
-        return tops.slice(1).map((top, index) => {
-          const above = boxes.filter((one) => Math.round(one.top) === tops[index])
-          return top - Math.max(...above.map((one) => one.bottom))
-        })
-      })
-      for (const gap of gaps) {
-        expect(gap).toBeLessThanOrEqual(LINE_GAP)
+      // the card of the settings holds no empty line, with a scan off and with each scan on
+      for (const knob of ['', 'flow', 'o2_in']) {
+        await shell(page).getByRole('combobox', { name: 'scan' }).selectOption(knob)
+        for (const gap of await settingsGaps(page)) {
+          expect(gap, `scan ${knob}`).toBeLessThanOrEqual(LINE_GAP)
+        }
       }
+      expect(await scrollsSideways(page)).toBe(false)
     })
   }
 }

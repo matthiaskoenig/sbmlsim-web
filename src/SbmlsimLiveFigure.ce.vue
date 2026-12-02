@@ -34,7 +34,7 @@ import type { PropType } from 'vue'
 
 import { DEFAULT_TIMEOUT, FAILURE_MESSAGES, PanelClient, failureKind } from './client'
 import type { FailureKind } from './client'
-import type { LiveDeclaration, LiveSimulateResponse, PanelAxis } from './contract'
+import type { FigureSpec, LiveDeclaration, LiveSimulateResponse, PanelAxis } from './contract'
 import KnobControl from './KnobControl.ce.vue'
 import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
 import { filledSpec, fittedSpec } from './live'
@@ -55,6 +55,21 @@ type ThemeName = 'auto' | 'light' | 'dark'
 
 /** The message of a page which registered no renderer of the figures, or a broken one. */
 const NO_RENDERER = 'The figure cannot be drawn in this page.'
+
+/** The event a live figure says the columns of plots of its declaration with. */
+const LAYOUT_EVENT = 'sbmlsim-layout'
+
+/**
+ * Get the columns of plots a spec of a figure is laid out in.
+ *
+ * @param spec the spec
+ * @returns the columns of its grid, at least 1
+ */
+function declaredColumns(spec: FigureSpec): number {
+  const grid = (spec as { grid?: { columns?: unknown } }).grid
+  const columns = typeof grid?.columns === 'number' ? grid.columns : 1
+  return Number.isFinite(columns) && columns > 1 ? Math.floor(columns) : 1
+}
 
 /** The least width a spec is drawn at, in px. */
 const MIN_WIDTH = 160
@@ -294,6 +309,15 @@ async function read(): Promise<void> {
     }
     declaration.value = declared
     plot = found
+    // the columns of plots the figure is laid out in, so a host gives a figure of several of them
+    // the width they need instead of a column in which they go one below the other
+    host?.dispatchEvent(
+      new CustomEvent(LAYOUT_EVENT, {
+        detail: { panel: props.panel, columns: declaredColumns(declared.spec) },
+        bubbles: true,
+        composed: true,
+      }),
+    )
     if (found === null) {
       failure.value = 'renderer'
     }
@@ -471,7 +495,8 @@ defineExpose({ activate, freeze, reset, result })
         </div>
       </div>
     </div>
-    <div part="foot" class="foot">
+    <!-- a compact figure has a foot for an error alone, so its card ends under its figure -->
+    <div v-if="!props.compact || failureText !== '' || failedText !== ''" part="foot" class="foot">
       <p v-if="failureText !== ''" class="error" role="alert">{{ failureText }}</p>
       <p v-else-if="failedText !== ''" class="error" role="status">{{ failedText }}</p>
       <p

@@ -666,13 +666,22 @@ function shrink(): void {
  * A click which opens no panel enlarges the drawing, and closes it where it is
  * enlarged already; a click on a control reports its path and leaves the
  * drawing in the figure of the page. A click of a pointer on a preview, a
- * drawing on a phone, enlarges it wherever it lands.
+ * drawing on a phone, enlarges it wherever it lands, except on a region of
+ * knobs, whose sheet it opens at once: the controls of a knob are read in the
+ * sheet whatever the size of the drawing, so the reader slides them with one
+ * tap and not two.
  *
  * @param event the click
  */
 function click(event: MouseEvent): void {
   if (!enlarged.value && event.detail > 0) {
     measure()
+    const target = event.target instanceof Element ? event.target : null
+    const knobs = preview.value ? regionOf(target, regionKnobs.value) : null
+    if (knobs !== null) {
+      openKnobsOf(knobs.key, knobs.element)
+      return
+    }
     if (preview.value) {
       const box = drawing.value?.querySelector('svg')?.getBoundingClientRect()
       aim.value =

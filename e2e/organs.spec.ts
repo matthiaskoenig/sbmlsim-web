@@ -17,8 +17,12 @@ const ORGANS: Record<string, string[]> = {
 }
 /** The selections of the example the curves of the cards draw, in turn. */
 const SELECTIONS = ['Carm_gli', 'Carm_gli_m1', 'Carm_gli_m2']
-/** The least height of the plot under a legend below it, on a wide page and on a phone. */
-const LEAST = { desktop: 160, phone: 140 }
+/**
+ * The least height of the plot under a legend below it, on a wide page and on a phone: a page of
+ * small panels with the drawing of a body is a dashboard, whose compact cards keep a plot of 120
+ * px (`MIN_COMPACT_PLOT` of the panel) on every screen.
+ */
+const LEAST = { desktop: 120, phone: 120 }
 
 /**
  * Stage the example as a whole-body page whose drawing opens the cards of `ORGANS`.

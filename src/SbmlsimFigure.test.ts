@@ -538,6 +538,51 @@ describe('the figure element', () => {
           ?.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
       }
 
+      it('opens the sheet of a region of knobs on a tap of the preview, without enlarging it', async () => {
+        const spy = laidOut(358)
+        try {
+          viewport(390, 844)
+          const element = document.createElement(FIGURE_TAG)
+          document.body.append(element)
+          element.figure = {
+            svg: `<svg width="1460" height="818" viewBox="0 0 1460 818"><g data-k="pump" id="pump"><rect id="rotor"></rect></g><g data-k="li" id="liver"><rect id="organ"></rect></g></svg>`,
+            title: 'a circuit',
+            credit: '',
+            panels: { li: ['li_all'] },
+            knobs: { pump: ['flow'] },
+            values: {},
+          }
+          ;(element as unknown as { knobs: unknown }).knobs = [
+            {
+              id: 'flow',
+              label: 'perfusate flow',
+              target: 'Q',
+              unit: 'ml/min',
+              kind: 'range',
+              min: 0.25,
+              max: 2,
+              steps: 8,
+              choices: [],
+              default: 1,
+            },
+          ]
+          await settled()
+          expect(root(element).querySelector('.frame')?.classList.contains('preview')).toBe(true)
+          tap(element, '#rotor')
+          await settled()
+          expect(overlay(element).open).toBe(false)
+          const sheet = root(element).querySelector<HTMLDialogElement>('.knob-sheet')
+          expect(sheet?.open).toBe(true)
+          // any other part of the preview still enlarges it
+          sheet?.close()
+          tap(element, '#organ')
+          await settled()
+          expect(overlay(element).open).toBe(true)
+        } finally {
+          spy.mockRestore()
+        }
+      })
+
       it('enlarges the drawing on a tap of an organ, which it does not pick', async () => {
         const spy = laidOut(358)
         try {

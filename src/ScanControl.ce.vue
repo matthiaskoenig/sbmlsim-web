@@ -11,12 +11,13 @@
  * dimension of sbmlsim, with the first and the last value under it. A page which shows a map or a
  * live figure, which draw one state at a time, gets a select of the value they show.
  *
- * Nothing of the card moves when a reader switches a scan to another knob: the values of every
- * scan of the page are laid out in one cell, each over the others and every one but the one shown
- * hidden, so the cell is as tall as the scan of the most lines. While no scan is on, the select is
- * all there is: chips of values no panel draws would read as the values of a scan which is on,
- * and a room kept for them would be an empty line in the card, so the legend, the select of the
- * value the maps show and the note come with the scan. It holds no state: its owner says what is
+ * Nothing of the card moves when a reader switches a scan on, off or to another knob: the legend
+ * is one line under the select, the chips side by side in a row which scrolls sideways where they
+ * do not fit, and the legends of every scan of the page are laid out in that one line, each over
+ * the others and every one but the one shown hidden. While no scan is on, the line says what a
+ * scan does instead of showing chips of values no panel draws, so it is never an empty line. The
+ * select of the value a live figure shows is here only for a page of live figures without a map
+ * panel, which has no time row of its own to put it in. It holds no state: its owner says what is
  * on and it says what a reader picked.
  */
 
@@ -31,8 +32,8 @@ import type { ScanChoice } from './scan'
 /** The value of the select which is no scan, which no knob id is. */
 const NONE = ''
 
-/** The note a scan which is on adds, which says what it leaves out. */
-const NOTE = 'No bands and no frozen runs while a scan is on.'
+/** What the line of the legend says while no scan is on. */
+const HINT = 'Scan a knob: a curve per value.'
 
 const props = defineProps({
   /** The scans of the page, in the order the page declares them. */
@@ -43,7 +44,10 @@ const props = defineProps({
   on: { type: Array as PropType<number[] | undefined>, default: undefined },
   /** The value the maps and the live figures of the page show, `null` for the first one. */
   shown: { type: Number as PropType<number | null>, default: null },
-  /** Whether the page shows a map or a live figure, which draw one value of a scan. */
+  /**
+   * Whether the control draws the select of the value the live figures of the page show: a page
+   * of live figures and no map panel, whose time row has the select otherwise.
+   */
   maps: { type: Boolean, default: false },
   /** Whether the control takes no pick, e.g. while the app is read again. */
   disabled: { type: Boolean, default: false },
@@ -163,15 +167,33 @@ function toggle(scan: ScanChoice, value: number): void {
         </option>
       </select>
     </label>
-    <!-- the values of every scan in one cell, each over the others, so the cell keeps the height
-         of the scan of the most lines and nothing moves when the scan changes -->
-    <div v-show="scanning" class="scan-values">
+    <!-- the value the live figures show, on the line of the select, where a scan which is
+         switched on draws it without a line of its own -->
+    <label v-if="props.maps" v-show="scanning" class="scan-pick scan-shown">
+      <span class="scan-label">figures at</span>
+      <select
+        name="scan-shown"
+        class="scan-select"
+        :value="props.shown ?? showable[0]?.value"
+        :disabled="props.disabled || !scanning"
+        @change="pickShown($event)"
+      >
+        <option v-if="!scanning" value="">-</option>
+        <option v-for="one of showable" :key="one.value" :value="one.value">
+          {{ one.label }}
+        </option>
+      </select>
+    </label>
+    <!-- the values of every scan in one line, each over the others, and what a scan does while
+         none is on, so the line keeps its height and nothing moves when the scan changes -->
+    <div class="scan-values">
+      <span v-if="!scanning" class="scan-hint">{{ HINT }}</span>
       <div
         v-for="one of props.scans"
         :key="one.knob.id"
         class="scan-legend"
-        :class="{ hidden: one !== drawn }"
-        :aria-hidden="one !== drawn ? 'true' : undefined"
+        :class="{ hidden: !scanning || one !== drawn }"
+        :aria-hidden="!scanning || one !== drawn ? 'true' : undefined"
       >
         <template v-if="one.values.length <= SCAN_LEGEND_LIMIT">
           <button
@@ -213,24 +235,6 @@ function toggle(scan: ScanChoice, value: number): void {
         </div>
       </div>
     </div>
-    <label v-if="props.maps" v-show="scanning" class="scan-pick scan-shown">
-      <span class="scan-label">maps at</span>
-      <select
-        name="scan-shown"
-        class="scan-select"
-        :value="props.shown ?? showable[0]?.value"
-        :disabled="props.disabled || !scanning"
-        @change="pickShown($event)"
-      >
-        <option v-if="!scanning" value="">-</option>
-        <option v-for="one of showable" :key="one.value" :value="one.value">
-          {{ one.label }}
-        </option>
-      </select>
-    </label>
-    <span v-show="scanning" class="scan-note">
-      {{ NOTE }}
-    </span>
   </div>
 </template>
 
@@ -274,20 +278,33 @@ function toggle(scan: ScanChoice, value: number): void {
   font: inherit;
 }
 
-/* every scan of the page in the one cell, so the cell is as tall as the scan of the most lines */
+/* the line of the legend under the select: every scan of the page and the hint in its one cell,
+   so the line is as tall as the tallest of them whatever is shown */
 .scan-values {
   display: grid;
-  flex: 1 1 260px;
+  flex: 1 0 100%;
+  align-items: center;
   min-width: 0;
 }
 
+/* the chips of a scan side by side, a row which scrolls sideways where they do not fit, so they
+   never take a second line */
 .scan-legend {
   display: flex;
-  flex-wrap: wrap;
+  overflow-x: auto;
   grid-area: 1 / 1;
   gap: 6px;
   align-items: center;
   min-width: 0;
+  scrollbar-width: none;
+}
+
+.scan-hint {
+  overflow: hidden;
+  grid-area: 1 / 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .scan-legend.hidden {
@@ -296,6 +313,7 @@ function toggle(scan: ScanChoice, value: number): void {
 
 .scan-chip {
   display: inline-flex;
+  flex: none;
   gap: 6px;
   align-items: center;
   max-width: 240px;

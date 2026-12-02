@@ -6,6 +6,7 @@ import {
   FAILURE_MESSAGES,
   PanelClient,
   PanelRequestError,
+  queuedTimeout,
   registerEndpoint,
 } from './client'
 import type { EndpointFetch, FailureKind } from './client'
@@ -830,6 +831,50 @@ describe('an endpoint inside the page', () => {
     registerEndpoint('local:never', after)
     await new Promise((resolve) => setTimeout(resolve, 0))
     expect(after).not.toHaveBeenCalled()
+  })
+
+  it('gives a request the time of its own work and of the rounds of the pool before it', () => {
+    expect(queuedTimeout(8000, 0, 7)).toBe(8000)
+    expect(queuedTimeout(8000, 6, 7)).toBe(8000)
+    expect(queuedTimeout(8000, 7, 7)).toBe(16000)
+    expect(queuedTimeout(8000, 20, 7)).toBe(24000)
+    expect(queuedTimeout(8000, 3, 0)).toBe(32000)
+  })
+
+  it('does not fail the last figure of a page which waits in the queue of a slow pool', async () => {
+    noNetwork()
+    // a pool of one worker, three times slower than the timeout allows for the whole page: every
+    // request takes 30 ms of its own, and the tenth waits 270 ms for the nine before it
+    vi.stubGlobal('navigator', { hardwareConcurrency: 2 })
+    let queue = Promise.resolve()
+    const slow: EndpointFetch = () => {
+      const turn = queue.then(() => new Promise<void>((resolve) => setTimeout(resolve, 30)))
+      queue = turn
+      return turn.then(() => answer(declaration()))
+    }
+    registerEndpoint('local:slow', slow)
+    try {
+      const client = new PanelClient('local:slow', 50)
+      const kinds = await Promise.all(
+        Array.from({ length: 10 }, () =>
+          client.panel('modelA', 'panelA').then(
+            () => 'answered',
+            (error: unknown) => (error instanceof PanelRequestError ? error.kind : 'other'),
+          ),
+        ),
+      )
+      expect(kinds).toEqual(Array.from({ length: 10 }, () => 'answered'))
+      // a request alone still has its timeout and no more
+      const hung: EndpointFetch = () => new Promise<Response>(() => undefined)
+      registerEndpoint('local:hung', hung)
+      const started = Date.now()
+      expect(await kindOf(new PanelClient('local:hung', 50).panel('modelA', 'panelA'))).toBe(
+        'timeout',
+      )
+      expect(Date.now() - started).toBeLessThan(500)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('stops a function of the page which does not listen to its signal', async () => {

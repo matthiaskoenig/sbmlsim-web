@@ -3145,6 +3145,27 @@ describe('the map panels and live figures of a page', () => {
     }
   })
 
+  it('gives a live figure of several columns of plots a row of its own on any page', async () => {
+    kindsOf = { panelB: 'map', panelC: 'figure' }
+    const element = await shell({ page: 'pageB' })
+    const cell = (id: string): Element | null | undefined =>
+      part(element, `[panel="${id}"]`).parentElement
+    // a regular page: a map and a live figure of one column are cards of a column
+    expect(cell('panelB')?.classList.contains('wide')).toBe(false)
+    expect(cell('panelC')?.classList.contains('wide')).toBe(false)
+    expect(cell('panelC')?.classList.contains('live-figure')).toBe(true)
+    part(element, '[panel="panelC"]').dispatchEvent(
+      new CustomEvent('sbmlsim-layout', {
+        detail: { panel: 'panelC', columns: 2 },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    await settled()
+    expect(cell('panelC')?.classList.contains('wide')).toBe(true)
+    expect(cell('panelB')?.classList.contains('wide')).toBe(false)
+  })
+
   it('draws no card of the settings on a page of a figure alone without shared knobs', async () => {
     kindsOf = { panelA: 'figure' }
     const element = await shell({ page: 'pageA' })
@@ -3334,7 +3355,7 @@ describe('the scan of a page', () => {
     ]
   }
 
-  it('offers the scan of the page, off, and shows no legend while it is off', async () => {
+  it('offers the scan of the page, off, and says what a scan does in the line of its legend', async () => {
     declared = scanning()
     const element = await shell({ page: 'pageB' })
     const select = part(element, 'select[name="scan"]') as HTMLSelectElement
@@ -3343,18 +3364,19 @@ describe('the scan of a page', () => {
       'knob A [mg]',
     ])
     expect(select.value).toBe('')
-    // no chip of a value no panel draws and no room kept for them, nor for the note of a scan
-    const values = part(element, '.scan-values') as HTMLElement
-    const note = part(element, '.scan-note') as HTMLElement
-    expect(values.style.display).toBe('none')
-    expect(note.style.display).toBe('none')
+    // no chip of a value no panel draws: the line of the legend says what a scan does instead,
+    // so it is never an empty line, and there is no line of a note
+    expect(chips(element)).toEqual([])
+    expect(part(element, '.scan-hint').textContent).toContain('Scan a knob')
+    expect(element.shadowRoot.querySelector('.scan-note')).toBeNull()
     expect(scanOf(element, 'panelB')).toBeNull()
     await pick(element, 'knobA')
-    expect(values.style.display).toBe('')
-    expect(note.style.display).toBe('')
+    expect(element.shadowRoot.querySelector('.scan-hint')).toBeNull()
     expect(chips(element).map((one) => one.textContent.trim())).toEqual(['0 mg', '0.5 mg', '1 mg'])
+    // the live region says what a scan leaves out
+    expect(part(element, '.live').textContent).toContain('No bands and no frozen runs')
     await pick(element, '')
-    expect(values.style.display).toBe('none')
+    expect(chips(element)).toEqual([])
     // a page without a scan draws no control of one
     tabs(element)[0]?.click()
     await settled()
@@ -3384,7 +3406,10 @@ describe('the scan of a page', () => {
     // the control of the scanned knob takes no movement, and a page of a scan freezes no run
     expect((part(element, '#knob-knobA') as HTMLInputElement).disabled).toBe(true)
     expect(part(element, '[part="settings-freeze"]').getAttribute('aria-disabled')).toBe('true')
-    expect(part(element, '.scan-note').classList.contains('hidden')).toBe(false)
+    // the Freeze says why as its title
+    expect(part(element, '[part="settings-freeze"]').getAttribute('title')).toBe(
+      'No bands and no frozen runs while a scan is on.',
+    )
   })
 
   it('switches a value off and on again, the colours of the others kept, the last one never', async () => {
@@ -3436,9 +3461,12 @@ describe('the scan of a page', () => {
     await pick(element, 'knobA')
     const map = part(element, '[panel="panelB"]')
     const values = map.getAttribute('values')
-    const maps = part(element, 'select[name="scan-shown"]') as HTMLSelectElement
-    maps.value = '1'
-    maps.dispatchEvent(new Event('change'))
+    // the card of the settings has no select of what the maps show: the map has it in its time
+    // row, and says a pick, which the shell gives every map and live figure of the page
+    expect(element.shadowRoot.querySelector('select[name="scan-shown"]')).toBeNull()
+    map.dispatchEvent(
+      new CustomEvent('sbmlsim-scan-show', { detail: { value: 1 }, bubbles: true, composed: true }),
+    )
     await settled()
     // the map is given the value it shows in its scan, and the values of its knobs as they were,
     // so it runs nothing: the values of the scan are all in the run it has

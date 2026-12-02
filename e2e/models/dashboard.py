@@ -1,12 +1,13 @@
-"""The dashboard of the end to end tests: a drawing, a map panel and 12 small panels.
+"""The dashboards of the end to end tests: a drawing, 13 small panels and a map panel.
 
 A page shaped like the dashboard of a model of a perfused organ: the drawing of the
 perfusion, whose pump and oxygenator open the knobs of the flow and of the oxygen of
-the inflow, a map panel of the zones of the lobule and twelve small panels of
-readouts, which share a third knob, the oxygen uptake, which no region of the drawing
-opens. It is built from the toy lobule of sbmlsim (`examples/panels/lobule.py`) and
-served by the service of the end to end tests (`playwright.config.ts`), which puts
-this directory on the path of python.
+the inflow, thirteen small panels of readouts, which share a third knob, the oxygen
+uptake, which no region of the drawing opens, one of them with a legend below its
+plot, and a map panel of the zones of the lobule after them. A second page declares
+the map in the middle of a row of small panels. It is built from the toy lobule of
+sbmlsim (`examples/panels/lobule.py`) and served by the service of the end to end
+tests (`playwright.config.ts`), which puts this directory on the path of python.
 """
 
 from pathlib import Path
@@ -32,7 +33,7 @@ UPTAKE: Final = Knob(
     id="uptake",
     label="oxygen uptake",
     target="vmax",
-    unit="µmol/min",
+    unit="nmol/min",
     min=6.0,
     max=24.0,
     steps=4,
@@ -58,8 +59,39 @@ READOUTS: Final = tuple(
     for zone in ZONES_READ
 )
 
-#: the ids of the parts of the dashboard, the map first
-PARTS: Final = (LOBULE_MAP.id, *(one.id for one in READOUTS))
+#: a small panel of three curves, whose legend sits below its plot as the data of a
+#: study does in a dashboard of a model
+ZONES_SMALL: Final = Panel(
+    id="o2_zones",
+    title="oxygen along the lobule",
+    y_label="oxygen",
+    knobs=(FLOW, O2_IN, UPTAKE),
+    curves=(
+        PanelCurve(id="[O2_z1]", label="periportal", unit="mmol/l"),
+        PanelCurve(id="[O2_z10]", label="midzonal", unit="mmol/l"),
+        PanelCurve(id="[O2_z20]", label="pericentral", unit="mmol/l"),
+    ),
+    simulation=PanelSimulation(end=120.0, points=120),
+)
+
+#: the small panels of the dashboard, thirteen as the machine perfusion has
+SMALL: Final = (*READOUTS, ZONES_SMALL)
+
+#: the parts of the dashboard: the small panels and the map last, as the machine
+#: perfusion lists them
+PARTS: Final = (*(one.id for one in SMALL), LOBULE_MAP.id)
+
+#: the parts of a page whose map is declared in the middle of a row of small
+#: panels, which the shell draws after the small panels which fill that row
+ORDER_PARTS: Final = (
+    "o2_z1",
+    "o2_z4",
+    LOBULE_MAP.id,
+    "o2_z8",
+    "o2_z12",
+    "o2_z16",
+    "atp_z1",
+)
 
 #: the project of the dashboard
 PROJECT: Final = Project(
@@ -68,7 +100,7 @@ PROJECT: Final = Project(
     root=Path(__file__).parent,
     variants={"lobule": MODEL_PATH},
     maps={LOBULE_MAP.id: LOBULE_MAP},
-    panels={one.id: one for one in READOUTS},
+    panels={one.id: one for one in SMALL},
     app=App(
         title="Toy perfusion",
         subtitle="every readout of a perfused lobule on one page",
@@ -100,6 +132,7 @@ PROJECT: Final = Project(
                     PageScan(knob="o2_in", points=4),
                 ),
             ),
+            AppPage(id="order", title="Order", panels=ORDER_PARTS, size="small"),
         ),
         figure=AppFigure(
             svg=SETUP_SVG,

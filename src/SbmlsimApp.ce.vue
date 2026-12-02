@@ -211,12 +211,14 @@ import WrappedText from './WrappedText.ce.vue'
 import ResetButton from './ResetButton.ce.vue'
 import ScanControl from './ScanControl.ce.vue'
 import ScenarioControl from './ScenarioControl.ce.vue'
+import { rowOrder } from './order'
 import { scanLabel, scanState, scanText } from './scan'
 import type { ScanChoice, ScanState } from './scan'
 import {
   drawableKnob,
   drivesText,
   keepControlKeys,
+  knobLabel,
   knobValueText,
   ownValue,
   sameValue,
@@ -265,6 +267,14 @@ const SCANNED_TITLE = 'The page scans this knob; switch the scan off to set it.'
 /** What it says it does. */
 const FREEZE_TITLE =
   'Keep the curves as they are now, so the ones of the next state of the knobs are read against them'
+/**
+ * What a scan leaves out, which the draws and the Freeze say as their titles while a scan is on
+ * and the live region says when one is switched on.
+ */
+const SCAN_NOTE = 'No bands and no frozen runs while a scan is on.'
+/** What the draws field says it does. */
+const DRAWS_TITLE =
+  'The draws of the uncertainty of every plot, 0 is no band; empty goes back to the attribute'
 /** What the control which drops every frozen run says it does. */
 const THAW_TITLE = 'Drop the runs which are kept'
 /** The separator of the knobs in the text of a frozen run, which no label of a stop carries. */
@@ -672,10 +682,29 @@ const scanAttribute = computed<string | undefined>(() =>
 /** The values of the scan which is on that are on, for the legend of the card. */
 const scanOn = computed<number[] | undefined>(() => activeScan.value?.values)
 
-/** Whether a map panel or a live figure is placed, which show one value of a scan. */
-const mapsPlaced = computed<boolean>(() =>
-  placed.value.some((id) => kindOf(heads.value.get(id)) !== 'panel'),
+/**
+ * Whether the card of the settings draws the select of the value a live figure shows: on a page
+ * of live figures and no map panel. A map panel draws that select in its time row, beside the
+ * maps it sets, and says a pick (`sbmlsim-scan-show`), which every map and live figure of the
+ * page then shows.
+ */
+const liveShownSelect = computed<boolean>(
+  () =>
+    placed.value.some((id) => kindOf(heads.value.get(id)) === 'figure') &&
+    !placed.value.some((id) => kindOf(heads.value.get(id)) === 'map'),
 )
+
+/**
+ * Take the value of the scan a reader picked on a map panel for the maps to show.
+ *
+ * @param event the `sbmlsim-scan-show` of the map panel
+ */
+function showFromMap(event: Event): void {
+  const value = (event as CustomEvent<{ value?: unknown }>).detail.value
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    showScanValue(value)
+  }
+}
 
 /**
  * Take the pick of the knob to scan, or of no scan.
@@ -683,8 +712,11 @@ const mapsPlaced = computed<boolean>(() =>
  * @param knob the knob id, empty for no scan
  */
 function pickScan(knob: string): void {
-  scanKnob.value = pageScans.value.some((one) => one.knob.id === knob) ? knob : ''
+  const scan = pageScans.value.find((one) => one.knob.id === knob)
+  scanKnob.value = scan === undefined ? '' : knob
   scanShown.value = null
+  announced.value =
+    scan === undefined ? 'No scan' : `Scanning ${knobLabel(scan.knob)}. ${SCAN_NOTE}`
 }
 
 /**
@@ -1504,9 +1536,37 @@ const cardKnobs = computed<SharedKnob[]>(() =>
   sharedKnobs.value.filter((one) => !openedByFigure.value.has(one.knob.id)),
 )
 
+/**
+ * Whether the examples of the page are the first line of the card of the settings and not a card
+ * of their own: on a dashboard whose every knob a region of the drawing opens, where a card of one
+ * select would be one card more to read in the band.
+ */
+const examplesInSettings = computed<boolean>(
+  () =>
+    dashboard.value &&
+    cardKnobs.value.length === 0 &&
+    sharedKnobs.value.length > 0 &&
+    scenarios.value.length > 0,
+)
+
+/**
+ * Get the values the examples of the page set a knob to, which its readout reserves its width for.
+ *
+ * @param id the id of the knob
+ * @returns the values, in the order of the examples
+ */
+function scenarioValues(id: string): number[] {
+  return scenarios.value.flatMap((one) => {
+    const value = one.values[id]
+    return value === undefined ? [] : [value]
+  })
+}
+
 /** Whether the card of the knobs is drawn: it has a knob or the examples of the page. */
 const knobsCard = computed<boolean>(
-  () => cardKnobs.value.length > 0 || (sharedKnobs.value.length > 0 && scenarios.value.length > 0),
+  () =>
+    cardKnobs.value.length > 0 ||
+    (sharedKnobs.value.length > 0 && scenarios.value.length > 0 && !examplesInSettings.value),
 )
 
 /**
@@ -2048,6 +2108,82 @@ watch(
   { flush: 'post' },
 )
 
+/** The columns of the grid of the panels, as it lays them out; 1 before it was measured. */
+const gridColumns = ref(1)
+
+/** Read the columns of the grid of the panels off its layout. */
+function measureColumns(): void {
+  const one = grid.value
+  if (one === null) {
+    return
+  }
+  const tracks = getComputedStyle(one)
+    .gridTemplateColumns.split(' ')
+    .filter((track) => track !== '')
+  gridColumns.value = Math.max(1, tracks.length)
+}
+
+const gridResized =
+  typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver(() => {
+        measureColumns()
+      })
+
+// the grid is drawn again for every page (its key), so the observer follows it
+watch(
+  grid,
+  (one, before) => {
+    if (before !== null) {
+      gridResized?.unobserve(before)
+    }
+    if (one !== null) {
+      gridResized?.observe(one)
+      measureColumns()
+    }
+  },
+  { flush: 'post' },
+)
+
+/** The columns of plots each live figure of the page is laid out in, by its id, as it says. */
+const figureColumns = ref<Record<string, number>>({})
+
+/**
+ * Take the columns of plots a live figure said its declaration is laid out in.
+ *
+ * @param event the `sbmlsim-layout` of the live figure
+ */
+function collectLayout(event: Event): void {
+  const detail = (event as CustomEvent<{ panel?: unknown; columns?: unknown }>).detail
+  if (typeof detail.panel === 'string' && typeof detail.columns === 'number') {
+    figureColumns.value = { ...figureColumns.value, [detail.panel]: detail.columns }
+  }
+}
+
+/**
+ * Whether a card takes a row of its own: a map panel or a live figure on a page of small panels,
+ * whose column would make a stack of thumbnails of it, and on every page a live figure of several
+ * columns of plots, which a column of the grid would lay out one plot below the other with half
+ * of its card empty.
+ *
+ * @param id the id of the card
+ * @returns whether it is wide
+ */
+function isWide(id: string): boolean {
+  const kind = kindOf(heads.value.get(id))
+  if (kind === 'panel') {
+    return false
+  }
+  return current.value?.size === 'small' || (figureColumns.value[id] ?? 1) > 1
+}
+
+/**
+ * The cards of the page in the order they are drawn: a wide card takes a row of its own, and
+ * waits for the cards which fill the row it was declared in (`rowOrder`), so the order of the
+ * elements, the focus and a screen reader follow the order on screen.
+ */
+const ordered = computed<string[]>(() => rowOrder(placed.value, isWide, gridColumns.value))
+
 onMounted(() => {
   void load()
 })
@@ -2055,6 +2191,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   flight?.abort()
   switchFlight?.abort()
+  gridResized?.disconnect()
 })
 </script>
 
@@ -2253,6 +2390,7 @@ onBeforeUnmount(() => {
               :disabled="switching"
               :scanned="one.knob.id === activeScan?.knob"
               :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
+              :more="scenarioValues(one.knob.id)"
               @input="moveShared(one.knob, $event)"
               @change="moveShared(one.knob, $event)"
             />
@@ -2285,6 +2423,20 @@ onBeforeUnmount(() => {
           role="group"
           aria-label="Settings of every plot"
         >
+          <!-- the examples of a dashboard whose knobs the drawing opens, a line of their own -->
+          <div
+            v-if="examplesInSettings"
+            class="settings-examples"
+            @keydown="keepControlKeys($event)"
+          >
+            <ScenarioControl
+              :label="SCENARIO_LABEL"
+              :scenarios="scenarios"
+              :shown="scenarioShown"
+              :disabled="switching"
+              @pick="pickScenario($event)"
+            />
+          </div>
           <label v-if="!figuresOnly" class="setting" part="settings-log">
             <input
               type="checkbox"
@@ -2316,7 +2468,7 @@ onBeforeUnmount(() => {
               inputmode="numeric"
               class="draws"
               part="settings-draws-input"
-              title="The draws of the uncertainty of every plot, 0 is no band; empty goes back to the attribute"
+              :title="activeScan !== null ? SCAN_NOTE : DRAWS_TITLE"
               :value="drawsShown"
               :disabled="switching || drawsIdle || activeScan !== null"
               @change="onDrawsAll($event)"
@@ -2350,7 +2502,7 @@ onBeforeUnmount(() => {
               part="settings-freeze"
               :disabled="switching"
               :aria-disabled="canFreeze ? undefined : 'true'"
-              :title="FREEZE_TITLE"
+              :title="activeScan !== null ? SCAN_NOTE : FREEZE_TITLE"
               @click="canFreeze && freezeRun()"
             >
               {{ FREEZE_LABEL }}
@@ -2391,7 +2543,7 @@ onBeforeUnmount(() => {
             :active="activeScan?.knob ?? ''"
             :on="scanOn"
             :shown="activeScan?.shown ?? null"
-            :maps="mapsPlaced"
+            :maps="liveShownSelect"
             :disabled="switching"
             @pick="pickScan($event)"
             @toggle="toggleScanValue($event)"
@@ -2433,12 +2585,14 @@ onBeforeUnmount(() => {
           @sbmlsim-scale="collectScale"
           @sbmlsim-resettable="collectPristine"
           @sbmlsim-error="dropFailed"
+          @sbmlsim-scan-show="showFromMap"
+          @sbmlsim-layout="collectLayout"
         >
           <div
-            v-for="one in placed"
+            v-for="one in ordered"
             :key="one"
             class="cell"
-            :class="{ wide: kindOf(heads.get(one)) !== 'panel' }"
+            :class="{ wide: isWide(one), 'live-figure': kindOf(heads.get(one)) === 'figure' }"
           >
             <component
               :is="tagOf(one)"
@@ -2920,6 +3074,8 @@ onBeforeUnmount(() => {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr));
   grid-auto-rows: auto auto minmax(calc(var(--_font-size-small) * 1.45 + var(--_track-edge)), auto);
   gap: 16px;
+  /* a card which is no subgrid of its row, a live figure, is as high as what it draws */
+  align-items: start;
 }
 
 /*
@@ -3091,26 +3247,84 @@ onBeforeUnmount(() => {
   outline-offset: 2px;
 }
 
-/* a page of small panels, many readouts side by side: as many columns as fit a card of 280px,
-   four in the width of the shell of a page */
+/* a page of small panels, many readouts side by side: as many columns as fit a card of 216px,
+   five in the width of the shell of a page */
 .grid.small {
   --_card-pad: 12px;
 
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  /* five compact cards in the reading width of the shell: a card of 216px draws a plot of 192px,
+     wider than the least figure of a small panel (`FIGURES` of the panel, 160px) */
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
   /* the cards are compact, a head and a plot: the card of the settings says the line of the
      run of every panel, so the foot row keeps no room for one, and it holds an error alone */
   grid-auto-rows: auto;
-  /* a card is as high as what it draws and never stretched to a higher one beside it */
+  /* the cards of a row are subgrids of its rows and as high as the highest of them, so their
+     plots line up; a card which is no subgrid, a wide one, is as high as what it draws */
   align-items: start;
-  /* a wide card takes a row of its own, and the small cards after it fill the row before it
-     instead of leaving it half empty */
-  grid-auto-flow: row dense;
+}
+
+/*
+ * A compact card has no line of its run below its plot, so its foot row is empty, and a gap of
+ * the grid between its rows would be a strip of blank above and below every plot. The rows of a
+ * card are therefore laid out without a gap: its figure keeps 8px from its head and its foot, a
+ * line of an error alone, 8px from its figure, by their margins. The cards of two rows of the
+ * grid are 16px apart by the margin of each card under it, which a subgrid adds to its last row;
+ * the grid gives back the margin of its last row of cards.
+ */
+.grid.small {
+  row-gap: 0;
+  margin-bottom: -16px;
+}
+
+.grid.small > .cell {
+  margin-bottom: 16px;
+}
+
+.grid.small > .cell > ::part(panel),
+.grid.small > .cell > .reserve {
+  row-gap: 0;
+}
+
+.grid.small > .cell > ::part(figure) {
+  margin-top: 8px;
+}
+
+.grid.small > .cell > ::part(foot) {
+  margin-top: 8px;
 }
 
 /* a map panel or a live figure on a page of small panels takes the whole row: in the column of
-   a small card its maps would be a stack of thumbnails far higher than every card beside it */
-.grid.small > .cell.wide {
+   a small card its maps would be a stack of thumbnails far higher than every card beside it. The
+   script puts it after the small cards which fill the row it was declared in (`ordered`), so the
+   grid has no hole and its order is the order of the elements */
+.grid > .cell.wide {
   grid-column: 1 / -1;
+}
+
+/*
+ * A live figure is a figure of a paper, drawn by the renderer of sbmlsim-core in the height its
+ * plots take, and has no plot of a panel to line up: its card is no subgrid of the rows of the
+ * grid but a column of its own, as high as its figure, so it is never stretched to a higher card
+ * beside it, and a card beside it is stretched by it no more than to the height of the row. Its
+ * head is given by the app at once (`head`), so it keeps no copy of it.
+ */
+.grid > .cell.live-figure {
+  display: flex;
+  flex-direction: column;
+  align-self: start;
+}
+
+.grid > .cell.live-figure > * {
+  display: block;
+}
+
+.grid > .cell.live-figure > ::part(panel) {
+  display: flex;
+  flex-direction: column;
+}
+
+.grid > .cell.live-figure > .reserve {
+  display: none;
 }
 
 /*
@@ -3147,6 +3361,16 @@ onBeforeUnmount(() => {
   background: var(--_bg-card);
   box-shadow: var(--_shadow);
   font-size: var(--_font-size-small);
+}
+
+/* the examples of a dashboard in the card of the settings: a line of their own, the select as
+   wide as in the card of the knobs */
+.settings-examples {
+  flex: 1 0 100%;
+}
+
+.settings-examples > .scenario {
+  max-width: 320px;
 }
 
 /* the line of the controls is as tall as the tallest of them whether or not the draws field is

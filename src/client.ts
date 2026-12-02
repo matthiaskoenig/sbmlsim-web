@@ -20,7 +20,9 @@
  * signature of `fetch` (`EndpointFetch`), and the client hands it every request
  * it would hand `fetch` and reads its answer as one of the network, so the
  * elements cannot tell the two apart and every failure is the failure of the
- * same kind.
+ * same kind. Its requests wait in the queue of the pool of workers which runs
+ * them, which their timeout gives them time for (`queuedTimeout`), so a page of
+ * many figures on a slow device draws its last one late and not never.
  */
 
 import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
@@ -133,6 +135,40 @@ export const LOCAL_PREFIX = 'local:'
  * route. A rejection is a `network` failure, unless the signal stopped it.
  */
 export type EndpointFetch = (url: string, init: RequestInit) => Promise<Response>
+
+/**
+ * The workers a pool of the page runs requests on at once, as the pool of sbmlsim-core counts
+ * them without being told (`defaultWorkers` of its `pool.mjs`): the logical processors but one,
+ * at least 1 and at most 8.
+ */
+function localWorkers(): number {
+  const cores =
+    (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator
+      ?.hardwareConcurrency ?? 2
+  return Math.max(1, Math.min(8, cores - 1))
+}
+
+/** The requests in flight to every endpoint of the page, by that endpoint. */
+const inFlight = new Map<string, number>()
+
+/**
+ * Get the milliseconds a request to an endpoint of the page is given: its timeout once for its
+ * own work and once more for every round of the pool the requests before it take.
+ *
+ * A function of the page answers its requests on a pool of workers, which runs them in the order
+ * they were sent, as many at once as it has workers, so a page of many figures waits in its
+ * queue. The wait is no fault of the request: the `k`-th request in flight, of the requests a
+ * pool of `w` workers runs `w` at a time, is given `1 + floor(k / w)` timeouts, so a slow device
+ * runs the last figure of a page late and not never, while a request which hangs still fails.
+ *
+ * @param timeoutMs the timeout of one request
+ * @param ahead the requests to the endpoint which were in flight when it was sent
+ * @param workers the workers of the pool
+ * @returns the milliseconds
+ */
+export function queuedTimeout(timeoutMs: number, ahead: number, workers: number): number {
+  return timeoutMs * (1 + Math.floor(Math.max(0, ahead) / Math.max(1, workers)))
+}
 
 /** The functions the page registered, by their endpoint without a trailing slash. */
 const registered = new Map<string, EndpointFetch>()
@@ -1125,10 +1161,19 @@ export class PanelClient {
   ): Promise<unknown> {
     const controller = new AbortController()
     let timedOut = false
-    const timer = setTimeout(() => {
-      timedOut = true
-      controller.abort()
-    }, this.timeoutMs)
+    // a request to an endpoint of the page waits in the queue of its pool, which its timeout
+    // gives it time for (`queuedTimeout`); one to the network has its timeout alone
+    const ahead = local === null ? 0 : (inFlight.get(local) ?? 0)
+    if (local !== null) {
+      inFlight.set(local, ahead + 1)
+    }
+    const timer = setTimeout(
+      () => {
+        timedOut = true
+        controller.abort()
+      },
+      local === null ? this.timeoutMs : queuedTimeout(this.timeoutMs, ahead, localWorkers()),
+    )
     const stop = (): void => {
       controller.abort()
     }
@@ -1174,6 +1219,14 @@ export class PanelClient {
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', stop)
+      if (local !== null) {
+        const left = (inFlight.get(local) ?? 1) - 1
+        if (left > 0) {
+          inFlight.set(local, left)
+        } else {
+          inFlight.delete(local)
+        }
+      }
     }
   }
 

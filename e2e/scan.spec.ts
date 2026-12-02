@@ -16,7 +16,7 @@ function shell(page: Page): Locator {
   return page.locator('sbmlsim-app')
 }
 
-/** The box of the card of the settings, which a scan must not move. */
+/** The box of the card of the settings, which a scan must not move or grow. */
 async function cardBox(page: Page): Promise<{ y: number; height: number }> {
   const box = await shell(page).locator('[part="settings"]').boundingBox()
   return { y: box?.y ?? 0, height: box?.height ?? 0 }
@@ -45,7 +45,7 @@ async function smallestText(scan: Locator): Promise<number> {
 
 for (const [device, width] of Object.entries(WIDTHS)) {
   test.describe(`the scan of a page on a ${device}`, () => {
-    test('draws every curve once per value of the renal function, and the card holds its place', async ({
+    test('draws every curve once per value of the renal function, and the card holds still', async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 1000 })
@@ -62,11 +62,10 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       // the legend of the page names the stages with their values
       const chips = shell(page).locator('.scan-legend:not(.hidden) .scan-chip')
       await expect(chips).toHaveText(['impaired', 'mildly impaired', 'normal'])
-      // the card stays where it is, and grows by the legend only where it takes a line of its
-      // own, which a scan which is off does not keep room for (no empty line in the card)
+      // nothing of the card moves or grows when the scan is switched on: the line of the legend
+      // said what a scan does while it was off
       const on = await cardBox(page)
-      expect(on.y).toBe(before.y)
-      expect(on.height).toBeGreaterThanOrEqual(before.height)
+      expect(on).toEqual(before)
       // the control of the renal function takes no movement while it is scanned
       await expect(shell(page).getByRole('combobox', { name: 'renal function' })).toBeDisabled()
       // another knob stays live: the dose runs the scan again, a grid of the values
@@ -114,14 +113,15 @@ for (const [device, width] of Object.entries(WIDTHS)) {
         }
       })
       await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
-      await expect(map.locator('.scan-at')).toHaveText('0.5 ml/min')
+      // the select of the value the maps show, in the time row of the map
+      await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('0.5')
       const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
       await expect(scanLines(zones)).toHaveCount(9)
       expect(mapRuns).toHaveLength(1)
       expect(JSON.parse(mapRuns[0] ?? '{}')).toMatchObject({ grid: { flow: [0.5, 1, 2] } })
       // the maps show another value of the same runs, without a request
       await shell(page).getByRole('combobox', { name: 'maps at' }).selectOption('2')
-      await expect(map.locator('.scan-at')).toHaveText('2 ml/min')
+      await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('2')
       expect(mapRuns).toHaveLength(1)
       // a zone draws its curves at every value of the scan
       await map.locator('[data-element="o2-map"] [data-polygon="z12"]').focus()
@@ -130,7 +130,7 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       expect(await scrollsSideways(page)).toBe(false)
     })
 
-    test('draws a scan of twelve values as a colour bar, the card holding its place', async ({
+    test('draws a scan of twelve values as a colour bar, the card holding still', async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 1000 })
@@ -149,7 +149,7 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       ])
       const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
       await expect(scanLines(zones)).toHaveCount(36)
-      expect((await cardBox(page)).y).toBe(before.y)
+      expect(await cardBox(page)).toEqual(before)
       // a scan of another knob lays its legend into the same cell: the card does not change
       const bar12 = await cardBox(page)
       await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')

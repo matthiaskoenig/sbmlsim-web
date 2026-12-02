@@ -81,15 +81,15 @@
   min-width: 0;
 }
 
-/* a compact map panel of a whole row: the maps and their slider in the first column and the card
-   of a zone beside them, `MAPS_SHARE` and `BESIDE_GAP` of the script */
+/* a compact map panel: the maps and their slider in the first column, as wide as the maps
+   (`mapsWidth` of the script, written on the element), and the card of a zone beside them where
+   it has room, else below them */
 .figure.beside {
   display: grid;
   grid-template-areas:
     'maps zone'
     'time zone';
   grid-template-rows: auto 1fr;
-  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
   gap: 10px 24px;
   align-items: start;
 }
@@ -104,6 +104,12 @@
 
 .figure.beside > .zone {
   grid-area: zone;
+}
+
+/* the hint of a zone of a compact panel, one line in the type of the time row */
+.zone-line {
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
 }
 
 /* the page of a live figure, white in either scheme */
@@ -231,7 +237,8 @@
   font-size: var(--_font-size-small);
 }
 
-.speed select {
+.speed select,
+.scan-at select {
   height: var(--_control-height);
   border: 1px solid var(--_line);
   border-radius: 6px;
@@ -252,12 +259,21 @@
   order: 3;
 }
 
-/* the value of the scan of the page the maps show, beside their time */
+/* the value of the scan of the page the maps show, beside their time: a select labelled as the
+   speed is, or the text of a scan of one value */
 .scan-at {
+  display: inline-flex;
   flex: none;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
   color: var(--_fg-soft);
   font-size: var(--_font-size-small);
   white-space: nowrap;
+}
+
+.scan-at select {
+  max-width: 160px;
 }
 
 .narrow .now {

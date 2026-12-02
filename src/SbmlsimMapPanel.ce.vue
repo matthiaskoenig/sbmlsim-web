@@ -99,13 +99,17 @@ const HEXAGON = Math.sqrt(3) / 2
 const ROW_ROOM = 38
 const TIME_ROOM = 42
 const ZONE_ROOM = 46
+const HINT_ROOM = 30
 
-/** The least width of the figure of a compact panel whose card of a zone is beside the maps. */
-const BESIDE_WIDTH = 720
+/** The widest a map with its colour bar is drawn in a compact panel, in px. */
+const COMPACT_CELL = 300
+/** The least width of the card of a zone beside the maps of a compact panel, in px. */
+const ZONE_BESIDE = 360
 /** The room between the maps and the card of a zone beside them, in px. */
 const BESIDE_GAP = 24
-/** The share of the width of the maps beside the card of a zone. */
-const MAPS_SHARE = 0.6
+
+/** The event a map panel says with the value of a scan a reader picked for the maps to show. */
+const SHOW_EVENT = 'sbmlsim-scan-show'
 
 /** The least width a spec is drawn at, in px. */
 const MIN_WIDTH = 160
@@ -302,17 +306,29 @@ const zoneOverflow = ref(0)
 const narrow = computed<boolean>(() => drawnWidth.value < NARROW)
 
 /**
- * Whether the card of a zone is beside the maps and not below them: in a compact panel, a card of
- * a wall of readouts which takes a whole row of it, from `BESIDE_WIDTH` on. The maps take
- * `MAPS_SHARE` of the width and the card of a zone the rest, so the row is about as high as the
- * maps and not as high as the maps and the card one below the other.
+ * The width the maps are drawn in, in px: the width of the figure, and in a compact panel, a card
+ * of a wall of readouts, no more than `COMPACT_CELL` per map, so the maps of a row of the wall are
+ * one row of maps of the size of a small card and not a few maps as wide as the wall.
  */
-const beside = computed<boolean>(() => props.compact && drawnWidth.value >= BESIDE_WIDTH)
+const mapsWidth = computed<number>(() => {
+  const readouts = declaration.value?.readouts.length ?? 2
+  return props.compact ? Math.min(drawnWidth.value, readouts * COMPACT_CELL) : drawnWidth.value
+})
 
-/** The width the maps are drawn in, in px: the width of the figure, or their share beside. */
-const mapsWidth = computed<number>(() =>
-  beside.value ? Math.floor((drawnWidth.value - BESIDE_GAP) * MAPS_SHARE) : drawnWidth.value,
+/**
+ * Whether the card of a zone is beside the maps and not below them: in a compact panel whose
+ * maps leave room for a card of `ZONE_BESIDE` px beside them.
+ */
+const beside = computed<boolean>(
+  () => props.compact && drawnWidth.value - mapsWidth.value - BESIDE_GAP >= ZONE_BESIDE,
 )
+
+/**
+ * Whether the card of a zone is drawn: always, but in a compact panel only once a reader selected
+ * a zone, whose hint before is one line; a card of a wall of readouts keeps no room for a plot of
+ * nothing. The card appears when a reader asks for it, below or beside the maps.
+ */
+const zoneCard = computed<boolean>(() => !props.compact || selected.value !== null)
 
 /** The width the curves of a zone are drawn in, in px: the rest of a row beside the maps. */
 const zoneWidth = computed<number>(() =>
@@ -446,8 +462,11 @@ const reserved = computed<number>(() => {
   const map = Math.max(40, mapsWidth.value / columns - BAR_ROOM)
   const rows = 2 / columns
   const maps = rows * (map * HEXAGON + ROW_ROOM) + TIME_ROOM
-  const zone = zoneHeight.value + ZONE_ROOM
-  return Math.round(beside.value ? Math.max(maps, zone) : maps + zone)
+  if (props.compact) {
+    // the line of the hint of a zone, below the maps where there is no room beside them
+    return Math.round(beside.value ? maps : maps + HINT_ROOM)
+  }
+  return Math.round(maps + zoneHeight.value + ZONE_ROOM)
 })
 
 /** The items of the line of the run. */
@@ -840,22 +859,48 @@ watch(scanKey, (now, before) => {
   }
 })
 
-watch(
-  () => scanned.value?.shown,
-  (shown) => {
-    const scan = runScan.value
-    if (scan === null || shown === undefined || scanKey.value === '') {
-      return
-    }
-    const index = scan.values.indexOf(shown)
-    const one = scanRuns.value[index]
-    if (index < 0 || one === undefined || one === null) {
-      return
-    }
-    runScan.value = { ...scan, shown }
-    answer.value = one
-  },
-)
+/**
+ * Show another value of the scan on the maps, from the runs the panel has, without a request.
+ *
+ * @param shown the value
+ */
+function showRun(shown: number | undefined): void {
+  const scan = runScan.value
+  if (scan === null || shown === undefined || scanKey.value === '') {
+    return
+  }
+  const index = scan.values.indexOf(shown)
+  const one = scanRuns.value[index]
+  if (index < 0 || one === undefined || one === null) {
+    return
+  }
+  runScan.value = { ...scan, shown }
+  answer.value = one
+}
+
+watch(() => scanned.value?.shown, showRun)
+
+/**
+ * Take the pick of the value of the scan the maps show: the maps show it at once, and the panel
+ * says it (`SHOW_EVENT`), so the shell of an app shows it on every map and live figure of the
+ * page, which give it back in the attribute `scan`.
+ *
+ * @param event the `change` event of the select
+ */
+function pickShown(event: Event): void {
+  const target = event.target
+  if (!(target instanceof HTMLSelectElement)) {
+    return
+  }
+  const value = Number(target.value)
+  if (!Number.isFinite(value)) {
+    return
+  }
+  showRun(value)
+  host?.dispatchEvent(
+    new CustomEvent(SHOW_EVENT, { detail: { value }, bubbles: true, composed: true }),
+  )
+}
 
 // another variant has its own declaration
 watch(
@@ -970,8 +1015,11 @@ defineExpose({ activate, freeze, reset, result })
         ref="frame"
         part="figure"
         class="figure"
-        :class="{ narrow, beside }"
-        :style="{ minHeight: `${String(reserved)}px` }"
+        :class="{ narrow, beside, compact: props.compact }"
+        :style="{
+          minHeight: `${String(reserved)}px`,
+          gridTemplateColumns: beside ? `${String(mapsWidth)}px minmax(0, 1fr)` : undefined,
+        }"
         :aria-busy="pending ? 'true' : 'false'"
       >
         <div
@@ -1013,8 +1061,26 @@ defineExpose({ activate, freeze, reset, result })
             @input="onSlider($event)"
           />
           <output class="now" aria-live="off">{{ timeText }}</output>
+          <!-- the value of the scan the maps show, beside their time: a select of the values of
+               the scan which are on, and their text alone for a scan of one value -->
+          <label
+            v-if="scanShown !== null && runScan !== null && runScan.values.length > 1"
+            class="scan-at"
+            :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
+          >
+            <span class="scan-at-label">maps at</span>
+            <select
+              name="scan-shown"
+              :value="runScan.shown ?? runScan.values[0]"
+              @change="pickShown($event)"
+            >
+              <option v-for="(value, index) of runScan.values" :key="value" :value="value">
+                {{ runScan.labels[index] }}
+              </option>
+            </select>
+          </label>
           <span
-            v-if="scanShown !== null"
+            v-else-if="scanShown !== null"
             class="scan-at"
             :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
             >{{ scanShown.text }}</span
@@ -1037,9 +1103,12 @@ defineExpose({ activate, freeze, reset, result })
               <span v-if="answer === null || pending" class="zone-state">waiting for the run</span>
               <button type="button" class="zone-clear" @click="clearZone()">Clear zone</button>
             </template>
-            <span v-else class="zone-title">Time courses of a zone</span>
+            <span v-else-if="zoneCard" class="zone-title">Time courses of a zone</span>
+            <!-- a compact panel says in one line what a click on a zone draws -->
+            <span v-else class="zone-hint zone-line">{{ ZONE_HINT }}</span>
           </div>
           <div
+            v-show="zoneCard"
             class="zone-plot"
             :class="selected === null ? 'empty' : 'restyled'"
             :style="{ minHeight: `${String(zoneHeight)}px` }"
@@ -1050,7 +1119,8 @@ defineExpose({ activate, freeze, reset, result })
         </section>
       </div>
     </div>
-    <div part="foot" class="foot">
+    <!-- a compact panel has a foot for an error alone, so its card ends under its maps -->
+    <div v-if="!props.compact || failureText !== ''" part="foot" class="foot">
       <p v-if="failureText !== ''" class="error" role="alert">{{ failureText }}</p>
       <p v-else-if="runLine.length > 0 && !props.compact" class="provenance separated">
         <span class="separated-parts"
