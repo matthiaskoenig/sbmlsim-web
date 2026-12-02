@@ -239,6 +239,13 @@ export interface PlotSpec {
   /** The reference bands drawn across the plot under everything else, none without. */
   bands?: ReferenceBand[]
   /**
+   * The places the labels of the reference bands were written at when the
+   * figure was drawn last, by the label of the band (`PlotFigure`), none for a
+   * first draw: a label keeps its place unless what is drawn now runs through
+   * it and another place is free (`chooseBandLabelPlace`).
+   */
+  bandLabelPlaces?: BandLabelPlaces
+  /**
    * The values the y axis holds, instead of the ones which are drawn.
    *
    * It is what a caller passes which draws one of several lines of one answer
@@ -2072,22 +2079,60 @@ export function drawnExtent(spec: PlotSpec): Limits | null {
 /** The room between a reference band's label and the edge of the plot, in pixels. */
 const REFERENCE_INSET = 6
 
+/** The room between a reference band's label at its top or its bottom edge and that edge, in pixels. */
+const REFERENCE_EDGE = 3
+
+/** The ink of a curve, a line of a scan or a frozen run per pixel of its length: its stroke width. */
+const CURVE_INK = 1.8
+
+/** The ink of an error bar per pixel of its length: its stroke width. */
+const ERROR_INK = 1
+
+/** The ink of the band of a curve per pixel of its area: its fill opacity (`band-opacity`). */
+const BAND_INK = 0.18
+
 /**
- * Get whether a segment crosses a box, its ends inside of it included.
+ * Where the label of a reference band is written inside the band: at the left
+ * or the right of the plot, centred on the band (`left`, `right`) or along its
+ * top or its bottom edge.
+ */
+export type BandLabelPlace =
+  'left' | 'left-top' | 'left-bottom' | 'right' | 'right-top' | 'right-bottom'
+
+/**
+ * The places of the label of a reference band in the order they are preferred:
+ * a place which is drawn through no more than a later one is taken, so a tie
+ * goes to the left, and at the left to the middle of the band, where the label
+ * of a band which nothing runs through has always been.
+ */
+export const BAND_LABEL_PLACES: readonly BandLabelPlace[] = [
+  'left',
+  'left-top',
+  'left-bottom',
+  'right',
+  'right-top',
+  'right-bottom',
+]
+
+/** The place of the label of every reference band of a figure, by the label of the band. */
+export type BandLabelPlaces = Record<string, BandLabelPlace>
+
+/**
+ * Get the part of a segment which lies inside a box, its ends inside of it included.
  *
- * It clips the segment to the box (Liang-Barsky): the segment crosses the box
- * where some part of it is left after the clip.
+ * It clips the segment to the box (Liang-Barsky).
  *
  * @param from the start of the segment, in pixels
  * @param to the end of the segment, in pixels
  * @param box the box
- * @returns whether a part of the segment lies inside the box
+ * @returns the fractions of the segment where it enters and leaves the box,
+ *   `null` where no part of it lies inside
  */
-function crosses(
+function clipped(
   from: { x: number; y: number },
   to: { x: number; y: number },
-  box: { x0: number; y0: number; x1: number; y1: number },
-): boolean {
+  box: PlotBox,
+): [number, number] | null {
   const dx = to.x - from.x
   const dy = to.y - from.y
   let enter = 0
@@ -2101,7 +2146,7 @@ function crosses(
   for (const [p, q] of edges) {
     if (p === 0) {
       if (q < 0) {
-        return false
+        return null
       }
       continue
     }
@@ -2112,30 +2157,77 @@ function crosses(
       leave = Math.min(leave, t)
     }
     if (enter > leave) {
-      return false
+      return null
     }
   }
-  return true
+  return [enter, leave]
 }
 
 /**
- * Count what a figure draws through a box: the segments of its curves and of
- * the lines of its scan and its frozen runs, and the markers of its study data.
+ * Get the length of the part of a segment inside a box.
+ *
+ * @param from the start of the segment, in pixels
+ * @param to the end of the segment, in pixels
+ * @param box the box
+ * @returns the length in pixels, 0 where it does not cross the box
+ */
+function lengthInside(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  box: PlotBox,
+): number {
+  const part = clipped(from, to, box)
+  return part === null ? 0 : (part[1] - part[0]) * Math.hypot(to.x - from.x, to.y - from.y)
+}
+
+/**
+ * Get the area of a box which a piece of the band of a curve covers between two
+ * of its x, where its ends run straight from the one to the other.
+ *
+ * @param from the x in pixels, and the pixels of the low and the high end there
+ * @param to the same at the next x
+ * @param box the box
+ * @returns the area in square pixels, integrated over eight steps of the x
+ */
+function bandAreaInside(
+  from: { x: number; low: number; high: number },
+  to: { x: number; low: number; high: number },
+  box: PlotBox,
+): number {
+  const left = Math.max(Math.min(from.x, to.x), box.x0)
+  const right = Math.min(Math.max(from.x, to.x), box.x1)
+  if (!(right > left)) {
+    return 0
+  }
+  const steps = 8
+  const span = to.x - from.x
+  let area = 0
+  for (let step = 0; step < steps; step += 1) {
+    const at = left + ((step + 0.5) * (right - left)) / steps
+    const share = span === 0 ? 0 : (at - from.x) / span
+    const low = from.low + share * (to.low - from.low)
+    const high = from.high + share * (to.high - from.high)
+    const covered = Math.min(Math.max(low, high), box.y1) - Math.max(Math.min(low, high), box.y0)
+    area += Math.max(0, covered) * ((right - left) / steps)
+  }
+  return area
+}
+
+/**
+ * Get how much of what a figure draws lies in a box, as the ink it puts there:
+ * the length of its curves, of the lines of its scan and of its frozen runs
+ * times their stroke width, the area of its markers of study data and the
+ * length of their error bars times theirs, and the area of the bands of its
+ * curves times their opacity.
  *
  * @param spec the figure
  * @param points the study data it draws, cut to the x of its curves
  * @param x the x axis
  * @param y the y axis
  * @param box the box, in pixels
- * @returns how many segments and markers lie in it
+ * @returns the ink in square pixels, 0 for a box which nothing is drawn in
  */
-function drawnThrough(
-  spec: PlotSpec,
-  points: Points[],
-  x: Axis,
-  y: Axis,
-  box: { x0: number; y0: number; x1: number; y1: number },
-): number {
+function inkInside(spec: PlotSpec, points: Points[], x: Axis, y: Axis, box: PlotBox): number {
   const lines: number[][] = []
   for (const one of spec.series) {
     lines.push(...(spec.scan === undefined ? [one.values] : (one.lines ?? [])))
@@ -2143,7 +2235,7 @@ function drawnThrough(
       lines.push(run.values[one.id] ?? [])
     }
   }
-  let count = 0
+  let ink = 0
   for (const values of lines) {
     let last: { x: number; y: number } | null = null
     for (let index = 0; index < Math.min(spec.x.length, values.length); index += 1) {
@@ -2154,17 +2246,42 @@ function drawnThrough(
         continue
       }
       const here = { x: x.position(at), y: y.position(value) }
-      if (crosses(last ?? here, here, box)) {
-        count += 1
+      if (last !== null) {
+        ink += CURVE_INK * lengthInside(last, here, box)
       }
       last = here
     }
   }
-  const around = {
-    x0: box.x0 - MARKER,
-    y0: box.y0 - MARKER,
-    x1: box.x1 + MARKER,
-    y1: box.y1 + MARKER,
+  if (spec.scan === undefined) {
+    for (const one of spec.series) {
+      const band = one.band
+      if (band === undefined) {
+        continue
+      }
+      let last: { x: number; low: number; high: number } | null = null
+      const count = Math.min(spec.x.length, band.low.length, band.high.length)
+      for (let index = 0; index < count; index += 1) {
+        const at = spec.x[index]
+        const low = band.low[index]
+        const high = band.high[index]
+        if (
+          at === undefined ||
+          low === undefined ||
+          high === undefined ||
+          !x.drawable(at) ||
+          !y.drawable(low) ||
+          !y.drawable(high)
+        ) {
+          last = null
+          continue
+        }
+        const here = { x: x.position(at), low: y.position(low), high: y.position(high) }
+        if (last !== null) {
+          ink += BAND_INK * bandAreaInside(last, here, box)
+        }
+        last = here
+      }
+    }
   }
   for (const one of points) {
     for (const [index, value] of one.y.entries()) {
@@ -2172,13 +2289,68 @@ function drawnThrough(
       if (at === undefined || !x.drawable(at) || !y.drawable(value)) {
         continue
       }
-      const here = { x: x.position(at), y: y.position(value) }
-      if (crosses(here, here, around)) {
-        count += 1
+      const px = x.position(at)
+      const py = y.position(value)
+      const wide = Math.min(px + MARKER, box.x1) - Math.max(px - MARKER, box.x0)
+      const high = Math.min(py + MARKER, box.y1) - Math.max(py - MARKER, box.y0)
+      ink += Math.max(0, wide) * Math.max(0, high)
+      const error = one.yerr?.[index]
+      if (error !== undefined && Number.isFinite(error) && error !== 0) {
+        const ends = [value - Math.abs(error), value + Math.abs(error)].map((end) =>
+          y.drawable(end) ? y.position(end) : y.position(y.limits.low),
+        )
+        ink +=
+          ERROR_INK * lengthInside({ x: px, y: ends[0] ?? py }, { x: px, y: ends[1] ?? py }, box)
       }
     }
   }
-  return count
+  return ink
+}
+
+/**
+ * Choose the place of the label of a reference band among `BAND_LABEL_PLACES`.
+ *
+ * Without a place of before, it is the place whose box takes the least ink
+ * (`inkInside`), the first of them on a tie. With one, it is kept unless what
+ * is drawn now runs through it and another place is free of ink, so a label
+ * does not jump between places of nearly the same ink while a reader drags a
+ * knob, and moves where the curves have come to cross it and a free place is
+ * there.
+ *
+ * @param ink the ink in the box of the label at a place
+ * @param before the place the label was written at before, none for a first draw
+ * @returns the place
+ */
+export function chooseBandLabelPlace(
+  ink: (place: BandLabelPlace) => number,
+  before?: BandLabelPlace,
+): BandLabelPlace {
+  const inks = new Map<BandLabelPlace, number>()
+  const inkAt = (place: BandLabelPlace): number => {
+    let found = inks.get(place)
+    if (found === undefined) {
+      found = ink(place)
+      inks.set(place, found)
+    }
+    return found
+  }
+  if (before !== undefined && BAND_LABEL_PLACES.includes(before)) {
+    if (inkAt(before) === 0) {
+      return before
+    }
+    return BAND_LABEL_PLACES.find((place) => inkAt(place) === 0) ?? before
+  }
+  let best: BandLabelPlace = BAND_LABEL_PLACES[0] ?? 'left'
+  for (const place of BAND_LABEL_PLACES) {
+    const here = inkAt(place)
+    if (here === 0) {
+      return place
+    }
+    if (here < inkAt(best)) {
+      best = place
+    }
+  }
+  return best
 }
 
 /**
@@ -2187,12 +2359,16 @@ function drawnThrough(
  * A band is a rectangle across the plot box from its lower end to its upper
  * end, cut to the box, filled with the colour of the text at the low opacity
  * of a reference (`reference-opacity`), which reads as a muted shade on a light
- * and on a dark surface alike. Its label is written inside it, centred on the
- * part of it the box shows, at the left of the plot, or at its right where the
- * curves, the scan, the frozen runs or the markers run through the left of it
- * more than through the right; it is cut to the width of the plot. A band
- * which lies wholly outside the box, which the declared ends of the axis can
- * do, is not drawn.
+ * and on a dark surface alike. Its label is written inside the part of it the
+ * box shows, at one of the places of `BAND_LABEL_PLACES` (`chooseBandLabelPlace`
+ * over the ink the curves, the lines of the scan, the frozen runs, the markers
+ * with their error bars and the bands of the curves put into its box there):
+ * at the left or the right of the plot, centred on the band or along its top or
+ * its bottom edge, where the band holds the line of the label with the room of
+ * an edge above and below it (a lower band writes it in its middle at every
+ * place); it is cut to the width of the plot. A band which lies
+ * wholly outside the box, which the declared ends of the axis can do, is not
+ * drawn.
  *
  * @param spec the figure
  * @param points the study data it draws, cut to the x of its curves
@@ -2200,16 +2376,18 @@ function drawnThrough(
  * @param x the x axis
  * @param y the y axis
  * @param type the lettering of the figure
- * @returns the group of the bands, empty for a figure without one
+ * @returns the group of the bands, empty for a figure without one, and the
+ *   place of the label of every band which writes one
  */
 function referenceGroup(
   spec: PlotSpec,
   points: Points[],
-  box: { x0: number; y0: number; x1: number; y1: number },
+  box: PlotBox,
   x: Axis,
   y: Axis,
   type: Lettering,
-): string {
+): { svg: string; places: BandLabelPlaces } {
+  const places: BandLabelPlaces = {}
   const drawn = referenceBands(spec).map((one) => {
     const top = clamp(y.position(one.high), box.y0, box.y1)
     const bottom = y.drawable(one.low) ? clamp(y.position(one.low), box.y0, box.y1) : box.y1
@@ -2232,31 +2410,47 @@ function referenceGroup(
     if (label === '') {
       return tag('g', { class: 'reference-band' }, rect)
     }
-    const middle = (top + bottom) / 2
     const wide = type.measure(label, type.small)
-    const room = (from: number): { x0: number; y0: number; x1: number; y1: number } => ({
-      x0: from,
-      y0: middle - type.small / 2,
-      x1: from + wide,
-      y1: middle + type.small / 2,
-    })
-    const left = drawnThrough(spec, points, x, y, room(box.x0 + REFERENCE_INSET))
-    const right =
-      left === 0 ? 0 : drawnThrough(spec, points, x, y, room(box.x1 - REFERENCE_INSET - wide))
-    const atRight = right < left
+    // the middle of the label at a place: along an edge, `REFERENCE_EDGE` inside it, where the
+    // band holds the line of the label with that room above and below it, else in the middle,
+    // which is all a lower band holds
+    const middle = (top + bottom) / 2
+    const edges = bottom - top >= type.small + 2 * REFERENCE_EDGE
+    const rowOf = (place: BandLabelPlace): number =>
+      edges && place.endsWith('-top')
+        ? top + REFERENCE_EDGE + type.small / 2
+        : edges && place.endsWith('-bottom')
+          ? bottom - REFERENCE_EDGE - type.small / 2
+          : middle
+    const atRight = (place: BandLabelPlace): boolean => place.startsWith('right')
+    const startOf = (place: BandLabelPlace): number =>
+      atRight(place) ? box.x1 - REFERENCE_INSET - wide : box.x0 + REFERENCE_INSET
+    const place = chooseBandLabelPlace((candidate) => {
+      const row = rowOf(candidate)
+      const from = startOf(candidate)
+      return inkInside(spec, points, x, y, {
+        x0: from,
+        y0: row - type.small / 2,
+        x1: from + wide,
+        y1: row + type.small / 2,
+      })
+    }, spec.bandLabelPlaces?.[one.label])
+    places[one.label] = place
+    const right = atRight(place)
     const written = text(label, {
       class: 'reference-label',
+      'data-place': place,
       style:
         `fill:${token('fg-soft')};stroke:none;` +
         `font-size:${sizeToken('font-size-small', type.small)}`,
-      x: coord(Math.round(atRight ? box.x1 - REFERENCE_INSET : box.x0 + REFERENCE_INSET)),
-      y: coord(Math.round(middle)),
-      'text-anchor': atRight ? 'end' : 'start',
+      x: coord(Math.round(right ? box.x1 - REFERENCE_INSET : box.x0 + REFERENCE_INSET)),
+      y: coord(Math.round(rowOf(place))),
+      'text-anchor': right ? 'end' : 'start',
       'dominant-baseline': 'central',
     })
     return tag('g', { class: 'reference-band' }, rect + written)
   })
-  return drawn.join('')
+  return { svg: drawn.join(''), places }
 }
 
 /**
@@ -3954,6 +4148,29 @@ export function marginFits(spec: PlotSpec): {
  *   gives the same bytes
  */
 export function plotSvg(spec: PlotSpec): string {
+  return plotFigure(spec).svg
+}
+
+/** A figure as `plotFigure` draws it. */
+export interface PlotFigure {
+  /** The `<svg>` element as a string, the one `plotSvg` gives for the spec. */
+  svg: string
+  /**
+   * The place the label of every reference band is written at, by the label of
+   * the band, which a caller that draws the figure again passes as
+   * `PlotSpec.bandLabelPlaces`, so a label stays where it is while it is free.
+   */
+  bandLabelPlaces: BandLabelPlaces
+}
+
+/**
+ * Draw a figure, as `plotSvg` does, and tell where it wrote the labels of its
+ * reference bands.
+ *
+ * @param spec the figure
+ * @returns the svg and the places of the labels of its reference bands
+ */
+export function plotFigure(spec: PlotSpec): PlotFigure {
   const series = spec.series
   const {
     width,
@@ -4137,6 +4354,7 @@ export function plotSvg(spec: PlotSpec): string {
         type,
       )
 
+  const references = referenceGroup(spec, points, box, x, y, type)
   const title = tag('title', {}, escape(figureTitle(spec)))
   const background = tag('rect', {
     class: 'background',
@@ -4153,12 +4371,12 @@ export function plotSvg(spec: PlotSpec): string {
     tag(
       'g',
       { class: 'data', 'clip-path': `url(#${clip})` },
-      referenceGroup(spec, points, box, x, y, type) + drawnBands + drawnPoints + drawnSeries,
+      references.svg + drawnBands + drawnPoints + drawnSeries,
     ) +
     side +
     under
 
-  return tag(
+  const svg = tag(
     'svg',
     {
       xmlns: 'http://www.w3.org/2000/svg',
@@ -4171,4 +4389,5 @@ export function plotSvg(spec: PlotSpec): string {
     },
     body,
   )
+  return { svg, bandLabelPlaces: references.places }
 }

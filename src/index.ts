@@ -136,6 +136,7 @@ export {
   FROZEN_RUNS,
   drawnExtent,
   frozenDash,
+  plotFigure,
   plotGeometry,
   plotSvg,
   seriesColour,
@@ -143,9 +144,12 @@ export {
 } from './plot'
 export type {
   AxisEnds,
+  BandLabelPlace,
+  BandLabelPlaces,
   FrozenRun,
   Limits,
   PlotBox,
+  PlotFigure,
   PlotGeometry,
   PlotSpec,
   Points,

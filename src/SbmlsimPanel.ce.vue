@@ -213,13 +213,14 @@ import {
   drawnExtent,
   figureTitle,
   plotGeometry,
-  plotSvg,
+  plotFigure,
   seriesColour,
   shareColour,
   tableMeasure,
 } from './plot'
 import type {
   AxisEnds,
+  BandLabelPlaces,
   FontSizes,
   FrozenRun,
   Limits,
@@ -1763,6 +1764,15 @@ const geometry = computed<PlotGeometry | null>(() => {
 })
 
 /**
+ * The places the labels of the reference bands were written at when the figure was drawn last,
+ * `null` before the first draw. The figure is drawn again with them, so a label keeps its place
+ * while a reader drags a knob unless the curves come to run through it and another place is free
+ * (`PlotSpec.bandLabelPlaces`). It is no reactive state: it is what the last draw left and never a
+ * reason to draw again.
+ */
+let bandLabelPlaces: BandLabelPlaces | null = null
+
+/**
  * The figure as one inline SVG element, empty while there is nothing to draw.
  *
  * A figure which cannot be built is empty and not an exception: the render of
@@ -1773,7 +1783,12 @@ const geometry = computed<PlotGeometry | null>(() => {
 const svg = computed<string>(() => {
   try {
     const spec = plot.value
-    return spec === null ? '' : plotSvg(spec)
+    if (spec === null) {
+      return ''
+    }
+    const drawn = plotFigure(bandLabelPlaces === null ? spec : { ...spec, bandLabelPlaces })
+    bandLabelPlaces = drawn.bandLabelPlaces
+    return drawn.svg
   } catch {
     return ''
   }

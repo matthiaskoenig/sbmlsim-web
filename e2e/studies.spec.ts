@@ -108,6 +108,101 @@ for (const width of WIDTHS) {
   })
 }
 
+/** The natural width of the drawing, in px. */
+const DRAWING_WIDTH = 800
+
+/** Open the information view of the studies at a width in a scheme. */
+async function openInformation(page: Page, width: number, scheme: 'light' | 'dark'): Promise<void> {
+  await page.emulateMedia({ colorScheme: scheme })
+  await open(page, width)
+  await shell(page).getByRole('button', { name: 'Information', exact: true }).click()
+  const image = shell(page).locator('[part="information-figure"] > img')
+  await expect
+    .poll(() => image.evaluate((one: HTMLImageElement) => one.naturalWidth))
+    .toBe(DRAWING_WIDTH)
+}
+
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`the drawing at full size on a phone, in the ${scheme} scheme`, () => {
+    test.use({ hasTouch: true })
+
+    test(`opens on a tap at its natural size, pans, and closes with its button at 390 px`, async ({
+      page,
+    }) => {
+      await openInformation(page, 390, scheme)
+      // the affordance: a button with a name on the corner of the drawing, inside the page
+      const button = shell(page).getByRole('button', { name: 'Open the drawing at full size' })
+      await expect(button).toBeVisible()
+      const corner = await button.boundingBox()
+      expect((corner?.x ?? 0) + (corner?.width ?? 0)).toBeLessThanOrEqual(390)
+      await shell(page).locator('[part="information-figure"] > img').tap()
+      const dialog = shell(page).locator('[part="information-overlay"]')
+      await expect(dialog).toBeVisible()
+      // over the whole window
+      const box = await dialog.boundingBox()
+      expect(box).toEqual({ x: 0, y: 0, width: 390, height: 900 })
+      // the drawing at its natural size, wider than the window, which the stage pans over in
+      // both directions and lets two fingers zoom
+      const stage = dialog.locator('[part="information-overlay-stage"]')
+      const drawn = await stage.locator('img').boundingBox()
+      expect(drawn?.width).toBeCloseTo(DRAWING_WIDTH, 0)
+      expect((drawn?.width ?? 0) / (drawn?.height ?? 1)).toBeCloseTo(ASPECT, 1)
+      const pan = await stage.evaluate((one) => {
+        const style = getComputedStyle(one)
+        return {
+          overflow: style.overflow,
+          touch: style.touchAction,
+          wider: one.scrollWidth > one.clientWidth,
+        }
+      })
+      // (`pan-x pan-y pinch-zoom`, which Chrome computes as its shorthand)
+      expect(pan).toEqual({ overflow: 'auto', touch: 'manipulation', wider: true })
+      await stage.evaluate((one) => {
+        one.scrollLeft = 200
+      })
+      expect(await stage.evaluate((one) => one.scrollLeft)).toBe(200)
+      // the plate of the drawing: none in a light scheme, white in a dark one
+      const plate = await stage
+        .locator('img')
+        .evaluate((one) => getComputedStyle(one).backgroundColor)
+      expect(plate).toBe(scheme === 'light' ? 'rgba(0, 0, 0, 0)' : 'rgb(255, 255, 255)')
+      // the focus on the visible close button, which closes it, and the page does not scroll
+      const close = dialog.getByRole('button', { name: 'Close the drawing' })
+      await expect(close).toBeVisible()
+      await expect(close).toBeFocused()
+      await close.tap()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390)
+    })
+  })
+}
+
+for (const width of WIDTHS) {
+  test(`opens the drawing at full size by its button and closes it with Escape, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await openInformation(page, width, 'light')
+    const button = shell(page).getByRole('button', { name: 'Open the drawing at full size' })
+    await button.focus()
+    await page.keyboard.press('Enter')
+    const dialog = shell(page).locator('[part="information-overlay"]')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Close the drawing' })).toBeFocused()
+    // at its natural size, or as wide as the stage where that is wider
+    const stage = dialog.locator('[part="information-overlay-stage"]')
+    const room = await stage.evaluate((one) => {
+      const style = getComputedStyle(one)
+      return one.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
+    })
+    const drawn = await stage.locator('img').boundingBox()
+    expect(drawn?.width).toBeCloseTo(Math.max(DRAWING_WIDTH, room), 0)
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    // the focus is back on the button which opened it
+    await expect(button).toBeFocused()
+  })
+}
+
 test('shows no drawing in the information view of an app without one', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/demo/app.html')

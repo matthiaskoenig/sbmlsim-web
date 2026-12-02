@@ -229,6 +229,7 @@ import {
 } from './knob'
 import { FROZEN_RUNS, frozenDash } from './plot'
 import { placedFigureTag, placedLiveTag, placedMapTag, placedPanelTag } from './tags'
+import { allowZoom } from './viewport'
 
 /** Which values of the design tokens the element asks for. */
 type ThemeName = 'auto' | 'light' | 'dark'
@@ -1641,6 +1642,89 @@ const informationFigure = computed<string | null>(() => {
   return typeof figure === 'string' && IMAGE_DATA_URL.test(figure) ? figure : null
 })
 
+/** The name of the button which opens the drawing of the information view at full size. */
+const OPEN_DRAWING = 'Open the drawing at full size'
+
+/** The name of the button which closes the drawing at full size. */
+const CLOSE_DRAWING = 'Close the drawing'
+
+/** The drawing of the information view in the view. */
+const drawingImage = ref<HTMLImageElement | null>(null)
+
+/** The button which opens the drawing at full size. */
+const drawingButton = ref<HTMLButtonElement | null>(null)
+
+/** The dialog which shows the drawing at full size while it is open. */
+const drawingDialog = ref<HTMLDialogElement | null>(null)
+
+/** The button which closes the drawing at full size. */
+const drawingClose = ref<HTMLButtonElement | null>(null)
+
+/** The box of the dialog which pans and zooms over the drawing. */
+const drawingStage = ref<HTMLElement | null>(null)
+
+/**
+ * The width the drawing is shown at in the dialog, in px, the width the drawing states for
+ * itself: the dialog shows it at that width or at the width of the window where that is wider,
+ * `null` while it is closed.
+ */
+const drawingWidth = ref<number | null>(null)
+
+/** The element the focus was on before the drawing opened, which it returns to when it closes. */
+let drawingOpener: HTMLElement | null = null
+
+/** Give the meta viewport of the page its own content back, which the open drawing relaxed. */
+let restoreZoom: (() => void) | null = null
+
+/**
+ * Open the drawing of the information view at full size.
+ *
+ * The drawing in the view is as wide as the view, which on a phone draws its text too small to
+ * read and leaves no zoom of its own, so a tap or a click on it, or its button, shows it in a
+ * dialog over the whole window: at the width it states for itself, or at the width of the window
+ * where that is wider, panned in both directions and zoomed with two fingers, the page's own
+ * viewport relaxed meanwhile where it forbids a zoom (`allowZoom`). The focus moves to the close
+ * button and back where it was when the dialog closes, by the button or by Escape.
+ */
+async function openDrawing(): Promise<void> {
+  if (drawingWidth.value !== null) {
+    return
+  }
+  // where no control has the focus, a tap on the drawing, it returns to the button of the drawing
+  const active = host?.shadowRoot?.activeElement ?? document.activeElement
+  drawingOpener =
+    active instanceof HTMLElement && active !== document.body ? active : drawingButton.value
+  const natural = drawingImage.value?.naturalWidth ?? 0
+  drawingWidth.value = natural > 0 ? natural : 0
+  await nextTick()
+  const dialog = drawingDialog.value
+  if (dialog === null || dialog.open) {
+    return
+  }
+  restoreZoom = allowZoom(document)
+  dialog.showModal()
+  // the focus on the close button, as `autofocus` asks, also where a browser does not move it
+  drawingClose.value?.focus()
+  drawingStage.value?.scrollTo({ left: 0, top: 0 })
+}
+
+/** Close the drawing at full size, by its button. */
+function closeDrawing(): void {
+  drawingDialog.value?.close()
+}
+
+/** Tidy up after the dialog closed, however it closed: the viewport of the page and the focus. */
+function drawingClosed(): void {
+  restoreZoom?.()
+  restoreZoom = null
+  drawingWidth.value = null
+  const opener = drawingOpener
+  drawingOpener = null
+  if (opener?.isConnected === true) {
+    opener.focus()
+  }
+}
+
 /** Whether the information view has a fact of the declaration to list: a DOI, a license or a variant. */
 const facts = computed<boolean>(
   () =>
@@ -2225,6 +2309,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  restoreZoom?.()
+  restoreZoom = null
   flight?.abort()
   switchFlight?.abort()
   gridResized?.disconnect()
@@ -2358,7 +2444,64 @@ onBeforeUnmount(() => {
           class="information-figure"
           part="information-figure"
         >
-          <img :src="informationFigure" :alt="app.title" loading="lazy" decoding="async" />
+          <!-- a tap or a click on the drawing opens it at full size; the button says so, and is
+               the stop of the keyboard, so the image is no second one -->
+          <img
+            ref="drawingImage"
+            :src="informationFigure"
+            :alt="app.title"
+            loading="lazy"
+            decoding="async"
+            @click="openDrawing"
+          />
+          <button
+            ref="drawingButton"
+            type="button"
+            class="drawing-open"
+            part="information-figure-open"
+            :aria-label="OPEN_DRAWING"
+            :title="OPEN_DRAWING"
+            @click="openDrawing"
+          >
+            <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M9.5 2.5h4v4M13.5 2.5l-4.5 4.5M6.5 13.5h-4v-4M2.5 13.5l4.5-4.5" />
+            </svg>
+          </button>
+          <!-- the drawing at full size, over the whole window: made while it is open only, so the
+               view holds one image of a large drawing and not two -->
+          <dialog
+            v-if="drawingWidth !== null"
+            ref="drawingDialog"
+            class="drawing-overlay"
+            part="information-overlay"
+            :aria-label="app.title"
+            @close="drawingClosed"
+          >
+            <div class="drawing-head">
+              <span class="drawing-title">{{ app.title }}</span>
+              <button
+                ref="drawingClose"
+                type="button"
+                class="drawing-close"
+                part="information-overlay-close"
+                autofocus
+                :aria-label="CLOSE_DRAWING"
+                :title="CLOSE_DRAWING"
+                @click="closeDrawing"
+              >
+                <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                  <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />
+                </svg>
+              </button>
+            </div>
+            <div ref="drawingStage" class="drawing-stage" part="information-overlay-stage">
+              <img
+                :src="informationFigure"
+                :alt="app.title"
+                :style="drawingWidth > 0 ? { width: `max(${drawingWidth}px, 100%)` } : undefined"
+              />
+            </div>
+          </dialog>
         </figure>
         <!-- the head of the app above the tabs names its title and subtitle, so the view goes on
              with the citation and does not repeat them -->
@@ -3676,13 +3819,131 @@ onBeforeUnmount(() => {
   margin: 0 0 16px;
 }
 
-.information-figure img {
+.information-figure > img {
   display: block;
   box-sizing: border-box;
   width: 100%;
   height: auto;
   max-height: 80vh;
   object-fit: contain;
+  border-radius: 2px;
+  background: var(--_drawing-bg);
+  box-shadow: 0 0 0 6px var(--_drawing-bg);
+  cursor: zoom-in;
+}
+
+/* the drawing in the view opens at full size: on a tap or a click, and by its button in its
+   corner */
+.information-figure {
+  position: relative;
+}
+
+.drawing-open,
+.drawing-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--_line);
+  border-radius: var(--_radius);
+  background: var(--_bg-card);
+  color: var(--_fg-soft);
+  cursor: pointer;
+}
+
+/* on the corner of the plate, over its rim and the padding of the view: a drawing keeps its
+   margin empty more often than not, and a title in its corner is not hidden by the button */
+.drawing-open {
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-end: -12px;
+  box-shadow: var(--_shadow);
+}
+
+.drawing-open:hover,
+.drawing-open:focus-visible,
+.drawing-close:hover,
+.drawing-close:focus-visible {
+  border-color: var(--_accent);
+  color: var(--_fg);
+}
+
+.drawing-open svg,
+.drawing-close svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* the drawing at full size: a dialog over the whole window, its head with the title and the close
+   button above the drawing and not over it, and a stage which pans in both directions and is
+   zoomed with two fingers */
+.drawing-overlay {
+  box-sizing: border-box;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--_bg-card);
+  color: var(--_fg);
+  overflow: hidden;
+}
+
+.drawing-overlay[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.drawing-head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--_line);
+}
+
+.drawing-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.drawing-stage {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  padding: 18px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-x pan-y pinch-zoom;
+}
+
+/* at the width the drawing states, or the width of the stage where that is wider, at its aspect;
+   centred in a stage higher than it by its auto margins, which never push it out of reach */
+.drawing-stage img {
+  display: block;
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
+  height: auto;
+  margin: auto;
   border-radius: 2px;
   background: var(--_drawing-bg);
   box-shadow: 0 0 0 6px var(--_drawing-bg);
