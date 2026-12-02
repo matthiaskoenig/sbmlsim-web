@@ -186,9 +186,33 @@ export function resolvedColours(where: Element | null, colours: string[]): (stri
 }
 
 /**
+ * Get a computed colour as `#rrggbb` where it is opaque: `rgb()`, `rgba()` and `color(srgb ...)`,
+ * with an alpha after a comma or a slash, in a number or a percentage.
+ *
+ * @param computed the computed colour
+ * @returns the colour, `null` for one which is transparent, translucent or no colour of sRGB
+ */
+export function opaqueColour(computed: string): string | null {
+  const text = computed.trim()
+  if (text === '' || text === 'transparent') {
+    return null
+  }
+  const alpha =
+    /\/\s*([\d.]+)(%?)\s*\)$/.exec(text) ??
+    /^rgba\([^,)]*,[^,)]*,[^,)]*,\s*([\d.]+)(%?)\s*\)$/.exec(text)
+  if (alpha !== null) {
+    const value = Number(alpha[1]) / (alpha[2] === '%' ? 100 : 1)
+    if (!(value >= 1)) {
+      return null
+    }
+  }
+  return hexColour(text)
+}
+
+/**
  * Get the colour of the surface an element is drawn on: the background of the element or of the
- * nearest ancestor which paints one, across the shadow roots it is drawn in, e.g. the card of an
- * app around a panel whose own background is transparent there.
+ * nearest ancestor which paints an opaque one, across the shadow roots it is drawn in, e.g. the
+ * card of an app around a panel whose own background is transparent there.
  *
  * @param where the element
  * @returns the colour as `#rrggbb`, `undefined` where no ancestor paints an opaque one
@@ -198,14 +222,9 @@ export function surfaceColour(where: Element | null): string | undefined {
     return undefined
   }
   for (let element: Element | null = where; element !== null;) {
-    const background = getComputedStyle(element).backgroundColor
-    const alpha = /^rgba\([^)]*,\s*([\d.]+)\s*\)$/.exec(background)?.[1]
-    const transparent = background === 'transparent' || (alpha !== undefined && Number(alpha) < 1)
-    if (background !== '' && !transparent) {
-      const colour = hexColour(background)
-      if (colour !== null) {
-        return colour
-      }
+    const colour = opaqueColour(getComputedStyle(element).backgroundColor)
+    if (colour !== null) {
+      return colour
     }
     const root = element.getRootNode()
     element = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null)

@@ -11,9 +11,13 @@ import fixture from './fixtures/populationpanel.json'
 import { NARROW } from './map'
 import {
   COUNT_LABEL,
+  MARK_GLYPH,
+  RESERVED_TICK,
   TWO_COLUMNS,
   WAITING,
   countTicks,
+  drawnAxes,
+  enclosingTicks,
   failedValues,
   markId,
   valueTicks,
@@ -78,6 +82,26 @@ function settle(): Promise<void> {
 /** The plots of a spec. */
 function plotsOf(spec: object): Record<string, unknown>[] {
   return (spec as { plots: Record<string, unknown>[] }).plots
+}
+
+/**
+ * The visible ticks of an axis: every tick but one whose label is drawn in the colour of the
+ * canvas, the reserved one (`RESERVED_TICK`) and the tick of the margin of an empty axis.
+ */
+function visibleTicks(axis: unknown): number[] {
+  const { ticks = [], tick_label_color: colors } = (axis ?? {}) as {
+    ticks?: number[]
+    tick_label_color?: string[]
+  }
+  return ticks.filter((_, index) => colors?.[index] !== LIGHT_COLORS.canvas)
+}
+
+/** The lines of the axes of every plot of a spec as the renderer draws them. */
+function axisLines(spec: object): string[] {
+  const svg = plot.render(spec)
+  return [...svg.matchAll(/data-axis="(x|y)"><g class="charton-axis-line"><path d="([^"]+)"/g)].map(
+    (match) => `${match[1] ?? ''} ${match[2] ?? ''}`,
+  )
 }
 
 /** The elements of a plot of a spec, by its position. */
@@ -186,12 +210,8 @@ describe('the queue of the requests of a population', () => {
     const declaration = { ...DECLARATION, scan: { knob: 'resection', values } }
     const spec = populationSpec({ declaration, slots: settled, width: 720 }, summaries())
     expect(elementsOf(spec, 0)[0]?.positions).toEqual([0.1, 0.9, 0.7])
-    expect(populationProgress(settled)).toMatchObject({
-      answered: 3,
-      refused: 1,
-      total: 4,
-      reasons: [reason],
-    })
+    expect(populationProgress(settled)).toMatchObject({ answered: 3, total: 4 })
+    expect(failedValues(declaration, settled).map((one) => one.value)).toEqual([0.5])
   })
 
   it('a knob change mid-flight draws nothing of the old state', async () => {
@@ -367,19 +387,15 @@ describe('the drawing of a population', () => {
     ])
     expect(populationProgress([first, failed, undefinedOne].map(slotOf))).toEqual({
       answered: 3,
-      refused: 0,
       total: 3,
       patients: 3 * patients,
       failed: patients,
-      reasons: [],
     })
     expect(populationProgress([null, failed, null].map(slotOf))).toEqual({
       answered: 1,
-      refused: 0,
       total: 3,
       patients,
       failed: patients,
-      reasons: [],
     })
     expect(plot.render(spec)).toContain('<svg')
   })
@@ -448,16 +464,19 @@ describe('the drawing of a population', () => {
   it('draws an empty frame before the first answer, without the axes of no data', () => {
     const spec = populationSpec({ ...state([]), running: true }, summaries())
     const plots = plotsOf(spec)
-    // a box plot: the slots of the scan on x, an empty axis of values, and a soft `simulating`
+    // a box plot: the slots of the scan on x, an axis of values without a visible tick, and a soft
+    // `simulating`
     expect(plots[0]?.x).toMatchObject({ label: 'resection', ticks: DECLARATION.scan.values })
-    expect(plots[0]?.y).toMatchObject({ label: 'R15', ticks: [] })
-    expect(plots[0]?.y).not.toHaveProperty('min')
+    expect(plots[0]?.y).toMatchObject({ label: 'R15', min: 0, max: 1 })
+    expect(visibleTicks(plots[0]?.y)).toEqual([])
     expect(elementsOf(spec, 0)).toEqual([
       expect.objectContaining({ kind: 'text', text: WAITING, coordinates: 'axes' }),
     ])
-    // a histogram: its draw named on x, no range and no ticks on either axis
-    expect(plots[2]?.x).toEqual({ label: 'FUPTAKE', ticks: [] })
-    expect(plots[2]?.y).toEqual({ label: COUNT_LABEL, ticks: [] })
+    // a histogram: its draw named on x, no visible tick on either axis
+    expect(plots[2]?.x).toMatchObject({ label: 'FUPTAKE' })
+    expect(visibleTicks(plots[2]?.x)).toEqual([])
+    expect(plots[2]?.y).toMatchObject({ label: COUNT_LABEL })
+    expect(visibleTicks(plots[2]?.y)).toEqual([])
     expect(elementsOf(spec, 2)).toEqual([expect.objectContaining({ text: WAITING })])
     // settled without an answer, it says nothing
     expect(elementsOf(populationSpec(state([null, null, null]), summaries()), 2)).toEqual([])
@@ -469,42 +488,94 @@ describe('the drawing of a population', () => {
       ),
     }
     const declared = populationSpec({ declaration: limited, slots: [], width: 720 }, summaries())
-    expect(plotsOf(declared)[0]?.y).toMatchObject({
-      min: 0,
-      max: 1,
-      ticks: [0, 0.2, 0.4, 0.6, 0.8, 1],
-    })
+    expect(plotsOf(declared)[0]?.y).toMatchObject({ min: 0, max: 1 })
+    expect(visibleTicks(plotsOf(declared)[0]?.y)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1])
     expect(plot.render(spec)).toContain('<svg')
     expect(plot.render(declared)).toContain('<svg')
   })
 
-  it('ticks the values of a box plot at least three times', () => {
+  it('keeps the area of every plot from the empty frame to the answers', () => {
+    for (const width of [390, 768, 1440]) {
+      const empty = populationSpec({ ...state([], width), running: true }, summaries())
+      const running = populationSpec(
+        { ...state([ANSWERS[0] ?? null, null, null], width), running: true },
+        summaries(),
+      )
+      const done = populationSpec(state(ANSWERS, width), summaries())
+      // the first state: no previous axes, the reserved margins
+      expect(axisLines(empty)).toEqual(axisLines(done))
+      expect(axisLines(running)).toEqual(axisLines(done))
+      // the next state while it runs: the axes of the state before, its marks cleared
+      const next = populationSpec(
+        { ...state([], width), running: true, previous: drawnAxes(done) },
+        summaries(),
+      )
+      const plots = plotsOf(next)
+      plotsOf(done).forEach((one, index) => {
+        expect(plots[index]?.y).toEqual(one.y)
+        expect(plots[index]?.x).toEqual(one.x)
+      })
+      expect(axisLines(next)).toEqual(axisLines(done))
+      expect(elementsOf(next, 0)).toEqual([expect.objectContaining({ text: WAITING })])
+    }
+  })
+
+  it('marks a failed value of a dense scan with a glyph, and of a sparse one with its word', () => {
+    const values = Array.from({ length: 12 }, (_, index) => 0.1 + index * 0.05)
+    const declaration = { ...DECLARATION, scan: { knob: 'resection', values } }
+    const refusal: PopulationSlot = { kind: 'failure', failure: 'http', reason: 'too little liver' }
+    const slots = values.map((_, index) => (index % 2 === 0 ? refusal : null))
+    const dense = populationSpec({ declaration, slots, width: 390 }, summaries())
+    const words = elementsOf(dense, 0).filter((one) => one.kind === 'text')
+    expect(words).toHaveLength(6)
+    expect(words.every((one) => one.text === MARK_GLYPH)).toBe(true)
+    // the slots of three values have room for the word
+    const sparse = populationSpec(state([null, null, refusal], 390), summaries())
+    expect(elementsOf(sparse, 0).find((one) => one.kind === 'text')?.text).toBe('refused')
+    expect(plot.render(dense)).toContain(MARK_GLYPH)
+  })
+
+  it('ticks the values of a box plot at least three times, from tick to tick', () => {
     expect(valueTicks(0.05, 0.9)).toEqual([0.2, 0.4, 0.6, 0.8])
     expect(valueTicks(0, 1)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1])
     expect(valueTicks(12, 13)).toEqual([12, 12.2, 12.4, 12.6, 12.8, 13])
     expect(valueTicks(-3, 7)).toEqual([-2, 0, 2, 4, 6])
     expect(valueTicks(5, 5)).toEqual([5])
-    // the ticks of the spec lie in the range of the boxes, in a scan of every answer
+    expect(enclosingTicks(0.05, 0.9)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1])
+    expect(enclosingTicks(0.27, 0.62)).toEqual([0.2, 0.3, 0.4, 0.5, 0.6, 0.7])
+    expect(enclosingTicks(-3, 7)).toEqual([-5, 0, 5, 10])
+    expect(enclosingTicks(5, 5)).toEqual([4, 4.5, 5, 5.5, 6])
+    // the axis of a scan of every answer runs from the tick below the boxes to the one above
     const spec = populationSpec(state(ANSWERS, 360), summaries())
-    const y = plotsOf(spec)[0]?.y as { ticks?: number[] }
-    const boxes = elementsOf(spec, 0)[0] as {
+    const y = plotsOf(spec)[0]?.y as { min: number; max: number }
+    const ticks = visibleTicks(y)
+    const boxes = elementsOf(spec, 0).find((one) => one.kind === 'box') as {
       stats: { low_whisker: number; high_whisker: number; outliers: number[] }[]
     }
     const low = Math.min(...boxes.stats.flatMap((one) => [one.low_whisker, ...one.outliers]))
     const high = Math.max(...boxes.stats.flatMap((one) => [one.high_whisker, ...one.outliers]))
-    expect(y.ticks?.length).toBeGreaterThanOrEqual(3)
-    expect(y.ticks?.every((one) => one >= low && one <= high)).toBe(true)
-    // one declared limit is ticked from it to the boxes, and no box is an axis without ticks
+    expect(ticks.length).toBeGreaterThanOrEqual(3)
+    expect(ticks.length).toBeLessThanOrEqual(6)
+    expect(y.min).toBe(ticks[0])
+    expect(y.max).toBe(ticks.at(-1))
+    expect(y.min).toBeLessThanOrEqual(low)
+    expect(y.max).toBeGreaterThanOrEqual(high)
+    // one declared limit is the end of the axis and the boxes the other
     const limited = {
       ...DECLARATION,
       plots: DECLARATION.plots.map((one) => (one.kind === 'box' ? { ...one, y_min: 0 } : one)),
     }
     const fixed = populationSpec({ ...state(ANSWERS), declaration: limited }, summaries())
-    const ticks = (plotsOf(fixed)[0]?.y as { ticks: number[] }).ticks
-    expect(ticks[0]).toBe(0)
-    expect(ticks.length).toBeGreaterThanOrEqual(3)
-    expect(ticks.at(-1)).toBeLessThanOrEqual(high)
-    expect(plotsOf(populationSpec(state([]), summaries()))[0]?.y).toMatchObject({ ticks: [] })
+    const fixedTicks = visibleTicks(plotsOf(fixed)[0]?.y)
+    expect(fixedTicks[0]).toBe(0)
+    expect(fixedTicks.length).toBeGreaterThanOrEqual(3)
+    expect(fixedTicks.at(-1)).toBeGreaterThanOrEqual(high)
+    expect(plotsOf(fixed)[0]?.y).toMatchObject({ min: 0 })
+    // every axis of values carries the reserved label at both of its ends, invisibly
+    const reserved = plotsOf(spec)[0]?.y as { tick_labels: string[]; ticks: number[] }
+    expect(reserved.tick_labels.slice(0, 2)).toEqual([RESERVED_TICK, RESERVED_TICK])
+    expect(reserved.ticks.slice(0, 2)).toEqual([y.min, y.max])
+    expect(visibleTicks(plotsOf(populationSpec(state([]), summaries()))[0]?.y)).toEqual([])
     expect(plot.render(spec)).toContain('<svg')
   })
 
@@ -555,11 +626,9 @@ describe('the drawing of a population', () => {
     ])
     expect(populationProgress([refusal, refusal, silent])).toEqual({
       answered: 0,
-      refused: 3,
       total: 3,
       patients: 0,
       failed: 0,
-      reasons: ['bad knob'],
     })
   })
 

@@ -66,6 +66,7 @@ import {
   POPULATION_CONCURRENCY,
   POPULATION_TOKENS,
   ROW_HEIGHT,
+  drawnAxes,
   WAITING,
   drawsPopulations,
   failedValues,
@@ -75,7 +76,7 @@ import {
   populationSpec,
   runQueue,
 } from './population'
-import type { FailedValue, PopulationColors, PopulationSlot } from './population'
+import type { FailedValue, PlotAxes, PopulationColors, PopulationSlot } from './population'
 import { adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
 import ResetButton from './ResetButton.ce.vue'
@@ -151,6 +152,11 @@ const schemeChanges = ref(0)
 
 let plot: Renderer | null = null
 let handle: FigureHandle | null = null
+/**
+ * The axes of every plot which drew data, by its id (`drawnAxes`), which a plot of a running state
+ * keeps until its data arrive, so a release clears the marks of the figure and not its frame.
+ */
+let previous: Record<string, PlotAxes> = {}
 /** The controller of the state of the knobs whose requests are on their way. */
 let flight: AbortController | null = null
 
@@ -264,6 +270,7 @@ const spec = computed<Record<string, unknown> | null>(() => {
       slots: declared.scan.values.map((_, index) => slots.value[index] ?? null),
       width: Math.max(MIN_WIDTH, drawnWidth.value - overflow.value),
       running: pending.value,
+      previous,
       ...(colors === undefined ? {} : { colors }),
     },
     plot,
@@ -293,6 +300,37 @@ const scanLabel = computed<string>(() => {
 const failed = computed<FailedValue[]>(() =>
   declaration.value === null ? [] : failedValues(declaration.value, slots.value),
 )
+
+/**
+ * The name of the drawing, the plots it draws: e.g. `Boxes of R15 and risk over resection;
+ * histograms of FUPTAKE and LIVVOLKG`.
+ */
+const figureName = computed<string>(() => {
+  const declared = declaration.value
+  if (declared === null) {
+    return ''
+  }
+  const list = (names: string[]): string =>
+    names.length <= 1
+      ? (names[0] ?? '')
+      : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`
+  const boxes = declared.plots.flatMap((one) =>
+    one.kind === 'box'
+      ? [
+          one.y_label !== ''
+            ? one.y_label
+            : (declared.scalars.find((scalar) => scalar.id === one.scalar)?.label ?? one.scalar),
+        ]
+      : [],
+  )
+  const bins = declared.plots.flatMap((one) =>
+    one.kind === 'histogram' ? [one.x_label !== '' ? one.x_label : one.draw] : [],
+  )
+  return [
+    ...(boxes.length > 0 ? [`Boxes of ${list(boxes)} over ${scanLabel.value}`] : []),
+    ...(bins.length > 0 ? [`histograms of ${list(bins)}`] : []),
+  ].join('; ')
+})
 
 /**
  * Count values in words.
@@ -395,6 +433,7 @@ function draw(): void {
     failure.value = 'renderer'
     return
   }
+  previous = { ...previous, ...drawnAxes(drawn) }
   nameMarks(box)
   const wider = drawnOverflow(box, drawnWidth.value)
   if (wider > 0 && drawnWidth.value - overflow.value - wider >= MIN_WIDTH) {
@@ -403,10 +442,21 @@ function draw(): void {
 }
 
 /**
- * Name the mark of every failed value of the scan in the drawing: an image with an accessible
- * name and the tooltip of its value and the line of its failure, e.g. `resection 0.9: The
- * simulation endpoint refused the request: …`. The renderer draws the mark, which carries no text
- * but its word, so the name is written into its group once it is drawn.
+ * Get the name of a failed value of the scan: its value, its word and the line of its failure,
+ * e.g. `resection 0.9 refused: The simulation endpoint refused the request: …`.
+ *
+ * @param one the failed value
+ * @returns the name, which its tooltip and the list for a screen reader give
+ */
+function markName(one: FailedValue): string {
+  return `${one.label} ${one.word}: ${one.line}`
+}
+
+/**
+ * Name the drawing and the marks of its failed values. The renderer draws the figure as one
+ * image (`role="img"`, whose children a screen reader does not read), which gets the name of the
+ * plots; a mark gets its name as a tooltip (`<title>`), and a screen reader reads the failed
+ * values in the list beside the drawing.
  *
  * @param box the box the figure is drawn in
  */
@@ -415,6 +465,7 @@ function nameMarks(box: HTMLElement): void {
   if (declared === null) {
     return
   }
+  box.querySelector(':scope > svg')?.setAttribute('aria-label', figureName.value)
   for (const plotted of declared.plots) {
     if (plotted.kind !== 'box') {
       continue
@@ -424,11 +475,8 @@ function nameMarks(box: HTMLElement): void {
       if (mark === null) {
         continue
       }
-      const name = `${one.label} ${one.word}: ${one.line}`
-      mark.setAttribute('role', 'img')
-      mark.setAttribute('aria-label', name)
       const title = mark.querySelector(':scope > title') ?? document.createElementNS(SVG, 'title')
-      title.textContent = name
+      title.textContent = markName(one)
       mark.prepend(title)
     }
   }
@@ -526,6 +574,7 @@ async function load(): Promise<void> {
     failure.value = found === null ? 'renderer' : drawsPopulations(found) ? null : 'summaries'
     failedReason.value = null
     slots.value = declared.scan.values.map(() => null)
+    previous = {}
     declaration.value = declared
   } catch (error) {
     if (flight !== controller) {
@@ -721,6 +770,15 @@ defineExpose({ activate, freeze, reset, result })
           :aria-busy="pending ? 'true' : 'false'"
         >
           <div ref="figureBox" class="drawn"></div>
+          <!-- the failed values for a screen reader, which reads the drawing as one image and
+               none of its marks -->
+          <ul
+            v-if="failed.length > 0"
+            class="visually-hidden"
+            aria-label="Values without an answer"
+          >
+            <li v-for="one of failed" :key="one.index">{{ markName(one) }}</li>
+          </ul>
         </div>
       </div>
     </div>
@@ -728,12 +786,18 @@ defineExpose({ activate, freeze, reset, result })
       <p v-for="(line, index) in failureLines" :key="index" class="error" role="alert">
         {{ line }}
       </p>
-      <p v-if="failureLines.length === 0 && runLine.length > 0" class="provenance separated">
+      <!-- the line of the run keeps its room before an answer, so the element keeps its height
+           when the first answer arrives and when a release clears the answers -->
+      <p
+        class="provenance separated run-line"
+        :class="{ hidden: runLine.length === 0 }"
+        :aria-hidden="runLine.length === 0 ? 'true' : undefined"
+      >
         <span class="separated-parts"
           ><template v-for="(one, index) in runLine" :key="index"
             ><template v-if="index > 0">{{ ' ' }}</template
             ><span class="provenance-part separated-part">{{ one }}</span></template
-          ></span
+          ><span v-if="runLine.length === 0" class="separated-part">&nbsp;</span></span
         >
       </p>
     </div>
@@ -746,6 +810,24 @@ defineExpose({ activate, freeze, reset, result })
 @import './separated.css';
 @import './theme.css';
 
+/* a text a screen reader reads and the page does not show */
+.visually-hidden {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+/* the box of the plots holds the list of their failed values */
+.plots {
+  position: relative;
+}
+
 /* the progress line above the plots: the values of the scan which answered, the refused ones and
    the failed patients, in the type of the line of a run; it keeps its line before the first
    state, so the plots do not move when it appears */
@@ -756,7 +838,8 @@ defineExpose({ activate, freeze, reset, result })
   font-size: var(--_font-size-small);
 }
 
-.progress.hidden {
+.progress.hidden,
+.run-line.hidden {
   visibility: hidden;
 }
 </style>

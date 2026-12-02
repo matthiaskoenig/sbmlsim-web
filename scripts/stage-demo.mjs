@@ -33,8 +33,9 @@ await cp(join(root, 'demo'), join(site, 'demo'), { recursive: true })
 await cp(join(root, 'node_modules/reveal.js/dist'), join(site, 'node_modules/reveal.js/dist'), {
   recursive: true,
 })
-// the renderer of the figures of sbmlsim-core, which the page of the map panels registers
-for (const file of ['plot.mjs', 'figure.mjs', 'runtime/plot.wasm']) {
+// the renderer of the figures of sbmlsim-core, which the pages of the map panels and of the
+// population panel register, the latter with the summaries of a sample (`summary.mjs`)
+for (const file of ['plot.mjs', 'figure.mjs', 'summary.mjs', 'runtime/plot.wasm']) {
   await cp(
     join(root, 'node_modules/sbmlsim-core', file),
     join(site, 'node_modules/sbmlsim-core', file),

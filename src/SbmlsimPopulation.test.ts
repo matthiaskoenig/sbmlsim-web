@@ -19,6 +19,7 @@ import { FAILURE_MESSAGES, registerEndpoint } from './client'
 import { CONTRACTS } from './contract'
 import type { PopulationDeclaration, PopulationRequest, PopulationResponse } from './contract'
 import { POPULATION_TAG } from './index'
+import { RESERVED_TICK } from './population'
 import type { SbmlsimPartHTMLElement } from './index'
 import { registerRenderer, resetRenderer } from './renderer'
 import type { FigureHandle, Plot } from './renderer'
@@ -441,6 +442,7 @@ describe('the population panel', () => {
     expect(alert).not.toContain('ValueError')
     expect(progress(element)).toContain('1 value refused')
     // the slot of the refused value is marked in every box plot, named with its value and reason
+    const name = `resection ${String(refused)} refused: ${alert.slice(alert.indexOf(': ') + 2)}`
     for (const plotted of declaration.plots) {
       if (plotted.kind !== 'box') {
         continue
@@ -449,12 +451,18 @@ describe('the population panel', () => {
         `[data-element="box-${plotted.scalar}-failed-${String(values.length - 1)}"]`,
       )
       expect(mark?.textContent).toContain('refused')
-      expect(mark?.getAttribute('role')).toBe('img')
-      expect(mark?.getAttribute('aria-label')).toBe(
-        `resection ${String(refused)} refused: ${alert.slice(alert.indexOf(': ') + 2)}`,
-      )
-      expect(mark?.querySelector('title')?.textContent).toBe(mark?.getAttribute('aria-label'))
+      expect(mark?.querySelector('title')?.textContent).toBe(name)
     }
+    // the drawing is one named image, whose marks a screen reader does not read, and the failed
+    // values are a list beside it, which it reads
+    const svg = root(element).querySelector('.drawn > svg')
+    expect(svg?.getAttribute('role')).toBe('img')
+    expect(svg?.getAttribute('aria-label')).toMatch(/^Boxes of .+ over resection; histograms of /)
+    const list = root(element).querySelector('ul.visually-hidden')
+    expect(list?.getAttribute('aria-label')).toBe('Values without an answer')
+    expect([...(list?.querySelectorAll('li') ?? [])].map((one) => one.textContent.trim())).toEqual([
+      name,
+    ])
     // the other values draw their boxes
     const scalar = declaration.plots.find((one) => one.kind === 'box')
     if (scalar?.kind !== 'box') {
@@ -499,24 +507,59 @@ describe('the population panel', () => {
     const spec = drawn.at(-1)
     const plots = (spec?.plots ?? []) as {
       x: { ticks?: number[] }
-      y: { ticks?: number[]; min?: number }
+      y: { ticks?: number[]; tick_labels?: string[]; min?: number }
       elements: { kind: string; text?: string }[]
     }[]
     expect(plots.length).toBe(declaration.plots.length)
     declaration.plots.forEach((plotted, index) => {
       const one = plots[index]
-      // no ticks of a range of no data, and the soft word of the waiting
+      // no visible tick of a range of no data, and the soft word of the waiting
       if (plotted.kind === 'box' && plotted.y_min === null && plotted.y_max === null) {
-        expect(one?.y.ticks).toEqual([])
+        expect(one?.y.tick_labels).toEqual([RESERVED_TICK, RESERVED_TICK])
       }
       if (plotted.kind === 'histogram') {
-        expect(one?.x.ticks).toEqual([])
-        expect(one?.y.ticks).toEqual([])
+        expect(one?.x.ticks).toEqual([0])
+        expect(one?.y.tick_labels).toEqual([RESERVED_TICK, RESERVED_TICK])
       }
       expect(one?.elements).toEqual([expect.objectContaining({ kind: 'text', text: 'simulating' })])
     })
     expect(root(element).querySelector('.plots')?.getAttribute('aria-busy')).toBe('true')
     // the progress line is outside of the busy part, so it is announced
     expect(root(element).querySelector('[aria-busy=true] [part=progress]')).toBeNull()
+    // the line of the run keeps its room before the first answer
+    const runLine = root(element).querySelector('.run-line')
+    expect(runLine?.classList.contains('hidden')).toBe(true)
+    // the answers arrive: the line of the run is the same element, shown
+    holding = false
+    for (const release of held.splice(0)) {
+      release()
+    }
+    await until(() => !(runLine?.classList.contains('hidden') ?? true), 'the line of the run')
+    expect(root(element).querySelector('.run-line')).toBe(runLine)
+  }, 60_000)
+
+  it('keeps the axes of every plot while the next state runs, and clears its marks', async () => {
+    const element = await population()
+    const values = declaration.scan.values
+    await until(
+      () =>
+        progress(element).includes(`${String(values.length)} of ${String(values.length)} values`),
+      'the answers of the first state',
+    )
+    const done = drawn.at(-1)
+    holding = true
+    await moveKnob(element, 'bw', 140)
+    await until(() => held.length > 0, 'the requests of the next state')
+    await tick()
+    const running = drawn.at(-1)
+    const plotsOf = (spec: Record<string, unknown> | undefined): Record<string, unknown>[] =>
+      (spec?.plots ?? []) as Record<string, unknown>[]
+    plotsOf(running).forEach((one, index) => {
+      expect(one.x).toEqual(plotsOf(done)[index]?.x)
+      expect(one.y).toEqual(plotsOf(done)[index]?.y)
+      expect(one.elements).toEqual([expect.objectContaining({ kind: 'text', text: 'simulating' })])
+    })
+    // the line of the run keeps its room while the answers are cleared
+    expect(root(element).querySelector('.run-line')).not.toBeNull()
   }, 60_000)
 })

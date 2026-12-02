@@ -258,6 +258,9 @@ let columnsOf: Record<string, number> = {}
 /** The kind the heads name a part by its id, for a map panel, a live figure or a population. */
 let kindsOf: Record<string, 'panel' | 'map' | 'figure' | 'population'> = {}
 
+/** The values of the scan of a population the stub refuses, with the detail of the refusal. */
+let populationRefusing = new Map<number, string>()
+
 /** Whether the stub names a population among the panels of a shared knob, which no service does. */
 let populationsShared = false
 
@@ -391,6 +394,7 @@ beforeEach(() => {
   subtitlesOf = {}
   kindsOf = {}
   populationsShared = false
+  populationRefusing = new Map()
   columnsOf = {}
   calls = []
   hang = null
@@ -425,6 +429,14 @@ beforeEach(() => {
     // a population panel: the declaration and the answers of the fixture of the service
     if (path.includes('/populations/')) {
       const answers = populationFixture.answers as { scan: number }[]
+      const scan = (body as { scan?: number } | null)?.scan
+      if (path.endsWith('/simulate') && scan !== undefined && populationRefusing.has(scan)) {
+        return Promise.resolve({
+          ok: false,
+          status: 422,
+          json: () => Promise.resolve({ detail: populationRefusing.get(scan) }),
+        } as unknown as Response)
+      }
       return Promise.resolve(
         json(
           path.endsWith('/simulate')
@@ -3320,7 +3332,8 @@ describe('the map panels and live figures of a page', () => {
     expect(calls.filter((one) => one.url.includes('/populations/panelB/simulate'))).toHaveLength(
       populationFixture.declaration.scan.values.length,
     )
-    // Space on a focused unknown switch flips it and stops there, every other key reaches the page
+    // Space on a focused unknown switch stops at the element (only its propagation is checked: a
+    // synthetic key flips no switch), and every other key reaches the page
     const seen: string[] = []
     document.addEventListener('keydown', (event) => seen.push(event.key))
     const toggle = placed?.shadowRoot?.querySelector<HTMLInputElement>('#knob-liver_volume-unknown')
@@ -3355,6 +3368,48 @@ describe('the map panels and live figures of a page', () => {
           '{}',
       ),
     ).toEqual({ knobA: 1 })
+  })
+
+  it('shows a refused value of a population in its card and keeps the page', async () => {
+    kindsOf = { panelB: 'population' }
+    registerRenderer({
+      plot: { colors: () => [], render: () => '' },
+      attachFigure: () => ({ update: () => undefined, dispose: () => undefined }),
+      boxStats,
+      histogram,
+    })
+    populationRefusing.set(0.9, 'ValueError: a resection of 90 % leaves too little liver')
+    const errors: { kind: string; reason: string | null }[] = []
+    const results: string[] = []
+    document.addEventListener('sbmlsim-error', (event) => {
+      errors.push((event as CustomEvent<{ kind: string; reason: string | null }>).detail)
+    })
+    document.addEventListener('sbmlsim-result', (event) => {
+      results.push((event as CustomEvent<{ panel: string }>).detail.panel)
+    })
+    const element = await shell({ page: 'pageB' })
+    const placed = element.shadowRoot.querySelector(POPULATION_TAG)
+    const card = placed?.shadowRoot
+    // the card names the refused value and its reason in its foot, in plain words
+    expect(card?.querySelector('[part=foot] .error')?.textContent.trim()).toBe(
+      'resection 0.9: The simulation endpoint refused the request: a resection of 90 % leaves too little liver.',
+    )
+    expect(card?.querySelector('ul.visually-hidden li')?.textContent).toContain(
+      'resection 0.9 refused',
+    )
+    expect(card?.querySelector('[part=progress]')?.textContent).toContain('1 value refused')
+    // one error of the state, after the answers of the other values, which the shell took
+    expect(errors).toEqual([
+      expect.objectContaining({
+        kind: 'http',
+        reason: 'a resection of 90 % leaves too little liver',
+      }),
+    ])
+    expect(results.filter((one) => one === 'panelB')).toHaveLength(2)
+    // the shell keeps its page and the population its place, and the panel beside it runs
+    expect(element.shadowRoot.querySelector(POPULATION_TAG)).toBe(placed)
+    expect(element.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelC')
+    expect(part(element, '.tab[aria-current=page]').textContent).toContain('Page B')
   })
 
   it('leaves the settings of the plots of panels of curves out of a page of figures', async () => {

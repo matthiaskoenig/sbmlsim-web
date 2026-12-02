@@ -630,6 +630,25 @@ describe('a map of a scan of the page', () => {
     expect(root(element).querySelector<HTMLSelectElement>('.scan-at select')?.value).toBe('0.5')
   })
 
+  it('keeps a pick the page does not give back over a run of the same scan', async () => {
+    const element = await part(MAP_TAG, 'lobule', '{"o2_in":0.2}', { scan: SCAN })
+    holding = true
+    element.setAttribute('values', '{"o2_in":0.3}')
+    await settled()
+    expect(held).toHaveLength(1)
+    // a pick on the maps alone, which no page gives back in `scan`
+    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
+    if (shown === null) {
+      throw new Error('no select of the value shown')
+    }
+    shown.value = '0.5'
+    shown.dispatchEvent(new Event('change', { bubbles: true }))
+    await settled()
+    held.shift()?.resolve()
+    await settled()
+    expect(root(element).querySelector<HTMLSelectElement>('.scan-at select')?.value).toBe('0.5')
+  })
+
   it('keeps the room of the select of a scan while none is on, on a page which declares one', async () => {
     const plain = await part(MAP_TAG, 'lobule')
     expect(root(plain).querySelector('.scan-at')).toBeNull()

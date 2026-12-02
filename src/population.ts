@@ -118,6 +118,33 @@ export const WAITING = 'simulating'
 /** The words of the mark of a value of the scan whose request was refused or failed otherwise. */
 const MARK_WORDS = { refused: 'refused', failed: 'failed' } as const
 
+/** The mark of a failed value of the scan whose slot is narrower than its word. */
+export const MARK_GLYPH = '\u00d7'
+
+/** The width of a character of the word of a mark, in font sizes of the ticks, about. */
+const MARK_EM = 0.56
+
+/** The px of the padding of the box of the word of a mark, on each side, and the room around it. */
+const MARK_PADDING = 2
+const MARK_ROOM = 6
+
+/**
+ * The px of a plot which are no room of its data, about: the label and the tick labels of its
+ * value axis (`RESERVED_TICK`) and the room at its right.
+ */
+const PLOT_FRAME = 80
+
+/**
+ * The text of an invisible tick label every axis of values and of counts carries, which the
+ * renderer sizes the margin of the axis by: a label of five characters, as wide as the labels of
+ * the ticks of a population (`0.025`, `12.5`, `256`), so the area of a plot is the same with any
+ * ticks, none included, and the plots do not move when the boxes of a state arrive or are cleared.
+ */
+export const RESERVED_TICK = '0.000'
+
+/** The colour of the labels of the ticks of the renderer, which `part.css` restyles. */
+const TICK_TEXT = '#3b424d'
+
 /**
  * The width of the dashed line of the mark of a failed value of the scan, in px: a line of 1 px at
  * half a pixel is drawn over two pixels in a wash of its colour, which reads grey.
@@ -256,6 +283,19 @@ export interface PopulationState {
    * nothing once they settled.
    */
   running?: boolean
+  /**
+   * The axes of every plot of the state before, by the id of the plot (`drawnAxes`), which a plot
+   * without data of a running state keeps, so a release clears its marks and not its frame.
+   */
+  previous?: Readonly<Record<string, PlotAxes>>
+}
+
+/** The axes of a plot of a spec. */
+export interface PlotAxes {
+  /** The axis x. */
+  x: Record<string, unknown>
+  /** The axis y. */
+  y: Record<string, unknown>
 }
 
 /** A value of the scan whose request failed, as a plot marks it and a page names it. */
@@ -278,19 +318,12 @@ export interface FailedValue {
 export interface PopulationProgress {
   /** The values of the scan which have answered. */
   answered: number
-  /** The values of the scan whose request failed. */
-  refused: number
   /** The values of the scan. */
   total: number
   /** The patients of the answers. */
   patients: number
   /** The patients of the answers the engine refused. */
   failed: number
-  /**
-   * The reasons of the failed requests, each once, in the order of the scan, so a refusal of
-   * every value is one line; a failure without a reason adds none.
-   */
-  reasons: string[]
 }
 
 /**
@@ -422,29 +455,16 @@ function answerOf(slot: PopulationSlot | null | undefined): PopulationResponse |
  * Get how far the requests of the values of a scan are.
  *
  * @param slots the outcome of every value of the scan, `null` for one which has not settled
- * @returns the answered and the refused values, the patients and failed patients of the answers,
- *   a patient failed only when its answer lists it in `status.failed`, and the reasons of the
- *   refused values
+ * @returns the answered values, the patients and failed patients of the answers, a patient failed
+ *   only when its answer lists it in `status.failed`; the failed values are `failedValues`
  */
 export function populationProgress(slots: (PopulationSlot | null)[]): PopulationProgress {
   const answered = slots.map(answerOf).filter((one): one is PopulationResponse => one !== null)
-  const reasons: string[] = []
-  let refused = 0
-  for (const slot of slots) {
-    if (slot?.kind === 'failure') {
-      refused += 1
-      if (slot.reason !== null && !reasons.includes(slot.reason)) {
-        reasons.push(slot.reason)
-      }
-    }
-  }
   return {
     answered: answered.length,
-    refused,
     total: slots.length,
     patients: answered.reduce((sum, one) => sum + one.status.patients, 0),
     failed: answered.reduce((sum, one) => sum + one.status.failed.length, 0),
-    reasons,
   }
 }
 
@@ -505,6 +525,7 @@ function scanAxis(declaration: PopulationDeclaration): {
   width: number
   position: (value: number) => number
   fraction: (value: number) => number
+  slot: number
 } {
   const values = [...declaration.scan.values].sort((a, b) => a - b)
   const knob = declaration.axes.find((axis) => axis.id === declaration.scan.knob)
@@ -525,6 +546,7 @@ function scanAxis(declaration: PopulationDeclaration): {
       position: (value) => values.indexOf(value),
       // a category is the slot of its index, from half a slot before the first to after the last
       fraction: (value) => (values.indexOf(value) + 0.5) / values.length,
+      slot: 1 / Math.max(1, values.length),
     }
   }
   let spacing = Infinity
@@ -549,20 +571,53 @@ function scanAxis(declaration: PopulationDeclaration): {
     width: spacing * BOX_SHARE,
     position: (value) => value,
     fraction: (value) => (value - min) / (max - min),
+    slot: spacing / (max - min),
   }
 }
 
 /**
- * Get the axis of the values of a box plot: its label and unit, the limits it declares and its
- * ticks (`valueTicks`) over the declared limits and, where a limit is not declared, the whiskers
- * and outliers of the boxes. A plot of no box and not both limits has no ticks, an empty axis of
- * no range, instead of the range 0 to 1 the renderer draws for no data.
+ * Get the ticks of an axis which take in a range: the multiples of a step of 1, 2 or 5 times a
+ * power of ten from the one at or below its low end to the one at or above its high end, the
+ * least step which gives at most `VALUE_TICKS` of them, so the axis ends on its first and last
+ * tick.
+ *
+ * @param low the low end of the range
+ * @param high the high end of the range
+ * @returns the ticks in increasing order; the ticks of `low - 1` to `high + 1` for a range of none
+ */
+export function enclosingTicks(low: number, high: number): number[] {
+  if (!Number.isFinite(low) || !Number.isFinite(high)) {
+    return []
+  }
+  if (!(high > low)) {
+    return enclosingTicks(low - 1, high + 1)
+  }
+  for (let power = 10 ** (Math.floor(Math.log10(high - low)) - 1); ; power *= 10) {
+    for (const factor of [1, 2, 5]) {
+      const step = factor * power
+      const first = Math.floor(low / step + 1e-9)
+      const last = Math.ceil(high / step - 1e-9)
+      if (last - first + 1 <= VALUE_TICKS) {
+        return Array.from({ length: last - first + 1 }, (_, index) =>
+          Number(((first + index) * step).toPrecision(12)),
+        )
+      }
+    }
+  }
+}
+
+/**
+ * Get the axis of the values of a box plot: its label and unit, and its range from the limits it
+ * declares and, where a limit is not declared, the tick at or beyond the whiskers and outliers of
+ * the boxes (`enclosingTicks`), with the ticks inside the range. A plot of no box has the range
+ * of its limits, else 0 to 1, without a visible tick, instead of the range the renderer draws for
+ * no data.
  *
  * @param plot the box plot
  * @param label the label of the axis
  * @param unit the unit of the scalar, `null` for none
  * @param stats the boxes
- * @returns the axis `y` of the spec
+ * @returns the axis `y` of the spec, its range and its visible ticks
  */
 function valueAxis(
   plot: { y_min: number | null; y_max: number | null },
@@ -571,15 +626,86 @@ function valueAxis(
   stats: BoxStats[],
 ): Record<string, unknown> {
   const drawn = stats.flatMap((one) => [one.low_whisker, one.high_whisker, ...one.outliers])
-  const low = plot.y_min ?? (drawn.length > 0 ? Math.min(...drawn) : null)
-  const high = plot.y_max ?? (drawn.length > 0 ? Math.max(...drawn) : null)
-  return {
-    label,
-    ...(unit === null ? {} : { unit }),
-    ...(plot.y_min === null ? {} : { min: plot.y_min }),
-    ...(plot.y_max === null ? {} : { max: plot.y_max }),
-    ticks: low === null || high === null ? [] : valueTicks(low, high),
+  const named = { label, ...(unit === null ? {} : { unit }) }
+  if (drawn.length === 0 && (plot.y_min === null || plot.y_max === null)) {
+    const min = plot.y_min ?? (plot.y_max === null ? 0 : Math.min(0, plot.y_max - 1))
+    const max = plot.y_max ?? Math.max(min + 1, 1)
+    return { ...named, min, max, ticks: [] }
   }
+  const low = plot.y_min ?? Math.min(...drawn)
+  const high = plot.y_max ?? Math.max(...drawn)
+  const enclosing = enclosingTicks(low, high)
+  const min = plot.y_min ?? enclosing[0] ?? low
+  const max = plot.y_max ?? enclosing[enclosing.length - 1] ?? high
+  return {
+    ...named,
+    min,
+    max,
+    ticks: enclosing.filter((tick) => tick >= min - 1e-12 && tick <= max + 1e-12),
+  }
+}
+
+/**
+ * Get the label of a tick as the renderer writes one.
+ *
+ * @param tick the value
+ * @returns the number without the digits of its floating point
+ */
+function tickText(tick: number): string {
+  return String(Number(tick.toPrecision(12)))
+}
+
+/**
+ * Get an axis of values or of counts which carries the invisible label `RESERVED_TICK` at both of
+ * its ends, which the renderer sizes the margins of the plot by: its left margin by the widest
+ * label and its top and bottom by the labels at its ends, so the area of a plot is the same for
+ * any ticks, none included. The visible ticks each get their label, and a reserved one is drawn
+ * before the visible tick at its place, which covers it.
+ *
+ * @param axis the axis, with its range (`min`, `max`) and its visible ticks
+ * @param canvas the colour of the surface the figure is drawn on
+ * @returns the axis of the spec
+ */
+function reservedAxis(axis: Record<string, unknown>, canvas: string): Record<string, unknown> {
+  const ticks = Array.isArray(axis.ticks) ? (axis.ticks as number[]) : []
+  const min = typeof axis.min === 'number' ? axis.min : (ticks[0] ?? 0)
+  const max = typeof axis.max === 'number' ? axis.max : (ticks[ticks.length - 1] ?? 1)
+  return {
+    ...axis,
+    min,
+    max,
+    ticks: [min, max, ...ticks],
+    tick_labels: [RESERVED_TICK, RESERVED_TICK, ...ticks.map(tickText)],
+    tick_label_color: [canvas, canvas, ...ticks.map(() => TICK_TEXT)],
+  }
+}
+
+/**
+ * Get the axes of the plots of a spec which draw data, which the plots of the next state keep
+ * while it runs (`PopulationState.previous`).
+ *
+ * @param spec the spec of a population
+ * @returns the axes of every plot with boxes or bins, by the id of the plot
+ */
+export function drawnAxes(spec: object): Record<string, PlotAxes> {
+  const plots = (spec as { plots?: unknown }).plots
+  if (!Array.isArray(plots)) {
+    return {}
+  }
+  const drawn: Record<string, PlotAxes> = {}
+  for (const one of plots as Record<string, unknown>[]) {
+    const elements = Array.isArray(one.elements) ? (one.elements as { kind?: unknown }[]) : []
+    if (
+      typeof one.id === 'string' &&
+      elements.some((element) => element.kind === 'box' || element.kind === 'histogram')
+    ) {
+      drawn[one.id] = {
+        x: one.x as Record<string, unknown>,
+        y: one.y as Record<string, unknown>,
+      }
+    }
+  }
+  return drawn
 }
 
 /**
@@ -627,7 +753,11 @@ function plotOf(
     const scalar = declaration.scalars.find((one) => one.id === plot.scalar)
     const label = plot.y_label !== '' ? plot.y_label : (scalar?.label ?? plot.scalar)
     const unit = answers.find((one) => one !== null)?.units[plot.scalar] ?? scalar?.unit ?? null
-    const { axis, width, position, fraction } = scanAxis(declaration)
+    const { axis, width, position, fraction, slot } = scanAxis(declaration)
+    // a slot narrower than the word of a mark takes its glyph, so the words of neighbouring
+    // failed values never cover each other or a box
+    const tick = fontsOf(state.width).tick
+    const slotPx = slot * Math.max(0, plotWidth - PLOT_FRAME)
     const positions: number[] = []
     const stats: BoxStats[] = []
     declaration.scan.values.forEach((value, index) => {
@@ -658,17 +788,22 @@ function plotOf(
         x: fraction(failed.value),
         y: 0.5,
         coordinates: 'axes',
-        text: MARK_WORDS[failed.word],
+        text:
+          slotPx < MARK_WORDS[failed.word].length * MARK_EM * tick + 2 * MARK_PADDING + MARK_ROOM
+            ? MARK_GLYPH
+            : MARK_WORDS[failed.word],
         anchor: 'middle',
         box: { fill: colors.canvas, opacity: 1, padding: 2 },
         style: { color: colors.refused, opacity: 1 },
       },
     ])
     const id = `box-${plot.scalar}`
+    // a running plot without boxes keeps the axis of values of the state before
+    const kept = positions.length === 0 && state.running === true ? state.previous?.[id] : undefined
     return {
       id,
       x: axis,
-      y: valueAxis(plot, label, unit, stats),
+      y: kept?.y ?? reservedAxis(valueAxis(plot, label, unit, stats), colors.canvas),
       legend: false,
       elements: [
         ...(positions.length === 0
@@ -696,19 +831,39 @@ function plotOf(
   const counts = bins === null ? null : countTicks(Math.max(0, ...bins.counts))
   const most = Math.min(MOST_TICKS, Math.max(LEAST_TICKS, Math.floor(plotWidth / PX_PER_TICK)))
   const id = `histogram-${plot.draw}`
+  // a running plot without bins keeps the axes of the state before; the axes of no bins have no
+  // visible ticks, an empty frame of no range rather than 0 to 1, with the margins of ticks
+  const kept = bins === null && state.running === true ? state.previous?.[id] : undefined
   return {
     id,
-    // the axes of no bins have no ticks, an empty frame of no range rather than 0 to 1
-    x: {
-      label,
-      ticks: bins === null ? [] : valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
-    },
-    y: {
-      label: state.countLabel ?? COUNT_LABEL,
-      ...(counts === null
-        ? { ticks: [] }
-        : { min: 0, max: counts[counts.length - 1], ticks: counts }),
-    },
+    x:
+      kept?.x ??
+      (bins === null
+        ? {
+            label,
+            min: 0,
+            max: 1,
+            ticks: [0],
+            tick_labels: ['0'],
+            tick_label_color: [colors.canvas],
+          }
+        : {
+            // the range of the bins, which the axis keeps as the frame of the next state while
+            // its bins are on their way, when it has no data the renderer could range it by
+            label,
+            min: bins.edges[0] ?? 0,
+            max: bins.edges.at(-1) ?? 1,
+            ticks: valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
+          }),
+    y:
+      kept?.y ??
+      reservedAxis(
+        {
+          label: state.countLabel ?? COUNT_LABEL,
+          ...(counts === null ? {} : { min: 0, max: counts[counts.length - 1], ticks: counts }),
+        },
+        colors.canvas,
+      ),
     legend: false,
     elements:
       bins === null

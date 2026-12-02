@@ -688,11 +688,20 @@ async function simulate(): Promise<void> {
     if (flight !== controller) {
       return
     }
-    // the value the maps show is the one the page names now: a reader may have picked another
-    // value of the same scan while the run was on its way, which a run of the knobs and values
-    // the request was sent with does not undo
+    // the value the maps show is the one shown now: a reader may have picked another value of
+    // the same scan while the run was on its way, on these maps (`runScan`, also where the page
+    // does not give the pick back) or on another map of the page (`scan`, which `showRun` takes
+    // into `runScan` as well), which a run of the knobs the request was sent with does not undo
     const now = scanned.value
-    const scan = sent !== null && now !== null && scanKey.value === sentKey ? now : sent
+    const current = sent !== null && now !== null && scanKey.value === sentKey ? now : sent
+    const shownNow = runScan.value
+    const scan =
+      current !== null &&
+      shownNow !== null &&
+      shownNow.knob === current.knob &&
+      JSON.stringify(shownNow.values) === JSON.stringify(current.values)
+        ? shownNow
+        : current
     // the run of every value of a scan, one row each of every curve
     const answers =
       scan === null
