@@ -3320,6 +3320,18 @@ describe('the map panels and live figures of a page', () => {
     expect(calls.filter((one) => one.url.includes('/populations/panelB/simulate'))).toHaveLength(
       populationFixture.declaration.scan.values.length,
     )
+    // Space on a focused unknown switch flips it and stops there, every other key reaches the page
+    const seen: string[] = []
+    document.addEventListener('keydown', (event) => seen.push(event.key))
+    const toggle = placed?.shadowRoot?.querySelector<HTMLInputElement>('#knob-liver_volume-unknown')
+    expect(toggle).toBeTruthy()
+    toggle?.focus()
+    for (const key of [' ', 'ArrowRight', 'n']) {
+      toggle?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true }))
+    }
+    expect(seen).toEqual(['ArrowRight', 'n'])
+    // the shell kept its page
+    expect(element.shadowRoot.querySelector(POPULATION_TAG)).toBe(placed)
     // an app which names a population among the panels of a shared knob gives it no value either
     populationsShared = true
     declared = app({

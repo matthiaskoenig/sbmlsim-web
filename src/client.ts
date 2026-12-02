@@ -85,13 +85,20 @@ export const REASON_LENGTH = 200
 const TRACEBACK = 'Traceback (most recent call last)'
 
 /**
+ * The class of an exception before its message, `ValueError: ` or `numpy.linalg.LinAlgError: `,
+ * which names the code and not what went wrong, so a reader is shown the message alone.
+ */
+const EXCEPTION_CLASS = /^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception|Warning):\s+(?=\S)/
+
+/**
  * Get the reason an endpoint gives for a refusal in the form a reader is shown.
  *
  * The `detail` of a body is a text of the service and of the endpoint of sbmlsim-core, or the
  * list of the errors of a request which fastapi refuses as invalid (422), each with its `msg`.
  * The reason is one line: the first line of a text, the last line of a traceback, which is its
- * message, and never its stack; its whitespace collapsed and cut to `REASON_LENGTH` characters
- * with an ellipsis.
+ * message, and never its stack, without the class of an exception before a message
+ * (`ValueError: `); its whitespace collapsed and cut to `REASON_LENGTH` characters with an
+ * ellipsis.
  *
  * @param detail the `detail` of the body of the answer
  * @returns the reason, `null` for a detail which is no text or list of messages, or empty
@@ -120,7 +127,9 @@ export function plainReason(detail: unknown): string | null {
   if (first === undefined) {
     return null
   }
-  const line = (first.startsWith(TRACEBACK) ? (lines.at(-1) ?? first) : first).replace(/\s+/g, ' ')
+  const line = (first.startsWith(TRACEBACK) ? (lines.at(-1) ?? first) : first)
+    .replace(/\s+/g, ' ')
+    .replace(EXCEPTION_CLASS, '')
   if (line.startsWith(TRACEBACK)) {
     return null
   }

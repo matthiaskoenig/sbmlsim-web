@@ -1300,7 +1300,11 @@ describe('the reason of a refusal', () => {
       plainReason(
         'Traceback (most recent call last):\n  File "x.py", line 1, in <module>\nValueError: bad dose',
       ),
-    ).toBe('ValueError: bad dose')
+    ).toBe('bad dose')
+    // the class of an exception names the code and not what went wrong
+    expect(plainReason('numpy.linalg.LinAlgError: singular matrix')).toBe('singular matrix')
+    expect(plainReason('ValueError:')).toBe('ValueError:')
+    expect(plainReason('The error: none')).toBe('The error: none')
     expect(plainReason('Traceback (most recent call last):')).toBeNull()
     // the errors of a request fastapi refuses as invalid
     expect(

@@ -16,6 +16,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { nextTick } from 'vue'
 
 import { FAILURE_MESSAGES, registerEndpoint } from './client'
+import { CONTRACTS } from './contract'
 import type { PopulationDeclaration, PopulationRequest, PopulationResponse } from './contract'
 import { POPULATION_TAG } from './index'
 import type { SbmlsimPartHTMLElement } from './index'
@@ -27,6 +28,9 @@ import type { FigureHandle, Plot } from './renderer'
 // `js/test/fixtures/population-bundle` of sbmlsim-core 738b3e1), registered as `local:population`
 // and simulated on worker threads; the figures are drawn by the real renderer. A gate in front of
 // the endpoint holds the answers of a test back and refuses a value of the scan where a test asks.
+
+/** The contract of the bundle of the panel endpoint the fixture is written in. */
+const BUNDLE_CONTRACT = 'panelbundle/5'
 
 /** The endpoint of the page as the element names it. */
 const ENDPOINT = 'local:population'
@@ -54,6 +58,8 @@ let holding = false
 let held: (() => void)[] = []
 /** The values of the scan whose runs the gate refuses with a reason, by the value. */
 let refusing = new Map<number, string>()
+/** Changes every answer of the endpoint before the element gets it, `null` for none. */
+let changing: ((answer: PopulationResponse) => PopulationResponse) | null = null
 /** The specs the renderer was given, in their order. */
 let drawn: Record<string, unknown>[] = []
 
@@ -102,17 +108,36 @@ async function gate(url: string, init: RequestInit): Promise<Response> {
           status: 422,
           headers: { 'content-type': 'application/json' },
         })
+  let answer: PopulationResponse | null = null
   if (response.ok) {
-    const answer = (await response.clone().json()) as PopulationResponse
+    answer = (await response.clone().json()) as PopulationResponse
+    if (changing !== null) {
+      answer = changing(answer)
+    }
     answered.set(JSON.stringify(body), answer)
   }
   if (holding) {
     await new Promise<void>((resolve) => held.push(resolve))
   }
-  return response
+  return answer === null || changing === null
+    ? response
+    : new Response(JSON.stringify(answer), { headers: { 'content-type': 'application/json' } })
 }
 
 beforeAll(async () => {
+  // the copy of the fixture of sbmlsim-core is of the contracts this library reads, so a move of
+  // a contract fails here, loudly, rather than a test of the element in a way of its own
+  const bundle = JSON.parse(
+    readFileSync(resolve('src/fixtures/population-bundle/bundle.json'), 'utf8'),
+  ) as { contract: string; answers: Record<string, { populations: Record<string, unknown> }> }
+  expect(bundle.contract).toBe(BUNDLE_CONTRACT)
+  for (const answers of Object.values(bundle.answers)) {
+    for (const one of Object.values(answers.populations)) {
+      expect((one as { declaration: { contract: string } }).declaration.contract).toBe(
+        CONTRACTS.population,
+      )
+    }
+  }
   directory = mkdtempSync(join(tmpdir(), 'sbmlsim-web-population-'))
   cpSync(resolve('src/fixtures/population-bundle'), directory, { recursive: true })
   await compileModels(directory)
@@ -147,6 +172,7 @@ afterEach(() => {
   }
   held = []
   refusing = new Map()
+  changing = null
   drawn = []
   resetRenderer()
 })
@@ -228,7 +254,9 @@ function boxesOf(
   scalar: string,
 ): { positions: number[]; stats: unknown[] } | undefined {
   const plots = (spec?.plots ?? []) as { id: string; elements: Record<string, unknown>[] }[]
-  const element = plots.find((one) => one.id === `box-${scalar}`)?.elements[0]
+  const element = plots
+    .find((one) => one.id === `box-${scalar}`)
+    ?.elements.find((one) => one.kind === 'box')
   return element as { positions: number[]; stats: unknown[] } | undefined
 }
 
@@ -294,8 +322,8 @@ describe('the population panel', () => {
     )
     // one box per value of the scan, at most four requests at once, each with its value
     expect(asked.map((one) => one.body.scan)).toEqual(values)
-    expect(progress(element)).toMatch(/0 of \d+ patients failed/)
-    expect(root(element).querySelector('[part=figure]')?.getAttribute('aria-busy')).toBe('false')
+    expect(progress(element)).toMatch(/0 of \d+ runs failed/)
+    expect(root(element).querySelector('.plots')?.getAttribute('aria-busy')).toBe('false')
   }, 60_000)
 
   it('a knob change aborts and never draws a stale box', async () => {
@@ -405,17 +433,90 @@ describe('the population panel', () => {
     )
     await until(() => root(element).querySelector('[role=alert]') !== null, 'the refusal')
     const alert = root(element).querySelector('[role=alert]')?.textContent.trim() ?? ''
-    expect(alert).toContain('the resection leaves too little liver')
-    expect(alert.startsWith(FAILURE_MESSAGES.http.replace(/\.$/, ''))).toBe(true)
+    // the line names the value, then the words of the refusal and its reason, plain
+    expect(alert).toBe(
+      `resection ${String(refused)}: ${FAILURE_MESSAGES.http.replace(/\.$/, '')}: the resection leaves too little liver.`,
+    )
     expect(alert).not.toContain('Traceback')
-    expect(alert).not.toContain('File "x.py"')
-    expect(alert.length).toBeLessThanOrEqual(FAILURE_MESSAGES.http.length + 200 + 2)
-    expect(progress(element)).toContain('1 refused')
+    expect(alert).not.toContain('ValueError')
+    expect(progress(element)).toContain('1 value refused')
+    // the slot of the refused value is marked in every box plot, named with its value and reason
+    for (const plotted of declaration.plots) {
+      if (plotted.kind !== 'box') {
+        continue
+      }
+      const mark = root(element).querySelector(
+        `[data-element="box-${plotted.scalar}-failed-${String(values.length - 1)}"]`,
+      )
+      expect(mark?.textContent).toContain('refused')
+      expect(mark?.getAttribute('role')).toBe('img')
+      expect(mark?.getAttribute('aria-label')).toBe(
+        `resection ${String(refused)} refused: ${alert.slice(alert.indexOf(': ') + 2)}`,
+      )
+      expect(mark?.querySelector('title')?.textContent).toBe(mark?.getAttribute('aria-label'))
+    }
     // the other values draw their boxes
     const scalar = declaration.plots.find((one) => one.kind === 'box')
     if (scalar?.kind !== 'box') {
       throw new Error('no box plot')
     }
     expect(boxesOf(drawn.at(-1), scalar.scalar)?.positions).toHaveLength(values.length - 1)
+  }, 60_000)
+
+  it('counts no patient as failed for a scalar without a value', async () => {
+    // the first patient integrated, but a scalar of it has no value (an undefined reduction)
+    const scalar = declaration.scalars[0]?.id ?? ''
+    changing = (answer) => ({
+      ...answer,
+      scalars: {
+        ...answer.scalars,
+        [scalar]: (answer.scalars[scalar] ?? []).map((one, patient) =>
+          patient === 0 ? null : one,
+        ),
+      },
+    })
+    const element = await population()
+    const values = declaration.scan.values
+    await until(
+      () =>
+        progress(element).includes(`${String(values.length)} of ${String(values.length)} values`),
+      'the answers',
+    )
+    const patients = declaration.population.n * values.length
+    expect(progress(element)).toContain(`0 of ${String(patients)} runs failed`)
+    // the box leaves the patient out
+    const boxes = boxesOf(drawn.at(-1), scalar)
+    expect(boxes?.stats).toEqual(
+      asked.map((one) => boxStats(answerTo(one.body).scalars[scalar] ?? [])),
+    )
+  }, 60_000)
+
+  it('draws an empty frame while the first state runs', async () => {
+    holding = true
+    const element = await population()
+    await until(() => held.length > 0, 'the requests in flight')
+    await tick()
+    const spec = drawn.at(-1)
+    const plots = (spec?.plots ?? []) as {
+      x: { ticks?: number[] }
+      y: { ticks?: number[]; min?: number }
+      elements: { kind: string; text?: string }[]
+    }[]
+    expect(plots.length).toBe(declaration.plots.length)
+    declaration.plots.forEach((plotted, index) => {
+      const one = plots[index]
+      // no ticks of a range of no data, and the soft word of the waiting
+      if (plotted.kind === 'box' && plotted.y_min === null && plotted.y_max === null) {
+        expect(one?.y.ticks).toEqual([])
+      }
+      if (plotted.kind === 'histogram') {
+        expect(one?.x.ticks).toEqual([])
+        expect(one?.y.ticks).toEqual([])
+      }
+      expect(one?.elements).toEqual([expect.objectContaining({ kind: 'text', text: 'simulating' })])
+    })
+    expect(root(element).querySelector('.plots')?.getAttribute('aria-busy')).toBe('true')
+    // the progress line is outside of the busy part, so it is announced
+    expect(root(element).querySelector('[aria-busy=true] [part=progress]')).toBeNull()
   }, 60_000)
 })

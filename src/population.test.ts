@@ -11,7 +11,11 @@ import fixture from './fixtures/populationpanel.json'
 import { NARROW } from './map'
 import {
   COUNT_LABEL,
+  TWO_COLUMNS,
+  WAITING,
   countTicks,
+  failedValues,
+  markId,
   valueTicks,
   DARK_COLORS,
   LIGHT_COLORS,
@@ -380,7 +384,7 @@ describe('the drawing of a population', () => {
     expect(plot.render(spec)).toContain('<svg')
   })
 
-  it('one plot per row at 390 px', () => {
+  it('one plot per row below 700 px and two from it on', () => {
     const narrow = populationSpec(state(ANSWERS, 390), summaries())
     expect(390).toBeLessThan(NARROW)
     expect((narrow as { width: number }).width).toBe(390)
@@ -392,7 +396,10 @@ describe('the drawing of a population', () => {
       [4, 0],
     ])
     expect((narrow as { grid: unknown }).grid).toMatchObject({ rows: 5, columns: 1 })
-    const wide = populationSpec(state(ANSWERS, NARROW), summaries())
+    // a tablet or a card of half a page: one plot per row, each wider than on a phone
+    const tablet = populationSpec(state(ANSWERS, TWO_COLUMNS - 1), summaries())
+    expect((tablet as { grid: unknown }).grid).toMatchObject({ rows: 5, columns: 1 })
+    const wide = populationSpec(state(ANSWERS, TWO_COLUMNS), summaries())
     expect(plotsOf(wide).map((one) => [one.row, one.column])).toEqual([
       [0, 0],
       [0, 1],
@@ -436,8 +443,39 @@ describe('the drawing of a population', () => {
     })
     const named = populationSpec({ ...state(ANSWERS), countLabel: 'Patienten' }, summaries())
     expect(plotsOf(named)[2]?.y).toMatchObject({ label: 'Patienten' })
-    // no histogram before an answer, whose axis of counts is the one of the renderer
-    expect(plotsOf(populationSpec(state([]), summaries()))[2]?.y).toEqual({ label: COUNT_LABEL })
+  })
+
+  it('draws an empty frame before the first answer, without the axes of no data', () => {
+    const spec = populationSpec({ ...state([]), running: true }, summaries())
+    const plots = plotsOf(spec)
+    // a box plot: the slots of the scan on x, an empty axis of values, and a soft `simulating`
+    expect(plots[0]?.x).toMatchObject({ label: 'resection', ticks: DECLARATION.scan.values })
+    expect(plots[0]?.y).toMatchObject({ label: 'R15', ticks: [] })
+    expect(plots[0]?.y).not.toHaveProperty('min')
+    expect(elementsOf(spec, 0)).toEqual([
+      expect.objectContaining({ kind: 'text', text: WAITING, coordinates: 'axes' }),
+    ])
+    // a histogram: its draw named on x, no range and no ticks on either axis
+    expect(plots[2]?.x).toEqual({ label: 'FUPTAKE', ticks: [] })
+    expect(plots[2]?.y).toEqual({ label: COUNT_LABEL, ticks: [] })
+    expect(elementsOf(spec, 2)).toEqual([expect.objectContaining({ text: WAITING })])
+    // settled without an answer, it says nothing
+    expect(elementsOf(populationSpec(state([null, null, null]), summaries()), 2)).toEqual([])
+    // the declared limits of the values are its axis before any box
+    const limited = {
+      ...DECLARATION,
+      plots: DECLARATION.plots.map((one) =>
+        one.kind === 'box' ? { ...one, y_min: 0, y_max: 1 } : one,
+      ),
+    }
+    const declared = populationSpec({ declaration: limited, slots: [], width: 720 }, summaries())
+    expect(plotsOf(declared)[0]?.y).toMatchObject({
+      min: 0,
+      max: 1,
+      ticks: [0, 0.2, 0.4, 0.6, 0.8, 1],
+    })
+    expect(plot.render(spec)).toContain('<svg')
+    expect(plot.render(declared)).toContain('<svg')
   })
 
   it('ticks the values of a box plot at least three times', () => {
@@ -456,14 +494,17 @@ describe('the drawing of a population', () => {
     const high = Math.max(...boxes.stats.flatMap((one) => [one.high_whisker, ...one.outliers]))
     expect(y.ticks?.length).toBeGreaterThanOrEqual(3)
     expect(y.ticks?.every((one) => one >= low && one <= high)).toBe(true)
-    // a declared limit is the renderer's to tick, and no box has no ticks either
+    // one declared limit is ticked from it to the boxes, and no box is an axis without ticks
     const limited = {
       ...DECLARATION,
       plots: DECLARATION.plots.map((one) => (one.kind === 'box' ? { ...one, y_min: 0 } : one)),
     }
     const fixed = populationSpec({ ...state(ANSWERS), declaration: limited }, summaries())
-    expect(plotsOf(fixed)[0]?.y).not.toHaveProperty('ticks')
-    expect(plotsOf(populationSpec(state([]), summaries()))[0]?.y).not.toHaveProperty('ticks')
+    const ticks = (plotsOf(fixed)[0]?.y as { ticks: number[] }).ticks
+    expect(ticks[0]).toBe(0)
+    expect(ticks.length).toBeGreaterThanOrEqual(3)
+    expect(ticks.at(-1)).toBeLessThanOrEqual(high)
+    expect(plotsOf(populationSpec(state([]), summaries()))[0]?.y).toMatchObject({ ticks: [] })
     expect(plot.render(spec)).toContain('<svg')
   })
 
@@ -482,14 +523,36 @@ describe('the drawing of a population', () => {
     const counts = (elementsOf(spec, 2)[0] as { counts: number[] }).counts
     expect(y.max).toBeGreaterThanOrEqual(Math.max(...counts))
     expect(plot.render(spec)).toContain('<svg')
+    // the draws are ticked at least three times on a phone, and more often in a wide plot
+    const phone = (plotsOf(populationSpec(state(ANSWERS, 390), summaries()))[2]?.x ?? {}) as {
+      ticks: number[]
+    }
+    const wide = (plotsOf(populationSpec(state(ANSWERS, 1440), summaries()))[2]?.x ?? {}) as {
+      ticks: number[]
+    }
+    expect(phone.ticks.length).toBeGreaterThanOrEqual(3)
+    expect(wide.ticks.length).toBeGreaterThan(phone.ticks.length)
   })
 
   it('reports a refusal of every value once', () => {
     const refusal: PopulationSlot = { kind: 'failure', failure: 'http', reason: 'bad knob' }
     const silent: PopulationSlot = { kind: 'failure', failure: 'network', reason: null }
     const spec = populationSpec(state([refusal, refusal, silent]), summaries())
-    expect(elementsOf(spec, 0)).toEqual([])
+    // every failed value is marked in every box plot; a histogram has nothing to draw
+    expect(elementsOf(spec, 0).map((one) => one.id)).toEqual([
+      'box-R15-failed-0-line',
+      'box-R15-failed-0',
+      'box-R15-failed-1-line',
+      'box-R15-failed-1',
+      'box-R15-failed-2-line',
+      'box-R15-failed-2',
+    ])
     expect(elementsOf(spec, 2)).toEqual([])
+    expect(failedValues(DECLARATION, [refusal, refusal, silent])).toEqual([
+      expect.objectContaining({ index: 0, value: 0.1, label: 'resection 0.1', word: 'refused' }),
+      expect.objectContaining({ index: 1, value: 0.5, word: 'refused' }),
+      expect.objectContaining({ index: 2, value: 0.9, word: 'failed' }),
+    ])
     expect(populationProgress([refusal, refusal, silent])).toEqual({
       answered: 0,
       refused: 3,
@@ -498,6 +561,31 @@ describe('the drawing of a population', () => {
       failed: 0,
       reasons: ['bad knob'],
     })
+  })
+
+  it('marks a refused value apart from a value on its way, in both box plots', () => {
+    const refusal: PopulationSlot = { kind: 'failure', failure: 'http', reason: 'too little liver' }
+    const spec = populationSpec(
+      { ...state([ANSWERS[0] ?? null, null, refusal]), running: true },
+      summaries(),
+    )
+    for (const index of [0, 1]) {
+      const elements = elementsOf(spec, index)
+      const scalar = (DECLARATION.plots[index] as { scalar: string }).scalar
+      // the value on its way has no element at all, the refused one a line and its word
+      expect(elements.map((one) => one.id)).toEqual([
+        `box-${scalar}-boxes`,
+        `${markId(scalar, 2)}-line`,
+        markId(scalar, 2),
+      ])
+      expect(elements[1]).toMatchObject({ kind: 'rule', orientation: 'vertical', value: 0.9 })
+      expect(elements[2]).toMatchObject({ kind: 'text', text: 'refused' })
+      expect(elements[2]?.style).toMatchObject({ color: LIGHT_COLORS.refused })
+    }
+    expect(failedValues(DECLARATION, [null, null, refusal])[0]?.line).toBe(
+      'The simulation endpoint refused the request: too little liver.',
+    )
+    expect(plot.render(spec)).toContain('refused')
   })
 
   it('refuses a renderer registered without the summaries', () => {

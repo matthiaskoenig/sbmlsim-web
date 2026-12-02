@@ -85,6 +85,11 @@ const props = defineProps({
    * `unknown`. Ignored for a knob which is not optional, whose value is always known.
    */
   unknown: { type: Boolean, default: false },
+  /**
+   * The least characters the readout of a range knob keeps, e.g. the word `unknown` in every knob
+   * of a panel which has an optional knob, so the sliders of a column end at one place.
+   */
+  minChars: { type: Number, default: 0 },
 })
 
 const emit = defineEmits<{
@@ -129,7 +134,7 @@ const stops = computed<PanelChoice[]>(() => stopsOf(props.axis))
 const readoutWidth = computed<string>(
   () =>
     // a pixel more than the characters, which a text of their number never overruns by rounding
-    `calc(${String(Math.max(readoutChars(props.axis, KNOB_DIGITS, props.more), props.scanned ? SCANNED.length : 0, optional.value ? UNKNOWN.length : 0))}ch + 1px)`,
+    `calc(${String(Math.max(readoutChars(props.axis, KNOB_DIGITS, props.more), props.scanned ? SCANNED.length : 0, optional.value ? UNKNOWN.length : 0, props.minChars))}ch + 1px)`,
 )
 
 /**
@@ -401,11 +406,17 @@ input.scanned {
   white-space: nowrap;
 }
 
+/* the switch is reached on a line of 24 px, the least target of WCAG 2.5.8, which the padding
+   gives it and the negative margin takes back from the line of the label */
 .knob-unknown {
   display: inline-flex;
   flex: none;
   gap: 4px;
   align-items: center;
+  margin: -4px 0;
+  padding: 4px 0;
+  min-height: 24px;
+  box-sizing: border-box;
   color: var(--_fg-soft);
   font-size: var(--_font-size-small);
   line-height: 1.45;

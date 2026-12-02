@@ -184,3 +184,31 @@ export function resolvedColours(where: Element | null, colours: string[]): (stri
     probe.remove()
   }
 }
+
+/**
+ * Get the colour of the surface an element is drawn on: the background of the element or of the
+ * nearest ancestor which paints one, across the shadow roots it is drawn in, e.g. the card of an
+ * app around a panel whose own background is transparent there.
+ *
+ * @param where the element
+ * @returns the colour as `#rrggbb`, `undefined` where no ancestor paints an opaque one
+ */
+export function surfaceColour(where: Element | null): string | undefined {
+  if (typeof getComputedStyle !== 'function') {
+    return undefined
+  }
+  for (let element: Element | null = where; element !== null;) {
+    const background = getComputedStyle(element).backgroundColor
+    const alpha = /^rgba\([^)]*,\s*([\d.]+)\s*\)$/.exec(background)?.[1]
+    const transparent = background === 'transparent' || (alpha !== undefined && Number(alpha) < 1)
+    if (background !== '' && !transparent) {
+      const colour = hexColour(background)
+      if (colour !== null) {
+        return colour
+      }
+    }
+    const root = element.getRootNode()
+    element = element.parentElement ?? (root instanceof ShadowRoot ? root.host : null)
+  }
+  return undefined
+}

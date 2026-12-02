@@ -50,7 +50,7 @@ import {
 import type { FailureKind } from './client'
 import type { PanelAxis, PopulationDeclaration, PopulationResponse } from './contract'
 import KnobControl from './KnobControl.ce.vue'
-import { drawableKnob, keepControlKeys, knobLabel, ownValue, sameValue } from './knob'
+import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
 import { NARROW } from './map'
 import {
   DEFAULT_HEADING,
@@ -59,18 +59,23 @@ import {
   headingTagOf,
   resolvedColours,
   runItems,
+  surfaceColour,
 } from './part'
 import {
   NO_SUMMARIES,
   POPULATION_CONCURRENCY,
   POPULATION_TOKENS,
+  ROW_HEIGHT,
+  WAITING,
   drawsPopulations,
+  failedValues,
+  markId,
   populationProgress,
   populationRequest,
   populationSpec,
   runQueue,
 } from './population'
-import type { PopulationColors, PopulationSlot } from './population'
+import type { FailedValue, PopulationColors, PopulationSlot } from './population'
 import { adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
 import ResetButton from './ResetButton.ce.vue'
@@ -80,6 +85,12 @@ type ThemeName = 'auto' | 'light' | 'dark'
 /** The message of a page which registered no renderer of the figures, or a broken one. */
 const NO_RENDERER = 'The population cannot be drawn in this page.'
 
+/** The namespace of the elements of an SVG. */
+const SVG = 'http://www.w3.org/2000/svg'
+
+/** The word of the readout of a knob whose value is unknown (`KnobControl.ce.vue`). */
+const UNKNOWN_WORD = 'unknown'
+
 /** The least width a spec is drawn at, in px. */
 const MIN_WIDTH = 160
 
@@ -88,9 +99,6 @@ const MIN_RENDERER_WAIT = 2000
 
 /** The width before anything was measured, in px. */
 const DEFAULT_WIDTH = 640
-
-/** The height kept for the figure before the declaration is read, in px: a row of plots. */
-const RESERVED = { narrow: 220, wide: 250 } as const
 
 const props = defineProps({
   /** The base URL of the endpoint, or `local:<name>`. */
@@ -177,6 +185,14 @@ function isUnknown(axis: PanelAxis): boolean {
   return axis.optional === true && known.value[axis.id] !== true
 }
 
+/**
+ * The characters the readout of every knob keeps: the word `unknown` where a knob is optional,
+ * so the sliders of a column of knobs end at one place whichever of them may be unknown.
+ */
+const readoutRoom = computed<number>(() =>
+  shownAxes.value.some((one) => one.optional === true) ? UNKNOWN_WORD.length : 0,
+)
+
 /** Whether every knob is at its default, an optional one unknown. */
 const pristine = computed(() =>
   shownAxes.value.every(
@@ -210,7 +226,9 @@ const narrow = computed<boolean>(() => drawnWidth.value < NARROW)
 
 /**
  * The colours of the figure in the scheme of the page, the tokens of the element resolved where
- * it is drawn; none where they do not resolve, which draws the colours of the light scheme.
+ * it is drawn, its canvas the surface it is drawn on (the panel, or the card of an app around
+ * it), which the edges of the bins and the box behind the word of a failed value are; none where
+ * they do not resolve, which draws the colours of the light scheme.
  *
  * @returns the colours, `undefined` where one does not resolve
  */
@@ -219,14 +237,18 @@ function colours(): PopulationColors | undefined {
   if (schemeChanges.value < 0) {
     return undefined
   }
-  const [box, histogram, canvas] = resolvedColours(root.value, [
+  const [box, histogram, canvas, refused] = resolvedColours(root.value, [
     POPULATION_TOKENS.box,
     POPULATION_TOKENS.histogram,
     POPULATION_TOKENS.canvas,
+    POPULATION_TOKENS.refused,
   ])
-  return box === undefined || histogram === undefined || canvas === undefined
+  return box === undefined ||
+    histogram === undefined ||
+    canvas === undefined ||
+    refused === undefined
     ? undefined
-    : { box, histogram, canvas }
+    : { box, histogram, canvas: surfaceColour(root.value) ?? canvas, refused }
 }
 
 /** The spec of the figure, `null` before the declaration and without the summaries. */
@@ -241,6 +263,7 @@ const spec = computed<Record<string, unknown> | null>(() => {
       declaration: declared,
       slots: declared.scan.values.map((_, index) => slots.value[index] ?? null),
       width: Math.max(MIN_WIDTH, drawnWidth.value - overflow.value),
+      running: pending.value,
       ...(colors === undefined ? {} : { colors }),
     },
     plot,
@@ -253,37 +276,62 @@ const reserved = computed<number>(() => {
   if (typeof height === 'number') {
     return height
   }
-  return narrow.value ? RESERVED.narrow : RESERVED.wide
+  return narrow.value ? ROW_HEIGHT.narrow : ROW_HEIGHT.wide
 })
 
-/** The label of the knob of the scan, which the progress line counts the values of. */
+/**
+ * The label of the knob of the scan without its unit, which the lines of the failures name the
+ * values by, whose texts carry the unit.
+ */
 const scanLabel = computed<string>(() => {
   const declared = declaration.value
   const knob = declared?.axes.find((one) => one.id === declared.scan.knob)
-  return knob === undefined ? '' : knobLabel(knob)
+  return knob === undefined ? '' : knob.label
 })
 
-/** The parts of the progress line, empty before the first state. */
+/** The values of the scan of the state drawn whose request failed. */
+const failed = computed<FailedValue[]>(() =>
+  declaration.value === null ? [] : failedValues(declaration.value, slots.value),
+)
+
+/**
+ * Count values in words.
+ *
+ * @param count how many
+ * @returns e.g. `1 value`, `2 values`
+ */
+function valueCount(count: number): string {
+  return `${String(count)} ${count === 1 ? 'value' : 'values'}`
+}
+
+/**
+ * The parts of the progress line, empty before the first state: the values of the scan which
+ * answered, the ones the endpoint refused and the ones which failed otherwise (a network, a
+ * timeout), and the runs of the patients of the answers the engine refused, a patient of the
+ * population once per answered value.
+ */
 const progressItems = computed<string[]>(() => {
   const now = progress.value
   if (now.total === 0) {
     return []
   }
-  const label = scanLabel.value
+  const refused = failed.value.filter((one) => one.word === 'refused').length
+  const other = failed.value.length - refused
+  // the values are the ones of the axis of every box plot below, which names the knob
   return [
-    ...(pending.value ? ['simulating'] : []),
-    `${String(now.answered)} of ${String(now.total)} values${label === '' ? '' : ` of ${label}`}`,
-    ...(now.refused > 0 ? [`${String(now.refused)} refused`] : []),
-    ...(now.patients > 0
-      ? [`${String(now.failed)} of ${String(now.patients)} patients failed`]
-      : []),
+    ...(pending.value ? [WAITING] : []),
+    `${String(now.answered)} of ${valueCount(now.total)}`,
+    ...(refused > 0 ? [`${valueCount(refused)} refused`] : []),
+    ...(other > 0 ? [`${valueCount(other)} failed`] : []),
+    ...(now.patients > 0 ? [`${String(now.failed)} of ${String(now.patients)} runs failed`] : []),
   ]
 })
 
 /**
- * The lines of the failures: the one of a failure before any value ran, else one per failed
- * request in the order of the scan, each once, in the words of the kind and the reason the
- * endpoint gave (`failureText`), which never carry a stack.
+ * The lines of the failures: the one of a failure before any value ran, else one per line of a
+ * failure of the values of the scan, in the order of the scan, which names the values it is the
+ * line of and gives the words of the kind and the reason the endpoint gave (`failureText`), e.g.
+ * `resection 0.5, 0.9: The simulation endpoint refused the request: …`, never a stack.
  */
 const failureLines = computed<string[]>(() => {
   const kind = failure.value
@@ -296,16 +344,12 @@ const failureLines = computed<string[]>(() => {
   if (kind !== null) {
     return [failureLine(kind, failedReason.value)]
   }
-  const lines: string[] = []
-  for (const slot of slots.value) {
-    if (slot?.kind === 'failure') {
-      const line = failureLine(slot.failure, slot.reason)
-      if (!lines.includes(line)) {
-        lines.push(line)
-      }
-    }
+  const byLine = new Map<string, string[]>()
+  for (const one of failed.value) {
+    byLine.set(one.line, [...(byLine.get(one.line) ?? []), one.text])
   }
-  return lines
+  const knob = scanLabel.value
+  return [...byLine].map(([line, texts]) => `${knob} ${texts.join(', ')}: ${line}`.trimStart())
 })
 
 /** The items of the line of the run of the last answer, none before one. */
@@ -351,9 +395,42 @@ function draw(): void {
     failure.value = 'renderer'
     return
   }
+  nameMarks(box)
   const wider = drawnOverflow(box, drawnWidth.value)
   if (wider > 0 && drawnWidth.value - overflow.value - wider >= MIN_WIDTH) {
     overflow.value += wider
+  }
+}
+
+/**
+ * Name the mark of every failed value of the scan in the drawing: an image with an accessible
+ * name and the tooltip of its value and the line of its failure, e.g. `resection 0.9: The
+ * simulation endpoint refused the request: …`. The renderer draws the mark, which carries no text
+ * but its word, so the name is written into its group once it is drawn.
+ *
+ * @param box the box the figure is drawn in
+ */
+function nameMarks(box: HTMLElement): void {
+  const declared = declaration.value
+  if (declared === null) {
+    return
+  }
+  for (const plotted of declared.plots) {
+    if (plotted.kind !== 'box') {
+      continue
+    }
+    for (const one of failed.value) {
+      const mark = box.querySelector(`[data-element="${markId(plotted.scalar, one.index)}"]`)
+      if (mark === null) {
+        continue
+      }
+      const name = `${one.label} ${one.word}: ${one.line}`
+      mark.setAttribute('role', 'img')
+      mark.setAttribute('aria-label', name)
+      const title = mark.querySelector(':scope > title') ?? document.createElementNS(SVG, 'title')
+      title.textContent = name
+      mark.prepend(title)
+    }
   }
 }
 
@@ -610,6 +687,7 @@ defineExpose({ activate, freeze, reset, result })
           :axis="axis"
           :value="ownValue(own, axis.id) ?? axis.default"
           :unknown="isUnknown(axis)"
+          :min-chars="readoutRoom"
           :disabled="declaration === null"
           @input="onKnob(axis, $event, false)"
           @change="onKnob(axis, $event, true)"
@@ -621,13 +699,7 @@ defineExpose({ activate, freeze, reset, result })
           </div>
         </div>
       </div>
-      <div
-        ref="frame"
-        part="figure"
-        class="figure"
-        :class="{ narrow }"
-        :aria-busy="pending ? 'true' : 'false'"
-      >
+      <div ref="frame" part="figure" class="figure" :class="{ narrow }">
         <p
           part="progress"
           class="progress separated"
@@ -641,7 +713,13 @@ defineExpose({ activate, freeze, reset, result })
             ></span
           >
         </p>
-        <div class="plots restyled" :style="{ minHeight: `${String(reserved)}px` }">
+        <!-- busy while the requests run: the progress line above is outside, so its updates are
+             announced -->
+        <div
+          class="plots restyled"
+          :style="{ minHeight: `${String(reserved)}px` }"
+          :aria-busy="pending ? 'true' : 'false'"
+        >
           <div ref="figureBox" class="drawn"></div>
         </div>
       </div>

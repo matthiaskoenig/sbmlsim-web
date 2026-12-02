@@ -608,6 +608,28 @@ describe('a map of a scan of the page', () => {
     expect(shown?.value).toBe('0.5')
   })
 
+  it('keeps the value a reader picked while a run of the same scan was on its way', async () => {
+    const element = await part(MAP_TAG, 'lobule', '{"o2_in":0.2}', { scan: SCAN })
+    // another state of the host starts a run of the same scan, which is held
+    holding = true
+    element.setAttribute('values', '{"o2_in":0.3}')
+    await settled()
+    expect(held).toHaveLength(1)
+    // the reader picks the first value meanwhile, which the page gives back in `scan`
+    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
+    if (shown === null) {
+      throw new Error('no select of the value shown')
+    }
+    shown.value = '0.5'
+    shown.dispatchEvent(new Event('change', { bubbles: true }))
+    element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
+    await settled()
+    // the run of the state before the pick arrives: the maps keep the value the reader picked
+    held.shift()?.resolve()
+    await settled()
+    expect(root(element).querySelector<HTMLSelectElement>('.scan-at select')?.value).toBe('0.5')
+  })
+
   it('keeps the room of the select of a scan while none is on, on a page which declares one', async () => {
     const plain = await part(MAP_TAG, 'lobule')
     expect(root(plain).querySelector('.scan-at')).toBeNull()

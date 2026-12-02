@@ -30,7 +30,7 @@
  * draws no population (`drawsPopulations`, `NO_SUMMARIES`).
  */
 
-import { failureKind, failureReason } from './client'
+import { failureKind, failureReason, failureText } from './client'
 import type { FailureKind } from './client'
 import type {
   PanelAxis,
@@ -41,6 +41,7 @@ import type {
 } from './contract'
 import { NARROW, fontsOf } from './map'
 import type { BoxStats, Renderer } from './renderer'
+import { scanLabel } from './scan'
 
 /** The most requests of a population panel in flight at once. */
 export const POPULATION_CONCURRENCY = 4
@@ -58,6 +59,8 @@ export interface PopulationColors {
   histogram: string
   /** The surface the figure is drawn on, the edges between the bins of a histogram. */
   canvas: string
+  /** The colour of the mark of a value of the scan whose request failed, the error of the page. */
+  refused: string
 }
 
 /**
@@ -68,6 +71,7 @@ export const POPULATION_TOKENS: Readonly<Record<keyof PopulationColors, string>>
   box: 'var(--_accent)',
   histogram: 'var(--_fg-soft)',
   canvas: 'var(--_bg-card)',
+  refused: 'var(--_error)',
 }
 
 /** The colours of the tokens of the light scheme of `theme.css`. */
@@ -75,6 +79,7 @@ export const LIGHT_COLORS: Readonly<PopulationColors> = {
   box: '#3b5bdb',
   histogram: '#5b6472',
   canvas: '#ffffff',
+  refused: '#c43d00',
 }
 
 /** The colours of the tokens of the dark scheme of `theme.css`. */
@@ -82,6 +87,7 @@ export const DARK_COLORS: Readonly<PopulationColors> = {
   box: '#748ffc',
   histogram: '#9aa4b2',
   canvas: '#1a1e24',
+  refused: '#ff922b',
 }
 
 /**
@@ -93,8 +99,36 @@ const MEDIAN = '#1b1f24'
 /** The opacity of the fill of a box. */
 const BOX_FILL = 0.25
 
-/** The opacity of the fill of the bins of a histogram. */
-const HISTOGRAM_FILL = 0.6
+/**
+ * The opacity of the fill of the bins of a histogram: the soft text of the light scheme at it is
+ * #7c838e on white, 3.8:1, above the 3:1 of WCAG 1.4.11 for graphics.
+ */
+const HISTOGRAM_FILL = 0.8
+
+/**
+ * The colour of the text of an empty plot whose values are on their way, the soft text of the
+ * light theme of the renderer, which the stylesheet of an element restyles as the soft text of the
+ * scheme of the page (`part.css`).
+ */
+const SOFT_TEXT = '#3b424d'
+
+/** What an empty plot says while the values of the scan are on their way. */
+export const WAITING = 'simulating'
+
+/** The words of the mark of a value of the scan whose request was refused or failed otherwise. */
+const MARK_WORDS = { refused: 'refused', failed: 'failed' } as const
+
+/**
+ * The width of the dashed line of the mark of a failed value of the scan, in px: a line of 1 px at
+ * half a pixel is drawn over two pixels in a wash of its colour, which reads grey.
+ */
+const MARK_WIDTH = 1.5
+
+/** The opacity of the dashed line of the mark of a failed value of the scan. */
+const MARK_LINE = 0.8
+
+/** The px of the width of a plot per tick of the axis of the draws of a histogram. */
+const PX_PER_TICK = 60
 
 /** The width of a box, a share of the least distance of two values of the scan. */
 const BOX_SHARE = 0.5
@@ -143,6 +177,12 @@ export function countTicks(most: number): number[] {
 /** The most ticks of the axis of the values of a box plot. */
 const VALUE_TICKS = 6
 
+/** The least ticks of an axis whose ticks this module writes, where the plot is narrow. */
+const LEAST_TICKS = 3
+
+/** The most ticks of the axis of the draws of a histogram, where the plot is wide. */
+const MOST_TICKS = 10
+
 /**
  * Get the ticks of the axis of the values of a box plot: the multiples within the range of the
  * boxes of a step of 1, 2 or 5 times a power of ten, the least which gives at most `VALUE_TICKS`
@@ -151,9 +191,10 @@ const VALUE_TICKS = 6
  *
  * @param low the lowest value drawn
  * @param high the highest value drawn
+ * @param most the most ticks, `VALUE_TICKS` without
  * @returns the ticks in increasing order, the value alone for a range of none
  */
-export function valueTicks(low: number, high: number): number[] {
+export function valueTicks(low: number, high: number, most: number = VALUE_TICKS): number[] {
   const range = high - low
   if (!(range > 0) || !Number.isFinite(range)) {
     return [low]
@@ -163,7 +204,7 @@ export function valueTicks(low: number, high: number): number[] {
       const step = factor * power
       const first = Math.ceil(low / step - 1e-9)
       const last = Math.floor(high / step + 1e-9)
-      if (last - first + 1 <= VALUE_TICKS) {
+      if (last - first + 1 <= most) {
         return Array.from({ length: last - first + 1 }, (_, index) =>
           Number(((first + index) * step).toPrecision(12)),
         )
@@ -173,10 +214,17 @@ export function valueTicks(low: number, high: number): number[] {
 }
 
 /** The height of a row of plots in px, on a phone and wider. */
-const ROW_HEIGHT = { narrow: 220, wide: 250 } as const
+export const ROW_HEIGHT = { narrow: 220, wide: 250 } as const
 
-/** The columns of the plots in a width of `NARROW` and wider. */
+/** The columns of the plots in a width of `TWO_COLUMNS` and wider. */
 const WIDE_COLUMNS = 2
+
+/**
+ * The least width of a figure of two plots per row, in px: each plot of it at least as wide as the
+ * one plot per row of a phone of 390 px, so a card of a tablet or of half a page is not less
+ * legible than a phone.
+ */
+export const TWO_COLUMNS = 700
 
 /**
  * The outcome of the request of one value of a scan: its answer, or the failure of the request,
@@ -194,7 +242,7 @@ export interface PopulationState {
   declaration: PopulationDeclaration
   /**
    * The outcome of every value of the scan, in its order, `null` for one which has not settled;
-   * a failure leaves its slot empty, as a value without a finite scalar does.
+   * a failure is marked at its slot, while a value without a finite scalar leaves it empty.
    */
   slots: (PopulationSlot | null)[]
   /** The width the figure is drawn in, in px. */
@@ -203,6 +251,27 @@ export interface PopulationState {
   colors?: PopulationColors
   /** The label of the axis of the counts of a histogram, `COUNT_LABEL` without. */
   countLabel?: string
+  /**
+   * Whether the requests of the state are on their way: an empty plot says `WAITING` then, and
+   * nothing once they settled.
+   */
+  running?: boolean
+}
+
+/** A value of the scan whose request failed, as a plot marks it and a page names it. */
+export interface FailedValue {
+  /** The position of the value in the scan. */
+  index: number
+  /** The value. */
+  value: number
+  /** The value as a reader reads it, with its unit (`scanLabel`), e.g. `0.9`. */
+  text: string
+  /** The knob of the scan and the value as a reader reads them, e.g. `resection 0.9`. */
+  label: string
+  /** `refused` for a request the endpoint refused (`http`), `failed` for any other failure. */
+  word: 'refused' | 'failed'
+  /** The line of the failure, its kind and the reason the endpoint gave (`failureText`). */
+  line: string
 }
 
 /** How far the requests of the values of a scan are. */
@@ -380,6 +449,49 @@ export function populationProgress(slots: (PopulationSlot | null)[]): Population
 }
 
 /**
+ * Get the values of the scan whose request failed, in the order of the scan.
+ *
+ * @param declaration the population panel
+ * @param slots the outcome of every value of the scan
+ * @returns every failed value with its label, its word and the line of its failure
+ */
+export function failedValues(
+  declaration: PopulationDeclaration,
+  slots: (PopulationSlot | null)[],
+): FailedValue[] {
+  const knob = declaration.axes.find((axis) => axis.id === declaration.scan.knob)
+  return declaration.scan.values.flatMap((value, index): FailedValue[] => {
+    const slot = slots[index]
+    if (slot?.kind !== 'failure') {
+      return []
+    }
+    const text = knob === undefined ? String(value) : scanLabel(knob, value)
+    return [
+      {
+        index,
+        value,
+        text,
+        label: `${knob?.label ?? declaration.scan.knob} ${text}`,
+        word: slot.failure === 'http' ? 'refused' : 'failed',
+        line: failureText(slot.failure, slot.reason),
+      },
+    ]
+  })
+}
+
+/**
+ * Get the id of the mark of a failed value of the scan in a box plot, the text of the mark; its
+ * dashed line is the id with `-line`.
+ *
+ * @param scalar the scalar of the box plot
+ * @param index the position of the value in the scan
+ * @returns the id of the element
+ */
+export function markId(scalar: string, index: number): string {
+  return `box-${scalar}-failed-${String(index)}`
+}
+
+/**
  * Get the axis of the values of a scan: the slots of all values, whichever have answered, so a
  * box stays where it is when the others arrive. A scan of positive values over more than `DECADE`
  * is an axis of equal slots, a category per value in increasing order; any other a linear axis
@@ -392,6 +504,7 @@ function scanAxis(declaration: PopulationDeclaration): {
   axis: Record<string, unknown>
   width: number
   position: (value: number) => number
+  fraction: (value: number) => number
 } {
   const values = [...declaration.scan.values].sort((a, b) => a - b)
   const knob = declaration.axes.find((axis) => axis.id === declaration.scan.knob)
@@ -410,6 +523,8 @@ function scanAxis(declaration: PopulationDeclaration): {
       },
       width: BOX_SHARE,
       position: (value) => values.indexOf(value),
+      // a category is the slot of its index, from half a slot before the first to after the last
+      fraction: (value) => (values.indexOf(value) + 0.5) / values.length,
     }
   }
   let spacing = Infinity
@@ -422,27 +537,68 @@ function scanAxis(declaration: PopulationDeclaration): {
     const range = (knob?.max ?? 0) - (knob?.min ?? 0)
     spacing = range > 0 ? range / 2 : Math.abs(first) || 1
   }
+  const min = first - spacing / 2
+  const max = last + spacing / 2
   return {
     axis: {
       ...named,
-      min: first - spacing / 2,
-      max: last + spacing / 2,
+      min,
+      max,
       ...(values.length <= TICKED ? { ticks: values } : {}),
     },
     width: spacing * BOX_SHARE,
     position: (value) => value,
+    fraction: (value) => (value - min) / (max - min),
   }
 }
 
 /**
- * Get the ticks of the axis of the values of the boxes of a plot (`valueTicks`).
+ * Get the axis of the values of a box plot: its label and unit, the limits it declares and its
+ * ticks (`valueTicks`) over the declared limits and, where a limit is not declared, the whiskers
+ * and outliers of the boxes. A plot of no box and not both limits has no ticks, an empty axis of
+ * no range, instead of the range 0 to 1 the renderer draws for no data.
  *
+ * @param plot the box plot
+ * @param label the label of the axis
+ * @param unit the unit of the scalar, `null` for none
  * @param stats the boxes
- * @returns the ticks over the whiskers and the outliers of every box
+ * @returns the axis `y` of the spec
  */
-function boxTicks(stats: BoxStats[]): number[] {
-  const values = stats.flatMap((one) => [one.low_whisker, one.high_whisker, ...one.outliers])
-  return valueTicks(Math.min(...values), Math.max(...values))
+function valueAxis(
+  plot: { y_min: number | null; y_max: number | null },
+  label: string,
+  unit: string | null,
+  stats: BoxStats[],
+): Record<string, unknown> {
+  const drawn = stats.flatMap((one) => [one.low_whisker, one.high_whisker, ...one.outliers])
+  const low = plot.y_min ?? (drawn.length > 0 ? Math.min(...drawn) : null)
+  const high = plot.y_max ?? (drawn.length > 0 ? Math.max(...drawn) : null)
+  return {
+    label,
+    ...(unit === null ? {} : { unit }),
+    ...(plot.y_min === null ? {} : { min: plot.y_min }),
+    ...(plot.y_max === null ? {} : { max: plot.y_max }),
+    ticks: low === null || high === null ? [] : valueTicks(low, high),
+  }
+}
+
+/**
+ * Get the text an empty plot says while the values of the scan are on their way.
+ *
+ * @param id the id of the plot
+ * @returns the element, a soft text in the middle of the plot
+ */
+function waitingText(id: string): Record<string, unknown> {
+  return {
+    id: `${id}-waiting`,
+    kind: 'text',
+    x: 0.5,
+    y: 0.5,
+    coordinates: 'axes',
+    text: WAITING,
+    anchor: 'middle',
+    style: { color: SOFT_TEXT, opacity: 1 },
+  }
 }
 
 /**
@@ -453,6 +609,7 @@ function boxTicks(stats: BoxStats[]): number[] {
  * @param boxStats the box of a sample
  * @param histogram the histogram of a sample
  * @param colors the colours
+ * @param plotWidth the width of one plot, in px, which the ticks of the draws of a histogram read
  * @returns the elements and the axes of the plot, without its place in the grid; the label of
  *   its axis of values or of draws names it, and it carries no title which would repeat it
  */
@@ -462,6 +619,7 @@ function plotOf(
   boxStats: NonNullable<Renderer['boxStats']>,
   histogram: NonNullable<Renderer['histogram']>,
   colors: PopulationColors,
+  plotWidth: number,
 ): Record<string, unknown> {
   const { declaration } = state
   const answers = declaration.scan.values.map((_, index) => answerOf(state.slots[index]))
@@ -469,7 +627,7 @@ function plotOf(
     const scalar = declaration.scalars.find((one) => one.id === plot.scalar)
     const label = plot.y_label !== '' ? plot.y_label : (scalar?.label ?? plot.scalar)
     const unit = answers.find((one) => one !== null)?.units[plot.scalar] ?? scalar?.unit ?? null
-    const { axis, width, position } = scanAxis(declaration)
+    const { axis, width, position, fraction } = scanAxis(declaration)
     const positions: number[] = []
     const stats: BoxStats[] = []
     declaration.scan.values.forEach((value, index) => {
@@ -480,25 +638,46 @@ function plotOf(
         stats.push(box)
       }
     })
-    return {
-      id: `box-${plot.scalar}`,
-      x: axis,
-      y: {
-        label,
-        ...(unit === null ? {} : { unit }),
-        ...(plot.y_min === null ? {} : { min: plot.y_min }),
-        ...(plot.y_max === null ? {} : { max: plot.y_max }),
-        ...(plot.y_min === null && plot.y_max === null && stats.length > 0
-          ? { ticks: boxTicks(stats) }
-          : {}),
+    // a failed value of the scan is a dashed line at its slot with the word of its failure
+    // across it, so it is told from a value on its way, whose slot is empty
+    const marks = failedValues(declaration, state.slots).flatMap((failed) => [
+      {
+        id: `${markId(plot.scalar, failed.index)}-line`,
+        kind: 'rule',
+        orientation: 'vertical',
+        value: position(failed.value),
+        style: {
+          color: colors.refused,
+          opacity: MARK_LINE,
+          line: { type: 'dashed', width: MARK_WIDTH },
+        },
       },
+      {
+        id: markId(plot.scalar, failed.index),
+        kind: 'text',
+        x: fraction(failed.value),
+        y: 0.5,
+        coordinates: 'axes',
+        text: MARK_WORDS[failed.word],
+        anchor: 'middle',
+        box: { fill: colors.canvas, opacity: 1, padding: 2 },
+        style: { color: colors.refused, opacity: 1 },
+      },
+    ])
+    const id = `box-${plot.scalar}`
+    return {
+      id,
+      x: axis,
+      y: valueAxis(plot, label, unit, stats),
       legend: false,
-      elements:
-        positions.length === 0
-          ? []
+      elements: [
+        ...(positions.length === 0
+          ? state.running === true
+            ? [waitingText(id)]
+            : []
           : [
               {
-                id: `box-${plot.scalar}-boxes`,
+                id: `${id}-boxes`,
                 kind: 'box',
                 positions,
                 stats,
@@ -506,24 +685,36 @@ function plotOf(
                 median_color: MEDIAN,
                 style: { color: colors.box, fill: { color: colors.box, opacity: BOX_FILL } },
               },
-            ],
+            ]),
+        ...marks,
+      ],
     }
   }
   const drawn = [...answers].reverse().find((one) => one !== null) ?? null
   const bins = drawn === null ? null : histogram(drawn.draws[plot.draw] ?? [], plot.bins)
   const label = plot.x_label !== '' ? plot.x_label : plot.draw
-  const ticks = bins === null ? null : countTicks(Math.max(0, ...bins.counts))
+  const counts = bins === null ? null : countTicks(Math.max(0, ...bins.counts))
+  const most = Math.min(MOST_TICKS, Math.max(LEAST_TICKS, Math.floor(plotWidth / PX_PER_TICK)))
+  const id = `histogram-${plot.draw}`
   return {
-    id: `histogram-${plot.draw}`,
-    x: { label },
+    id,
+    // the axes of no bins have no ticks, an empty frame of no range rather than 0 to 1
+    x: {
+      label,
+      ticks: bins === null ? [] : valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
+    },
     y: {
       label: state.countLabel ?? COUNT_LABEL,
-      ...(ticks === null ? {} : { min: 0, max: ticks[ticks.length - 1], ticks }),
+      ...(counts === null
+        ? { ticks: [] }
+        : { min: 0, max: counts[counts.length - 1], ticks: counts }),
     },
     legend: false,
     elements:
       bins === null
-        ? []
+        ? state.running === true
+          ? [waitingText(id)]
+          : []
         : [
             {
               id: `histogram-${plot.draw}-bins`,
@@ -543,10 +734,11 @@ function plotOf(
 
 /**
  * Get the spec `figure/1` of a population panel: one plot per plot of its declaration, in its
- * order, one per row below `NARROW` and two per row from it on. A box plot has one `box` element
- * of the boxes of the answered values of the scan, at the values on an axis of the slots of all of
- * them, a failed or unanswered value an empty slot; a histogram the bins of the draws of the last
- * answered value of the scan.
+ * order, one per row below `TWO_COLUMNS` and two per row from it on. A box plot has one `box`
+ * element of the boxes of the answered values of the scan, at the values on an axis of the slots
+ * of all of them, an unanswered value an empty slot and a failed one marked (`failedValues`); a
+ * histogram the bins of the draws of the last answered value of the scan. A plot without data has
+ * its frame and its labels and axes without ticks, and says `WAITING` while the state runs.
  *
  * @param state what it is drawn of
  * @param renderer the renderer of the page, whose summaries compute the boxes and the bins
@@ -562,11 +754,11 @@ export function populationSpec(state: PopulationState, renderer: Renderer): obje
   const colors = state.colors ?? LIGHT_COLORS
   const narrow = width < NARROW
   const count = declaration.plots.length
-  const columns = Math.max(1, Math.min(count, narrow ? 1 : WIDE_COLUMNS))
+  const columns = Math.max(1, Math.min(count, width < TWO_COLUMNS ? 1 : WIDE_COLUMNS))
   const rows = Math.max(1, Math.ceil(count / columns))
   const fonts = fontsOf(width)
   const plots = declaration.plots.map((plot, index) => ({
-    ...plotOf(state, plot, boxStats, histogram, colors),
+    ...plotOf(state, plot, boxStats, histogram, colors, width / columns),
     row: Math.floor(index / columns),
     column: index % columns,
   }))
