@@ -48,7 +48,14 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 
-import { DEFAULT_TIMEOUT, FAILURE_MESSAGES, PanelClient, failureKind } from './client'
+import {
+  DEFAULT_TIMEOUT,
+  PanelClient,
+  failureDetail,
+  failureKind,
+  failureReason,
+  failureText as failureLine,
+} from './client'
 import type { FailureKind } from './client'
 import type { ColorScale, MapDeclaration, PanelAxis, SimulateResponse } from './contract'
 import KnobControl from './KnobControl.ce.vue'
@@ -189,6 +196,8 @@ const speed = ref<number>(1)
 const pending = ref(false)
 /** What failed, `null` for nothing. */
 const failure = ref<FailureKind | 'renderer' | null>(null)
+/** The reason the endpoint gave for the failure, `null` for none (`plainReason`). */
+const failedReason = ref<string | null>(null)
 /** The values of the knobs the panel draws, by their ids. */
 const own = ref<Record<string, number>>({})
 /** The width of the figure, in px. */
@@ -496,7 +505,7 @@ const failureText = computed<string>(() => {
   if (kind === null) {
     return ''
   }
-  return kind === 'renderer' ? NO_RENDERER : FAILURE_MESSAGES[kind]
+  return kind === 'renderer' ? NO_RENDERER : failureLine(kind, failedReason.value)
 })
 
 /** Stop play, also the play a run on its way would start. */
@@ -729,9 +738,10 @@ async function simulate(): Promise<void> {
       return
     }
     failure.value = kind
+    failedReason.value = failureReason(error)
     host?.dispatchEvent(
       new CustomEvent('sbmlsim-error', {
-        detail: { kind, message: FAILURE_MESSAGES[kind] },
+        detail: failureDetail(kind, failedReason.value),
         bubbles: true,
         composed: true,
       }),
@@ -791,9 +801,10 @@ async function read(): Promise<void> {
     const kind = failureKind(error)
     if (kind !== 'aborted') {
       failure.value = kind
+      failedReason.value = failureReason(error)
       host?.dispatchEvent(
         new CustomEvent('sbmlsim-error', {
-          detail: { kind, message: FAILURE_MESSAGES[kind] },
+          detail: failureDetail(kind, failedReason.value),
           bubbles: true,
           composed: true,
         }),

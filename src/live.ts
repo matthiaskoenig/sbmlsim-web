@@ -86,13 +86,20 @@ export function filledSpec(
  * type scale of the app (`FONT_CAPS`), which shrink with a narrower box to `LEAST_FONT_SCALE` of
  * them and never below `LEAST_FONT`. A grid whose
  * columns would be narrower than `PLOT_WIDTH` takes fewer columns, its plots in their order
- * (where none spans several cells), so a phone draws the plots one below the other.
+ * (where none spans several cells), so a phone draws the plots one below the other. The legends
+ * go below the figure in a width narrower than `NARROW`, and wherever the caller asks for it: a
+ * legend beside a plot widens the figure past its box, and where the figure drawn narrower by
+ * that would be narrower than `NARROW`, the figure is drawn at the width of its box with its
+ * legends below instead (`legendBelow`), so a figure of one column in a card of half a page fills
+ * the card at its aspect and with its text at its sizes, rather than a small figure beside its
+ * legend or a small one above it.
  *
  * @param spec the spec, which is not changed
  * @param width the width of its box, in px
+ * @param legendBelow whether its legends go below it whatever the width
  * @returns the spec to draw
  */
-export function fittedSpec(spec: FigureSpec, width: number): FigureSpec {
+export function fittedSpec(spec: FigureSpec, width: number, legendBelow = false): FigureSpec {
   const copy = structuredClone(spec)
   const drawn = Math.max(1, Math.round(width))
   const grid = (copy.grid as { rows?: number; columns?: number } | undefined) ?? {}
@@ -130,7 +137,7 @@ export function fittedSpec(spec: FigureSpec, width: number): FigureSpec {
   copy.width = drawn
   const fit = Math.max(1, Math.min(columns, Math.floor(drawn / PLOT_WIDTH)))
   const single = plots.every((one) => (one.row_span ?? 1) === 1 && (one.column_span ?? 1) === 1)
-  if (drawn < NARROW) {
+  if (drawn < NARROW || legendBelow) {
     // a legend beside a plot of a phone would take most of its width: the entries of every plot
     // go below the figure
     copy.legend = {

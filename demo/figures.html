@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>sbmlsim-web live figures in cards</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 8px 16px 32px;
+        background: light-dark(#ffffff, #0d1117);
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      The app of the live figures of the end to end tests (`e2e/models/figures.py`): two
+      figures of one plot in the cards of a row, and a dashboard whose every knob a region of
+      its drawing opens. The app draws the figures with the renderer of sbmlsim-core, which the
+      page loads and registers. `?theme=dark` and `?theme=light` set the scheme of the app.
+    -->
+    <script src="../dist/sbmlsim-web.iife.js"></script>
+    <script type="module">
+      import { loadPlot } from '../node_modules/sbmlsim-core/plot.mjs'
+      import { attachFigure } from '../node_modules/sbmlsim-core/figure.mjs'
+
+      sbmlsimWeb.registerRenderer(
+        loadPlot(new URL('../node_modules/sbmlsim-core/runtime/plot.wasm', import.meta.url)).then(
+          (plot) => ({ plot, attachFigure }),
+        ),
+      )
+      const theme = new URLSearchParams(location.search).get('theme')
+      if (theme !== null) {
+        document.documentElement.style.colorScheme = theme
+        document.querySelector('sbmlsim-app').setAttribute('theme', theme)
+      }
+    </script>
+    <sbmlsim-app endpoint="" model="figures">
+      <footer slot="footer"><p>A research tool, provided as is.</p></footer>
+    </sbmlsim-app>
+  </body>
+</html>

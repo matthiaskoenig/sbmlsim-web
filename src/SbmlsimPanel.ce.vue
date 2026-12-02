@@ -172,7 +172,10 @@ import {
   FAILURE_MESSAGES,
   PanelClient,
   PanelRequestError,
+  failureDetail,
   failureKind,
+  failureReason,
+  failureText,
 } from './client'
 import type { FailureKind } from './client'
 import type {
@@ -399,8 +402,8 @@ const FIGURES: Readonly<
   >
 > = {
   regular: { minWidth: 220, aspect: 0.6, minHeight: 240, maxHeight: 420 },
-  small: { minWidth: 160, aspect: 0.7, minHeight: 150, maxHeight: 260 },
-  compact: { minWidth: 160, aspect: 0.55, minHeight: 130, maxHeight: 220 },
+  small: { minWidth: 136, aspect: 0.7, minHeight: 150, maxHeight: 260 },
+  compact: { minWidth: 136, aspect: 0.55, minHeight: 130, maxHeight: 220 },
 }
 /**
  * The least height of the plot of a figure whose legend goes below it, in pixels: a band of
@@ -714,6 +717,8 @@ const pending = ref(false)
 const frozen = ref(false)
 /** What failed, `null` while nothing has. */
 const failure = ref<FailureKind | null>(null)
+/** The reason the endpoint gave for the failure, `null` for none (`plainReason`). */
+const failedReason = ref<string | null>(null)
 /**
  * The declaration of the panel, `null` until it was read.
  *
@@ -1870,9 +1875,8 @@ const stale = computed<boolean>(() => {
 /** The line a reader is shown about a failure, empty while nothing failed. */
 const errorMessage = computed<string>(() => {
   if (failure.value !== null) {
-    return stale.value
-      ? `${FAILURE_MESSAGES[failure.value]} ${STALE_MESSAGE}`
-      : FAILURE_MESSAGES[failure.value]
+    const line = failureText(failure.value, failedReason.value)
+    return stale.value ? `${line} ${STALE_MESSAGE}` : line
   }
   return drawFailed.value ? FAILURE_MESSAGES.internal : ''
 })
@@ -2443,11 +2447,12 @@ function bodyOf(
  * Tell the page that something failed.
  *
  * @param kind what failed, a short machine string
+ * @param reason the reason the endpoint gave, `null` for none
  */
-function announce(kind: FailureKind): void {
+function announce(kind: FailureKind, reason: string | null): void {
   host?.dispatchEvent(
     new CustomEvent('sbmlsim-error', {
-      detail: { kind, message: FAILURE_MESSAGES[kind] },
+      detail: failureDetail(kind, reason),
       bubbles: true,
       composed: true,
     }),
@@ -2486,6 +2491,7 @@ function fail(error: unknown): void {
     return
   }
   failure.value = kind
+  failedReason.value = failureReason(error)
   held.value = ''
   heldFoot.value = ''
   heldDeclaration.value = null
@@ -2493,7 +2499,7 @@ function fail(error: unknown): void {
   if (keep !== null) {
     drawStored(keep)
   }
-  announce(kind)
+  announce(kind, failedReason.value)
 }
 
 /**
@@ -2579,6 +2585,7 @@ async function simulate(asked: string | null): Promise<void> {
       sentScan !== null && answer.dims.some((dim) => dim.id === sentScan.knob) ? sentScan : null
     fromStore.value = false
     failure.value = null
+    failedReason.value = null
     dropped.value = false
     held.value = ''
     heldFoot.value = ''
@@ -3246,6 +3253,7 @@ function restart(variant = false): void {
   drawnValues.value = {}
   fromStore.value = false
   failure.value = null
+  failedReason.value = null
   gridded.value = null
   pointer.value = null
   if (frozen.value) {

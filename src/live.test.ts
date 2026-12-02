@@ -71,6 +71,27 @@ describe('the spec of a live figure', () => {
     }
   })
 
+  it('puts the legends below a figure which fills its box where the caller asks for it', () => {
+    // a figure of one column in a card of half a page: its legend beside the plot would leave a
+    // figure narrower than a phone, so it is drawn at the width of the card with its legend below
+    const one = {
+      ...LIVE.spec,
+      width: 504,
+      height: 360,
+      grid: { rows: 1, columns: 1 },
+      plots: (LIVE.spec.plots as { row: number; column: number }[]).slice(0, 1),
+      legend: { scope: 'plot', position: 'outside' },
+    }
+    const beside = fittedSpec(one, 546)
+    expect(beside.legend).toEqual({ scope: 'plot', position: 'outside' })
+    const below = fittedSpec(one, 546, true)
+    expect(below.width).toBe(546)
+    expect(below.legend).toEqual({ scope: 'plot', position: 'bottom' })
+    // at the aspect of the declaration, and with its fonts at their sizes, never scaled up
+    expect(below.height).toBe(Math.round(360 * (546 / 504)))
+    expect(below.fonts).toEqual(fittedSpec(one, 546).fonts)
+  })
+
   it('draws the plots one below the other on a phone', () => {
     const fitted = fittedSpec(LIVE.spec, 358)
     expect(fitted.width).toBe(358)

@@ -54,7 +54,7 @@ function mapAnswer(flow: number, missing: string[] = []): SimulateResponse {
     })
   }
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     spec_hash: `hash-${String(flow)}`,
     x: TIMES,
     dims: [],

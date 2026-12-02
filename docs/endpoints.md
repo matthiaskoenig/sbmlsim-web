@@ -21,7 +21,7 @@ The ids are encoded as path components, the query `variant` is left out for the 
 
 ## The service of sbmlsim
 
-`python -m sbmlsim.serve` of [sbmlsim](https://matthiaskoenig.github.io/sbmlsim/) (>= 0.24.0, with the extra `web`) serves the panels and the apps of the models of the command line, simulates them on its own engines and keeps their answers in a cache ([Interactive panels](https://matthiaskoenig.github.io/sbmlsim/serve/) of its documentation).
+`python -m sbmlsim.serve` of [sbmlsim](https://matthiaskoenig.github.io/sbmlsim/) (after 0.65.1, the first release of `panel/2`, with the extra `web`) serves the panels and the apps of the models of the command line, simulates them on its own engines and keeps their answers in a cache ([Interactive panels](https://matthiaskoenig.github.io/sbmlsim/serve/) of its documentation).
 
 **The teaching mode.** One command serves the pages and the API from one process, so the page is of the origin of the API and writes `endpoint=""`:
 
@@ -53,7 +53,7 @@ type EndpointFetch = (url: string, init: RequestInit) => Promise<Response>
 [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) has such a function: `createPanelEndpoint` of its npm package (`sbmlsim-core/panels`) answers the routes from a bundle of the panels of a model which sbmlsim exports (`python -m sbmlsim.serve --model id=module:attribute --export DIR`, sbmlsim >= 0.25.0), simulating the compiled model in WebAssembly on a pool of Web Workers. A page of an app on it is the script of the elements, the tag and a module script which registers the endpoint:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.4/dist/sbmlsim-web.iife.js"></script>
 <sbmlsim-app endpoint="local:glimepiride" model="glimepiride"></sbmlsim-app>
 <script type="module">
   import { createPanelEndpoint } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.62.0/panels.mjs'

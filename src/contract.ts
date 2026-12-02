@@ -14,11 +14,10 @@
  *
  * A payload may grow a field within its version, so a reader ignores the fields
  * it does not know; a field which is removed or changes its meaning is a new
- * version, which `checkContract` refuses. A version which only adds to the one
- * before it is read where the one before it is: `panel/2` adds the reference
- * bands of a panel (`PanelDeclaration.bands`) to `panel/1`, so a payload of
- * `panel/1`, of a service which declares no bands, is read as one without
- * them (`EARLIER`).
+ * version, which `checkContract` refuses, as it refuses every version before
+ * the current one: there is no reading of an older payload, so a payload of
+ * `panel/1`, of a service or a bundle of sbmlsim 0.65.1 or earlier, is a
+ * failure of the contract and not a declaration without bands.
  */
 
 /** The version of each of the contracts, as a payload carries it. */
@@ -32,25 +31,6 @@ export const CONTRACTS = {
 
 /** The version of one of the contracts, the `contract` of a payload. */
 export type ContractVersion = (typeof CONTRACTS)[keyof typeof CONTRACTS]
-
-/**
- * The earlier versions a version reads, by the version: each of them is the
- * version without what it added, so its payload is one of the version whose
- * added fields are absent.
- */
-export const EARLIER: Readonly<Record<string, readonly string[]>> = {
-  'panel/2': ['panel/1'],
-}
-
-/**
- * Get the versions a payload may carry where a version is expected.
- *
- * @param expected the version which is expected
- * @returns it and the earlier versions it reads, the expected one first
- */
-export function acceptedVersions(expected: string): string[] {
-  return [expected, ...(Object.hasOwn(EARLIER, expected) ? (EARLIER[expected] ?? []) : [])]
-}
 
 /** A payload of a contract version this library does not speak. */
 export class ContractError extends Error {
@@ -85,9 +65,7 @@ export class ContractError extends Error {
    *   expected, and says which of the two cases it is
    */
   private static of(contract: unknown, expected: string): string {
-    const wanted = acceptedVersions(expected)
-      .map((one) => `'${one}'`)
-      .join(' or ')
+    const wanted = `'${expected}'`
     if (contract === undefined) {
       return `The payload carries no contract and is not of ${wanted}.`
     }
@@ -125,8 +103,8 @@ export class ContractError extends Error {
  * Check that a body is of the expected contract version.
  *
  * @param body the parsed body of an answer of the endpoint
- * @param expected the version it has to carry, one of `CONTRACTS`; a body of
- *   an earlier version it reads (`EARLIER`) is of it as well
+ * @param expected the version it has to carry, one of `CONTRACTS`; an earlier
+ *   version of the contract is refused as every other one
  * @throws ContractError for a body of another version, for one whose `contract`
  *   is no version and for one which carries no `contract` at all, a body which
  *   is no object among them
@@ -134,7 +112,7 @@ export class ContractError extends Error {
 export function checkContract(body: unknown, expected: string): void {
   const contract =
     typeof body === 'object' && body !== null && 'contract' in body ? body.contract : undefined
-  if (typeof contract !== 'string' || !acceptedVersions(expected).includes(contract)) {
+  if (contract !== expected) {
     throw new ContractError(contract, expected)
   }
 }
@@ -472,10 +450,9 @@ export interface PanelDeclaration {
   limits: PanelLimits
   /**
    * The reference bands of the value axis, at most four, in the order they are
-   * declared; empty for a panel without them. A payload of `panel/1` carries
-   * none, and the client gives it an empty list.
+   * declared; empty for a panel without them.
    */
-  bands?: PanelBand[]
+  bands: PanelBand[]
 }
 
 /** A request of a simulation of a panel: the knobs a reader set and the grid. */
