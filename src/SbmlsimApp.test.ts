@@ -605,6 +605,7 @@ describe('the shell of an app', () => {
       'Author (2026). Model. Zenodo. https://doi.org/10.5281/zenodo.15427418.',
     )
     expect(part(element, '.footer a').textContent).toBe('10.5281/zenodo.15427418')
+    expect(part(element, '.footer a').getAttribute('aria-label')).toBe('10.5281/zenodo.15427418')
     // a url breaks inside a segment only where the segment alone is longer than the line
     expect(getComputedStyle(part(element, '.footer .url')).overflowWrap).toBe('break-word')
     expect(getComputedStyle(part(element, '.footer .citation')).overflowWrap).toBe('break-word')
@@ -638,6 +639,13 @@ describe('the shell of an app', () => {
     for (const word of element.shadowRoot.querySelectorAll('.tab .word')) {
       expect(getComputedStyle(word).whiteSpace).toBe('nowrap')
     }
+    // the name of a tab of words is its title with its spaces, which Chrome loses between the
+    // words in elements of their own ("Renalimpairment") without it
+    expect(tabs(element).map((tab) => tab.getAttribute('aria-label'))).toEqual([
+      'Renal impairment',
+      'Whole-body model',
+      null,
+    ])
   })
 
   it('takes a DOI written as a url and links nothing for a script', async () => {
@@ -2877,6 +2885,9 @@ describe('the settings and the information of an app', () => {
     expect(inside(doi, 'dt').textContent.trim()).toBe('DOI')
     expect(inside(doi, 'dd').textContent.trim()).toBe('10.5281/zenodo.0000000')
     expect(getComputedStyle(inside(doi, 'dd a')).color).not.toBe('')
+    // the link is named by the DOI, which Chrome names with a space at every break of the url
+    // ("10.5281/ zenodo. 0000000") without it, and so is the one of the footer
+    expect(inside(doi, 'dd a').getAttribute('aria-label')).toBe('10.5281/zenodo.0000000')
   })
 
   it('lists the licenses under a label of their own, which never runs into a value (#44)', async () => {

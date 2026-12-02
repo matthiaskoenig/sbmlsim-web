@@ -54,6 +54,9 @@
  *   shape of its position among the series of that curve (`MARKER_SHAPES`), so
  *   two studies under one curve share its colour and are told apart by their
  *   markers, while a curve of one series keeps the circle,
+ * - a reference band (`PlotSpec.bands`) is a range of the y axis across the
+ *   plot, beneath the curves and the study data, with its label inside it and
+ *   no legend entry, and the y axis always holds it,
  * - the label of an axis is `<label> [<unit>]`, the `name` of an `Axis`,
  * - a figure of a scan of a page (`PlotSpec.scan`) draws every curve once per
  *   value of the scan, each line in the colour of the ramp at the position of
@@ -176,6 +179,27 @@ export interface Points {
   share?: number
 }
 
+/**
+ * A reference band of a figure: a range of the y axis drawn across the plot,
+ * e.g. the therapeutic range of a concentration.
+ *
+ * It lies beneath the curves and the study data, in a muted fill of the colour
+ * of the text, with its label inside it at the left, or at the right where the
+ * curves or the markers run through the left. The y axis holds it, whatever is
+ * drawn, unless its declared ends cut it, and it has no legend entry. A band
+ * whose ends are no span of finite numbers is not drawn; on a logarithmic axis
+ * a band whose lower end is not positive reaches down to the axis, and one
+ * whose upper end is not positive is not drawn.
+ */
+export interface ReferenceBand {
+  /** The lower end, in the unit of the y axis. */
+  low: number
+  /** The upper end, above the lower one. */
+  high: number
+  /** What the band is, as it is written inside it. */
+  label: string
+}
+
 /** The lower and the upper limit of an axis. */
 export interface Limits {
   /** The lower limit. */
@@ -212,6 +236,8 @@ export interface PlotSpec {
   scan?: ScanLines
   /** The study data drawn under the curves, none without. */
   points?: Points[]
+  /** The reference bands drawn across the plot under everything else, none without. */
+  bands?: ReferenceBand[]
   /**
    * The values the y axis holds, instead of the ones which are drawn.
    *
@@ -221,7 +247,9 @@ export interface PlotSpec {
    * follows it. The limits of the axis are derived from it exactly as they are
    * derived from the drawn values, so the margin of the axis and, on a
    * logarithmic axis, the rule of the decades apply to the frame and not to the
-   * line. A figure which does not carry it takes its limits from what it draws.
+   * line. A figure which does not carry it takes its limits from what it draws
+   * (`drawnExtent`). The reference bands are held in either case, so a frame
+   * which leaves one out is widened to it.
    */
   yLimits?: Limits
   /**
@@ -330,7 +358,7 @@ export interface FontSizes {
 export type TextMeasure = (text: string, size: number) => number
 
 /** The decades of data a logarithmic axis shows, `LOG_DECADES` of sbmlsim. */
-const LOG_DECADES = 6
+export const LOG_DECADES = 6
 
 /**
  * The margin of the limits of an axis, a share of its span on both sides, which
@@ -379,6 +407,7 @@ const TOKENS = {
   'curve-width': '1.8px',
   'data-width': '1px',
   'band-opacity': '0.18',
+  'reference-opacity': '0.08',
 } as const
 
 /** The padding between the figure and what it draws, in pixels. */
@@ -1405,7 +1434,7 @@ function tickCount(length: number, room: number): number {
  * @param count how many ticks are wanted
  * @returns the step, the nearest of 1, 2 and 5 times a power of ten
  */
-function niceStep(span: number, count: number): number {
+export function niceStep(span: number, count: number): number {
   const raw = span / Math.max(1, count)
   const magnitude = 10 ** Math.floor(Math.log10(raw))
   const share = raw / magnitude
@@ -1949,6 +1978,285 @@ function clipPoints(points: Points, range: Limits | null): Points {
     kept.yerr = errors
   }
   return kept
+}
+
+/**
+ * Get the reference bands a figure draws, in their order.
+ *
+ * @param spec the figure
+ * @returns the bands whose ends are finite and a span, and on a logarithmic
+ *   axis whose upper end is positive
+ */
+function referenceBands(spec: PlotSpec): ReferenceBand[] {
+  return (spec.bands ?? []).filter(
+    (one) =>
+      Number.isFinite(one.low) &&
+      Number.isFinite(one.high) &&
+      one.low < one.high &&
+      (!spec.logY || one.high > 0),
+  )
+}
+
+/**
+ * Get the extent of the values a figure draws on its y axis.
+ *
+ * It is what the y axis of a figure without a frame (`PlotSpec.yLimits`) is
+ * derived from, and what a caller which holds a frame reads to decide whether
+ * the frame still fits what is drawn: the values of every curve - the lines of
+ * a scan for a figure of one -, their bands, the frozen runs, the study data
+ * with the reach of its error bars, and the reference bands. A value at an x
+ * beyond the declared end of the x axis (`PlotSpec.xEnd`) is not drawn and a
+ * point of study data beyond the x of the curves is no point of the figure
+ * (`clipPoints`), so neither holds the axis open; on a logarithmic axis a value
+ * which is not positive is no value of it. The limits of an axis depend on the
+ * smallest and the largest of its values only, so the extent is all of them
+ * the axis needs.
+ *
+ * @param spec the figure
+ * @returns the smallest and the largest value, `null` for a figure which draws
+ *   none
+ */
+export function drawnExtent(spec: PlotSpec): Limits | null {
+  let low = Number.POSITIVE_INFINITY
+  let high = Number.NEGATIVE_INFINITY
+  const hold = (value: number | undefined): void => {
+    if (value !== undefined && Number.isFinite(value) && (!spec.logY || value > 0)) {
+      low = Math.min(low, value)
+      high = Math.max(high, value)
+    }
+  }
+  const end =
+    spec.xEnd !== undefined && Number.isFinite(spec.xEnd) ? spec.xEnd : Number.POSITIVE_INFINITY
+  const holdLine = (values: number[]): void => {
+    for (let index = 0; index < Math.min(spec.x.length, values.length); index += 1) {
+      if (!((spec.x[index] ?? Number.NEGATIVE_INFINITY) > end)) {
+        hold(values[index])
+      }
+    }
+  }
+  for (const one of spec.series) {
+    // a figure of a scan draws the lines of a series and not its values
+    for (const line of spec.scan === undefined ? [one.values] : (one.lines ?? [])) {
+      holdLine(line)
+    }
+    // a band is drawn, so the axis holds it: a curve whose band reaches past it would be drawn
+    // against an axis its own range does not fit in
+    if (one.band !== undefined) {
+      holdLine(one.band.low)
+      holdLine(one.band.high)
+    }
+    // a frozen run is drawn, so the axis holds it as well: the point of freezing a run is to
+    // read it against the live one, which an axis of the live one alone would cut off
+    for (const run of spec.frozen ?? []) {
+      holdLine(run.values[one.id] ?? [])
+    }
+  }
+  const range = xRange(spec)
+  for (const one of (spec.points ?? []).map((points) => clipPoints(points, range))) {
+    for (const [index, value] of one.y.entries()) {
+      hold(value)
+      const error = one.yerr?.[index]
+      if (error !== undefined && Number.isFinite(error)) {
+        hold(value - Math.abs(error))
+        hold(value + Math.abs(error))
+      }
+    }
+  }
+  for (const one of referenceBands(spec)) {
+    hold(one.low)
+    hold(one.high)
+  }
+  return Number.isFinite(low) && Number.isFinite(high) ? { low, high } : null
+}
+
+/** The room between a reference band's label and the edge of the plot, in pixels. */
+const REFERENCE_INSET = 6
+
+/**
+ * Get whether a segment crosses a box, its ends inside of it included.
+ *
+ * It clips the segment to the box (Liang-Barsky): the segment crosses the box
+ * where some part of it is left after the clip.
+ *
+ * @param from the start of the segment, in pixels
+ * @param to the end of the segment, in pixels
+ * @param box the box
+ * @returns whether a part of the segment lies inside the box
+ */
+function crosses(
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+  box: { x0: number; y0: number; x1: number; y1: number },
+): boolean {
+  const dx = to.x - from.x
+  const dy = to.y - from.y
+  let enter = 0
+  let leave = 1
+  const edges: [number, number][] = [
+    [-dx, from.x - box.x0],
+    [dx, box.x1 - from.x],
+    [-dy, from.y - box.y0],
+    [dy, box.y1 - from.y],
+  ]
+  for (const [p, q] of edges) {
+    if (p === 0) {
+      if (q < 0) {
+        return false
+      }
+      continue
+    }
+    const t = q / p
+    if (p < 0) {
+      enter = Math.max(enter, t)
+    } else {
+      leave = Math.min(leave, t)
+    }
+    if (enter > leave) {
+      return false
+    }
+  }
+  return true
+}
+
+/**
+ * Count what a figure draws through a box: the segments of its curves and of
+ * the lines of its scan and its frozen runs, and the markers of its study data.
+ *
+ * @param spec the figure
+ * @param points the study data it draws, cut to the x of its curves
+ * @param x the x axis
+ * @param y the y axis
+ * @param box the box, in pixels
+ * @returns how many segments and markers lie in it
+ */
+function drawnThrough(
+  spec: PlotSpec,
+  points: Points[],
+  x: Axis,
+  y: Axis,
+  box: { x0: number; y0: number; x1: number; y1: number },
+): number {
+  const lines: number[][] = []
+  for (const one of spec.series) {
+    lines.push(...(spec.scan === undefined ? [one.values] : (one.lines ?? [])))
+    for (const run of spec.frozen ?? []) {
+      lines.push(run.values[one.id] ?? [])
+    }
+  }
+  let count = 0
+  for (const values of lines) {
+    let last: { x: number; y: number } | null = null
+    for (let index = 0; index < Math.min(spec.x.length, values.length); index += 1) {
+      const at = spec.x[index]
+      const value = values[index]
+      if (at === undefined || value === undefined || !x.drawable(at) || !y.drawable(value)) {
+        last = null
+        continue
+      }
+      const here = { x: x.position(at), y: y.position(value) }
+      if (crosses(last ?? here, here, box)) {
+        count += 1
+      }
+      last = here
+    }
+  }
+  const around = {
+    x0: box.x0 - MARKER,
+    y0: box.y0 - MARKER,
+    x1: box.x1 + MARKER,
+    y1: box.y1 + MARKER,
+  }
+  for (const one of points) {
+    for (const [index, value] of one.y.entries()) {
+      const at = one.x[index]
+      if (at === undefined || !x.drawable(at) || !y.drawable(value)) {
+        continue
+      }
+      const here = { x: x.position(at), y: y.position(value) }
+      if (crosses(here, here, around)) {
+        count += 1
+      }
+    }
+  }
+  return count
+}
+
+/**
+ * Write the reference bands of a figure, beneath everything else of its plot.
+ *
+ * A band is a rectangle across the plot box from its lower end to its upper
+ * end, cut to the box, filled with the colour of the text at the low opacity
+ * of a reference (`reference-opacity`), which reads as a muted shade on a light
+ * and on a dark surface alike. Its label is written inside it, centred on the
+ * part of it the box shows, at the left of the plot, or at its right where the
+ * curves, the scan, the frozen runs or the markers run through the left of it
+ * more than through the right; it is cut to the width of the plot. A band
+ * which lies wholly outside the box, which the declared ends of the axis can
+ * do, is not drawn.
+ *
+ * @param spec the figure
+ * @param points the study data it draws, cut to the x of its curves
+ * @param box the plot box
+ * @param x the x axis
+ * @param y the y axis
+ * @param type the lettering of the figure
+ * @returns the group of the bands, empty for a figure without one
+ */
+function referenceGroup(
+  spec: PlotSpec,
+  points: Points[],
+  box: { x0: number; y0: number; x1: number; y1: number },
+  x: Axis,
+  y: Axis,
+  type: Lettering,
+): string {
+  const drawn = referenceBands(spec).map((one) => {
+    const top = clamp(y.position(one.high), box.y0, box.y1)
+    const bottom = y.drawable(one.low) ? clamp(y.position(one.low), box.y0, box.y1) : box.y1
+    if (!(bottom > top)) {
+      return ''
+    }
+    const rect = tag('rect', {
+      x: coord(box.x0),
+      y: coord(top),
+      width: coord(box.x1 - box.x0),
+      height: coord(bottom - top),
+      style: `fill:${token('fg')};fill-opacity:${token('reference-opacity')};stroke:none`,
+    })
+    const label = fittingLabel(
+      one.label,
+      box.x1 - box.x0 - 2 * REFERENCE_INSET,
+      type.small,
+      type.measure,
+    )
+    if (label === '') {
+      return tag('g', { class: 'reference-band' }, rect)
+    }
+    const middle = (top + bottom) / 2
+    const wide = type.measure(label, type.small)
+    const room = (from: number): { x0: number; y0: number; x1: number; y1: number } => ({
+      x0: from,
+      y0: middle - type.small / 2,
+      x1: from + wide,
+      y1: middle + type.small / 2,
+    })
+    const left = drawnThrough(spec, points, x, y, room(box.x0 + REFERENCE_INSET))
+    const right =
+      left === 0 ? 0 : drawnThrough(spec, points, x, y, room(box.x1 - REFERENCE_INSET - wide))
+    const atRight = right < left
+    const written = text(label, {
+      class: 'reference-label',
+      style:
+        `fill:${token('fg-soft')};stroke:none;` +
+        `font-size:${sizeToken('font-size-small', type.small)}`,
+      x: coord(Math.round(atRight ? box.x1 - REFERENCE_INSET : box.x0 + REFERENCE_INSET)),
+      y: coord(Math.round(middle)),
+      'text-anchor': atRight ? 'end' : 'start',
+      'dominant-baseline': 'central',
+    })
+    return tag('g', { class: 'reference-band' }, rect + written)
+  })
+  return drawn.join('')
 }
 
 /**
@@ -3385,50 +3693,19 @@ function layoutFor(spec: PlotSpec): Layout {
   // strip over a legend
   const columnOf = (wanted: number): number => (wanted > 0 ? Math.min(COLUMN_GAP + wanted, cap) : 0)
   // the y axis holds the frame of the spec or what the figure draws, and its
-  // tick labels are fitted into the left margin, so it is known before the box
+  // tick labels are fitted into the left margin, so it is known before the box;
+  // a reference band is held in either case
   const frame = spec.yLimits
-  const yValues: number[] = frame === undefined ? [] : [frame.low, frame.high]
+  const yValues: number[] = []
   if (frame === undefined) {
-    for (const one of series) {
-      // a figure of a scan draws the lines of a series and not its values
-      for (const line of scan === undefined ? [one.values] : (one.lines ?? [])) {
-        for (let index = 0; index < Math.min(spec.x.length, line.length); index += 1) {
-          const value = line[index]
-          if (value !== undefined) {
-            yValues.push(value)
-          }
-        }
-      }
-      // a band is drawn, so the axis holds it: a curve whose band reaches past
-      // it would be drawn against an axis its own range does not fit in
-      for (const ends of one.band === undefined ? [] : [one.band.low, one.band.high]) {
-        for (let index = 0; index < Math.min(spec.x.length, ends.length); index += 1) {
-          const value = ends[index]
-          if (value !== undefined) {
-            yValues.push(value)
-          }
-        }
-      }
-      // a frozen run is drawn, so the axis holds it as well: the point of freezing a run is to
-      // read it against the live one, which an axis of the live one alone would cut off
-      for (const run of spec.frozen ?? []) {
-        const kept = run.values[one.id] ?? []
-        for (let index = 0; index < Math.min(spec.x.length, kept.length); index += 1) {
-          const value = kept[index]
-          if (value !== undefined) {
-            yValues.push(value)
-          }
-        }
-      }
+    const extent = drawnExtent(spec)
+    if (extent !== null) {
+      yValues.push(extent.low, extent.high)
     }
-    for (const one of points) {
-      for (const [index, value] of one.y.entries()) {
-        const error = one.yerr?.[index]
-        yValues.push(value)
-        if (error !== undefined && Number.isFinite(error)) {
-          yValues.push(value - Math.abs(error), value + Math.abs(error))
-        }
-      }
+  } else {
+    yValues.push(frame.low, frame.high)
+    for (const one of referenceBands(spec)) {
+      yValues.push(one.low, one.high)
     }
   }
   // the limits are a function of the spec and not of the box, so they are
@@ -3876,7 +4153,7 @@ export function plotSvg(spec: PlotSpec): string {
     tag(
       'g',
       { class: 'data', 'clip-path': `url(#${clip})` },
-      drawnBands + drawnPoints + drawnSeries,
+      referenceGroup(spec, points, box, x, y, type) + drawnBands + drawnPoints + drawnSeries,
     ) +
     side +
     under

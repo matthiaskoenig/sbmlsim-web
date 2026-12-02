@@ -35,6 +35,7 @@ import type {
   LiveDeclaration,
   LiveSimulateResponse,
   MapDeclaration,
+  PanelBand,
   PanelDataResponse,
   PanelDataSeries,
   PanelDeclaration,
@@ -387,6 +388,29 @@ function isNumbers(value: unknown): value is Record<string, number> {
 }
 
 /**
+ * Get whether a value is a list of reference bands of a panel.
+ *
+ * The shape is checked and not the values: a band whose ends are no span is
+ * a band the figure does not draw (`plot.ts`), not a body which cannot be read.
+ *
+ * @param value the value
+ * @returns whether it is a list of objects each carrying a number `low`, a
+ *   number `high` and a text `label`
+ */
+function isBands(value: unknown): value is PanelBand[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (one) =>
+        isObject(one) &&
+        typeof one.low === 'number' &&
+        typeof one.high === 'number' &&
+        typeof one.label === 'string',
+    )
+  )
+}
+
+/**
  * Check that a body carries the fields of a declaration before it is read.
  *
  * The check is the shape and not the values: a payload may grow a field within
@@ -398,10 +422,12 @@ function isNumbers(value: unknown): value is Record<string, number> {
  *
  * The limits of the axes and the derived values are fields of `panel/1` like
  * every other, so a body without them, or with one of another type, is no
- * declaration.
+ * declaration. The reference bands are what `panel/2` added: a body of
+ * `panel/1` has none and is a declaration without them, and a body whose bands
+ * are no list of bands is no declaration.
  *
- * @param body the parsed body, of the contract `panel/1`
- * @returns the declaration
+ * @param body the parsed body, of the contract `panel/2` or `panel/1`
+ * @returns the declaration, its `bands` always a list
  * @throws PanelRequestError of the kind `body` for a body which is no
  *   declaration
  */
@@ -427,7 +453,11 @@ function asDeclaration(body: unknown): PanelDeclaration {
   ) {
     throw new PanelRequestError('body')
   }
-  return body as unknown as PanelDeclaration
+  const bands = body.bands ?? []
+  if (!isBands(bands)) {
+    throw new PanelRequestError('body')
+  }
+  return { ...(body as unknown as PanelDeclaration), bands }
 }
 
 /**
