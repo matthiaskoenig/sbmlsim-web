@@ -9,7 +9,7 @@
  * there for a page which wants the element under a name of its own.
  *
  * The library speaks the versioned contracts of an sbmlsim endpoint
- * (`panel/1`, `paneldata/1`, `app/1`, `mappanel/1`, `livefigure/1`) and nothing
+ * (`panel/1`, `paneldata/1`, `app/1`, `mappanel/1`, `livefigure/2`) and nothing
  * else: see `./contract`. A map panel and a live figure are drawn by the
  * renderer of sbmlsim-core, which a page registers (`registerRenderer`).
  * `PanelClient` is the one place which calls `fetch`, or the function a page
@@ -77,6 +77,8 @@ export type {
   ModelsResponse,
   PanelAxis,
   PanelChange,
+  PanelSteadyState,
+  LinearConversion,
   PanelChoice,
   PanelCurve,
   PanelDataDeclaration,
@@ -292,7 +294,7 @@ export const SbmlsimMapPanelElement = elementClass<SbmlsimPartHTMLElement>(
   defineCustomElement(SbmlsimMapPanel),
 )
 
-/** The class of `<sbmlsim-live-figure>`, a live figure of a model (`livefigure/1`). */
+/** The class of `<sbmlsim-live-figure>`, a live figure of a model (`livefigure/2`). */
 export const SbmlsimLiveFigureElement = elementClass<SbmlsimPartHTMLElement>(
   defineCustomElement(SbmlsimLiveFigure),
 )

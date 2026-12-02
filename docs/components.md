@@ -201,7 +201,7 @@ A click on a polygon (Enter and Space on a focused one) selects its zone, outlin
 
 ## `<sbmlsim-live-figure>`
 
-A live figure of a model (`livefigure/1`): the spec `figure/1` of a figure of a simulation experiment whose bound elements carry no data, which the runs of its simulations fill in. It is drawn by the renderer of sbmlsim-core, so the live figure and the static figure are one drawing; its study data and every element no simulation draws are drawn as the experiment drew them, before the first run as well. It takes the attributes of a map panel (`panel` the id of the live figure), draws the controls of its knobs unless its host owns them, and a release of a control runs every simulation of the figure on the endpoint, a pool of workers of the page for an endpoint `local:<name>`, and draws the answer into the bound elements, its legend, toggles and read-out kept. A value which is no finite number is a gap of its curve. The figure is laid out for the width of the element, its fonts at their sizes, smaller in a narrow box and never below 11 px, on a phone its plots one below the other with their legends below the figure.
+A live figure of a model (`livefigure/2`): the spec `figure/1` of a figure of a simulation experiment whose bound elements carry no data, which the runs of its simulations fill in. It is drawn by the renderer of sbmlsim-core, so the live figure and the static figure are one drawing; its study data and every element no simulation draws are drawn as the experiment drew them, before the first run as well. It takes the attributes of a map panel (`panel` the id of the live figure), draws the controls of its knobs unless its host owns them, and a release of a control runs every simulation of the figure on the endpoint, a pool of workers of the page for an endpoint `local:<name>`, and draws the answer into the bound elements, its legend, toggles and read-out kept. A value which is no finite number is a gap of its curve. The figure is laid out for the width of the element, its fonts at their sizes, smaller in a narrow box and never below 11 px, on a phone its plots one below the other with their legends below the figure.
 
 ## The renderer of sbmlsim-core
 
@@ -209,10 +209,10 @@ A map panel and a live figure are drawn by the renderer of sbmlsim-core, `plot.w
 
 ```html
 <script type="module">
-  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.53.0/plot.mjs'
-  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.53.0/figure.mjs'
+  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.59.0/plot.mjs'
+  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.59.0/figure.mjs'
   sbmlsimWeb.registerRenderer(
-    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.53.0/runtime/plot.wasm')).then(
+    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.59.0/runtime/plot.wasm')).then(
       (plot) => ({ plot, attachFigure }),
     ),
   )

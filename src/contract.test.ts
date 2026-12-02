@@ -4,10 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelClient } from './client'
 
-import { CONTRACTS, ContractError, checkContract } from './contract'
+import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
 import type {
   AppDeclaration,
   AppFigure,
+  LinearConversion,
   PanelDataResponse,
   PanelDeclaration,
   SimulateRequest,
@@ -65,8 +66,8 @@ const declaration: PanelDeclaration = {
     },
   ],
   curves: [
-    { id: '[curveA]', label: 'curve A', unit: 'uM', scale: 'linear' },
-    { id: 'curveB', label: 'curve B', unit: 'umol', scale: 'linear' },
+    { id: '[curveA]', label: 'curve A', unit: 'uM', scale: 'linear', conversion: null },
+    { id: 'curveB', label: 'curve B', unit: 'umol', scale: 'linear', conversion: null },
   ],
   data: [
     {
@@ -92,6 +93,12 @@ const declaration: PanelDeclaration = {
     derived: {},
     dosing: [],
     uncertainty: null,
+    start: 0,
+    changes: [],
+    output: 'grid',
+    times: [],
+    steady_state: null,
+    time_shift: 0,
   },
   limits: { end: 10000.0, points: 2000, knobs: 8, grid: 64, curves: 16 },
 }
@@ -217,7 +224,7 @@ describe('the contracts', () => {
       data: 'paneldata/1',
       app: 'app/1',
       map: 'mappanel/1',
-      live: 'livefigure/1',
+      live: 'livefigure/2',
     })
   })
 
@@ -250,6 +257,35 @@ describe('the contracts', () => {
     expect(declaration.data[0]?.unit).toBeNull()
     expect(data.series[0]?.unit).toBe(answer.units.curveB)
     expect(data.series[0]?.x_unit).toBe(answer.units.x)
+  })
+})
+
+describe('the bindings of a live figure', () => {
+  const base = { element: 'e0', x: 'time', y: '[S]', unit: null, yerr: null }
+
+  it('refuses a live figure of livefigure/1, naming both versions', () => {
+    expect(() => {
+      checkContract({ contract: 'livefigure/1' }, CONTRACTS.live)
+    }).toThrow(/livefigure\/1.*livefigure\/2|livefigure\/2.*livefigure\/1/)
+  })
+
+  it('accepts a binding of a simulation and a binding of points', () => {
+    expect(isBinding({ ...base, simulation: 's' })).toBe(true)
+    expect(isBinding({ ...base, simulation: 's', points: null, at: null })).toBe(true)
+    // the service writes the points of a binding of a simulation as an empty list
+    expect(isBinding({ ...base, simulation: 's', points: [], at: null })).toBe(true)
+    expect(isBinding({ ...base, simulation: null, points: ['a', 'b'], at: 4 })).toBe(true)
+  })
+
+  it('refuses a binding of neither a simulation nor valid points', () => {
+    expect(isBinding({ ...base, simulation: null })).toBe(false)
+    expect(isBinding({ ...base, simulation: null, points: [], at: 4 })).toBe(false)
+    expect(isBinding({ ...base, simulation: null, points: ['a'] })).toBe(false)
+    expect(isBinding({ ...base, simulation: null, points: ['a'], at: Number.NaN })).toBe(false)
+    expect(isBinding({ ...base, simulation: null, points: [1], at: 4 })).toBe(false)
+    expect(isBinding({ ...base, simulation: 's', y: 3 })).toBe(false)
+    expect(isBinding({ ...base, simulation: 's', points: ['a'], at: 4 })).toBe(false)
+    expect(isBinding({ ...base, simulation: 's', at: 4 })).toBe(false)
   })
 })
 
@@ -358,6 +394,14 @@ describe('the payloads of the service', () => {
     expect(panel.data.length).toBeGreaterThan(0)
     expect(data.length).toBeGreaterThan(0)
     expect(run.dims.length).toBe(1)
+  })
+
+  it('types the conversion of a curve as the service writes it', () => {
+    const conversion: LinearConversion = { factor: -100, offset: 100, unit: null }
+    expect(Object.keys(conversion).sort()).toEqual(['factor', 'offset', 'unit'])
+    for (const curve of served.panel.curves as { conversion: unknown }[]) {
+      expect(curve.conversion === null || typeof curve.conversion === 'object').toBe(true)
+    }
   })
 
   it('carry every field of the types of the contract and no other', () => {

@@ -1,6 +1,6 @@
 // The routes of the panel service of sbmlsim (`python -m sbmlsim.serve`) answered inside a page:
 // `createPanelEndpoint` gives a function with the signature of `fetch` which answers the
-// requests of the panels of one model from a bundle (`panelbundle/1`, written by
+// requests of the panels of one model from a bundle (`panelbundle/3`, written by
 // `python -m sbmlsim.serve --export`) and runs their simulations on a pool of workers
 // (`pool.mjs`), so a panel app is a static page without a server.
 //
@@ -36,7 +36,7 @@
 // A map panel (`mappanel/1`) runs as the panel of every selection it reads: its answer is the one
 // of a panel, the curve of every curve of the recipe of its run, a row per point of its grid
 // (since 0.56.0; one point without), and it runs no draws (a 422). A live figure
-// (`livefigure/1`) runs every simulation of its recipes (`runs`, by the key of the simulation) at
+// (`livefigure/2`) runs every simulation of its recipes (`runs`, by the key of the simulation) at
 // the values of its knobs and answers the curve of every bound element (`elements`, the `x` and
 // the `y` of the selection of its binding in the units of its recipe), with the keys of the
 // simulations which did not integrate in `status.failed`. It runs one state of its knobs: a grid
@@ -44,14 +44,49 @@
 //
 // A recipe carries the `start` of its simulation and its timed `changes`, `[time, target, value]`
 // in the units of the model, which set their target in the state before them at their time (the
-// changes of one time together, with the doses of that time), and its `output`: `grid` without
+// changes of one time together, with the doses of that time), since 0.58.0 its `forms`, the changes
+// of a formula of the service and of a state of the knobs (`{time, target, constant, terms, at}`:
+// the value `constant + Σ factor * value(selection)` the engine evaluates from its state just
+// before the change, the constant and the factors numbers or trees of the knobs, `formConstant`,
+// a change of a number a form without terms, and the change belongs to the state of its `at`, every
+// knob of it at its value, every state without), and its `output`: `grid` without
 // changes is the `points + 1` times of the grid, each once (the state after a dose at its time);
 // every other run outputs exactly the times sbmlsim simulates (the grid with the times of the
 // changes after the start, its `times`, or the steps of the integrator for `steps`), a time of a
 // change after the start as two rows, the state before the change and after it, which `x` of the
 // recipe lists twice; `x` is `null` for the steps of the integrator, whose times are the ones of
-// the integration, times the `x_factor` of the recipe (1 without), the factor from the time of
-// the model to the unit of `x`.
+// the integration plus the `x_shift` of the recipe (since 0.59.0, the time shift of the simulation
+// in the time unit of the model, no addition for 0), times the `x_factor` of the recipe (1
+// without), the factor from the time of the model to the unit of `x`: `(t + x_shift) * x_factor`,
+// the order of the service; an `x` of the recipe is written with the shift. A panel or a map panel
+// of the steps of the integrator runs one point, a grid is a 422, as the service answers it. The
+// times of the changes of every state are the rows of every state: a run of a state without a
+// change at such a time outputs it once and that row is its two rows. A curve is its selection
+// times its `factor`, and a curve of a `conversion` (since 0.58.0) that times the `factor` of the
+// conversion plus its `offset` (`curveValue`), e.g. a living fraction as the percent of dead cells.
+//
+// A recipe carries `steady_state` (since 0.59.0): `null`, or `{absolute_tolerance,
+// relative_tolerance, max_time}` of the steady state every request of the run starts from, which
+// the request carries with no pre-initialization of its own (`{preinit: [], ...steady_state}`), so
+// the model is equilibrated at the pre-initialization of the request, the condition its knobs set
+// included, and a knob of the condition equilibrates again; a condition without a steady state is a
+// point which did not integrate.
+//
+// A binding of a live figure (`livefigure/2`) has a `simulation` or, with `simulation: null`,
+// `points` (keys of runs) and `at`: its element has one point per key, the row of the run whose
+// delivered x, `(t + x_shift) * x_factor`, is `at` (the last of two), `null` for a run which did not
+// integrate or has no such row. A declaration of a live figure of another contract than
+// `livefigure/2`, or of a map panel of another than `mappanel/1`, is refused.
+//
+// The bundle is of the contract `panelbundle/3` since 0.59.0 (a run carries `steady_state` and
+// `x_shift`, both always), which an endpoint of before refuses as one of another contract, and an
+// endpoint refuses a bundle of `panelbundle/2`, whose runs it would run without their steady state
+// and shift. Since `panelbundle/2` (0.58.0) the curves of the runs of a live figure are its
+// selections in the units of the model, and `bindings` of a figure carry per bound element the
+// formulas of its `x` (`null` for the time of the run), its `y` and its `yerr` (`null` for none), each
+// `{tree, factor, unit}`: the tree of the formula over the selections and the knobs, which a page
+// evaluates row by row (`treeValue`), the factor into the unit of its axis and that unit, e.g.
+// `1 - alive` in % or `BILE_RATE / M_liver` of the FlowRate figures of machine perfusion.
 //
 // A simulation is checked against the declaration as the service checks it (a knob the panel
 // does not declare, a value outside the bounds of a range knob or none of the choices of a
@@ -78,9 +113,9 @@
 // is why the sample of a recipe is written in the order of a latin hypercube: a prefix of it is
 // a sample of its own, so the band settles as a page asks for more draws instead of jumping.
 //
-// The runs are shared: the points of one model, end and pre-initialization are one run, so the
-// panels of a page which show one state (each its own curves, all selections of the model are
-// simulated) cost one scan. A run in flight is joined, a finished one is kept in a cache bounded
+// The runs are shared: the points of one model, end, steady state and pre-initialization are one
+// run, so the panels of a page which show one state (each its own curves, all selections of the
+// model are simulated) cost one scan. A run in flight is joined, a finished one is kept in a cache bounded
 // by bytes (`MAX_RUN_BYTES`, the least recently used evicted first). A request whose `signal`
 // aborts is rejected with its reason, as `fetch` is; a run is dropped when every request which
 // waits for it aborted.
@@ -100,13 +135,13 @@ import { EngineError } from "./loader.mjs";
 import { createPool, defaultWorkers } from "./pool.mjs";
 
 /** The version of sbmlsim-core (`js/package.json`), which the provenance of a run names. */
-export const CORE_VERSION = "0.57.0";
+export const CORE_VERSION = "0.59.0";
 
 /** The engine a provenance names. */
 export const ENGINE = `sbmlsim-core ${CORE_VERSION}`;
 
 /** The contract of a bundle this endpoint reads. */
-export const BUNDLE_CONTRACT = "panelbundle/1";
+export const BUNDLE_CONTRACT = "panelbundle/3";
 
 /** The contract of the declaration and of the simulation of a panel. */
 export const PANEL_CONTRACT = "panel/1";
@@ -382,12 +417,14 @@ function noValueOf(knob, value) {
 }
 
 /** Checks the knob ids and the values of a request against the declaration (`check_knobs`, `check_values`). */
-function checkKnobs(panelId, knobs, values, grid) {
+function checkKnobs(panelId, knobs, values, grid, run = null) {
   const ids = knobs.map((knob) => knob.id);
   const unknown = [...new Set([...Object.keys(values), ...Object.keys(grid)])].filter((id) => !ids.includes(id)).sort();
   if (unknown.length > 0) {
     throw new HttpError(422, `${pyList(unknown)} are no knobs of the panel '${panelId}', which has ${pyList([...ids].sort())}.`);
   }
+  // the service refuses a grid of the steps before it reads a value (`check_knobs` before `check_values`)
+  if (run !== null) checkStepsGrid(panelId, run, grid);
   const byId = new Map(knobs.map((knob) => [knob.id, knob]));
   for (const [id, value] of Object.entries(values)) {
     const taken = noValueOf(byId.get(id), value);
@@ -581,7 +618,7 @@ function doseChanges(run, state) {
 export const MAP_CONTRACT = "mappanel/1";
 
 /** The contract of the declaration and the answer of a live figure. */
-export const LIVE_CONTRACT = "livefigure/1";
+export const LIVE_CONTRACT = "livefigure/2";
 
 /** The 422 of a grid or of draws of a live figure, which runs one state of its knobs; a map panel runs a grid since 0.56.0. */
 export const ONE_STATE = "A live figure runs one state of its knobs, without a grid and without draws.";
@@ -597,9 +634,27 @@ export function gridTimes(start, end, points) {
   return times;
 }
 
+/** Whether a run has changes: its `changes` (numbers of every state) or its `forms` (since 0.58.0). */
+function hasChanges(run) {
+  return (run.changes ?? []).length > 0 || (run.forms ?? []).length > 0;
+}
+
+/**
+ * The times of the changes of a run after its start, of every state of its knobs: the ones of its
+ * `changes` and of its `forms`, which the output has twice, the state before the change and after
+ * it.
+ */
+function changeTimes(run) {
+  const start = run.start ?? 0;
+  const times = new Set();
+  for (const [time] of run.changes ?? []) if (time > start) times.add(time);
+  for (const form of run.forms ?? []) if (form.time > start) times.add(form.time);
+  return times;
+}
+
 /** Whether a run outputs its times exactly, every row, rather than once per time of its grid. */
 function exactOutput(run) {
-  return (run.changes ?? []).length > 0 || (run.output ?? "grid") !== "grid";
+  return hasChanges(run) || (run.output ?? "grid") !== "grid";
 }
 
 /** The output of the request of a run (`simulation/1`). */
@@ -607,16 +662,104 @@ function outputOf(run) {
   const output = run.output ?? "grid";
   if (output === "steps") return "integrator_steps";
   if (output === "times") return { times: [...(run.times ?? [])] };
-  if ((run.changes ?? []).length === 0) return { uniform: { steps: run.points } };
-  const start = run.start ?? 0;
-  const times = new Set(gridTimes(start, run.end, run.points));
-  for (const [time] of run.changes) if (time > start) times.add(time);
+  if (!hasChanges(run)) return { uniform: { steps: run.points } };
+  const times = new Set(gridTimes(run.start ?? 0, run.end, run.points));
+  for (const time of changeTimes(run)) times.add(time);
   return { times: [...times].sort((a, b) => a - b) };
 }
 
 /**
- * The changes of a request: the timed changes of the run and the doses at a state of its knobs,
- * one change per time (the changes of one time together), in the order of their times.
+ * The steady state of the requests of a run (since 0.59.0): `null` for a run from the state of the
+ * model, else the `steady_state` of its recipe (`absolute_tolerance`, `relative_tolerance`,
+ * `max_time`) without a pre-initialization of its own, so the model is equilibrated in the
+ * pre-initialization of the request, the condition of its knobs included.
+ */
+function steadyStateOf(run) {
+  const steadyState = run.steady_state;
+  if (steadyState === null) return null;
+  if (typeof steadyState !== "object" || Array.isArray(steadyState)) {
+    throw new Error(`a run has the steady state ${JSON.stringify(steadyState)}, not null or an object`);
+  }
+  return { preinit: [], ...steadyState };
+}
+
+/**
+ * The x of rows of a result of the steps of the integrator: the time of a row plus the `x_shift`
+ * of the run, in the time unit of the model, then times its `x_factor` into the unit of `x`, the
+ * order of the service (the executor adds the shift, the delivery converts); no addition for no
+ * shift, as the executor adds none.
+ */
+function stepTimes(run, result, rows) {
+  const shift = run.x_shift;
+  if (typeof shift !== "number") throw new Error(`a run has the shift ${JSON.stringify(shift)}, not a number`);
+  const factor = run.x_factor ?? 1;
+  const width = result.columns.length;
+  return rows.map((r) => {
+    const time = result.values[r * width];
+    return (shift === 0 ? time : time + shift) * factor;
+  });
+}
+
+/** The index of the last of the times equal to `at`, -1 where none is (a change at `at` is two rows). */
+export function lastRowAt(times, at) {
+  return times.lastIndexOf(at);
+}
+
+/**
+ * Refuses a grid of a run of the steps of the integrator, whose points have times of their own and
+ * share no x, with the 422 of the service.
+ */
+function checkStepsGrid(id, run, grid) {
+  const knobs = Object.keys(grid).sort();
+  if (knobs.length === 0 || (run.output ?? "grid") !== "steps") return;
+  throw new HttpError(
+    422,
+    `The panel '${id}' outputs the steps of the integrator, whose times differ by the point, so it runs one point and no grid over ${pyList(knobs)}.`,
+  );
+}
+
+/**
+ * A constant of a form of a recipe at a state of its knobs: a number as it is, or the tree of the
+ * arithmetic of numbers and knobs (`["knob", id]`, `["+", a, b]`, `["-", a, b]`, `["*", a, b]`,
+ * `["/", a, b]`, `["neg", a]`) computed at the values of the knobs, each the number it carries in
+ * its declared unit, with the operations of the tree, as the service computes the formula of the
+ * change with the numbers of its knobs (since 0.58.0).
+ */
+export function formConstant(value, state) {
+  if (typeof value === "number") return value;
+  const [operator, a, b] = value;
+  switch (operator) {
+    case "knob": {
+      const number = state[a];
+      if (typeof number !== "number") throw new Error(`a form reads the knob ${a}, which has no value`);
+      return number;
+    }
+    case "neg":
+      return -formConstant(a, state);
+    case "+":
+      return formConstant(a, state) + formConstant(b, state);
+    case "-":
+      return formConstant(a, state) - formConstant(b, state);
+    case "*":
+      return formConstant(a, state) * formConstant(b, state);
+    case "/":
+      return formConstant(a, state) / formConstant(b, state);
+    default:
+      throw new Error(`a form has the operator ${operator}`);
+  }
+}
+
+/** Whether a change of a form belongs to a state of the knobs: every knob of its `at` at its value. */
+function formApplies(form, state) {
+  return Object.entries(form.at ?? {}).every(([knob, value]) => state[knob] === value);
+}
+
+/**
+ * The changes of a request: the timed changes of the run, the forms of the state of its knobs and
+ * the doses at that state, one change per time (the changes of one time together), in the order of
+ * their times. A form is a change the engine evaluates from its state just before the change,
+ * `constant + Σ factor * value(selection)` (the `forms` of a change of `simulation/1`), a formula
+ * of the service which is exactly that sum, or a number of a state of the knobs.
  */
 function changesOf(run, state) {
   const byTime = new Map();
@@ -625,8 +768,132 @@ function changesOf(run, state) {
     return byTime.get(time);
   };
   for (const [time, target, value] of run.changes ?? []) at(time).values.push([target, value]);
+  for (const form of run.forms ?? []) {
+    if (!formApplies(form, state)) continue;
+    const change = at(form.time);
+    change.forms ??= [];
+    change.forms.push({
+      target: form.target,
+      constant: formConstant(form.constant, state),
+      terms: form.terms.map(([selection, factor]) => [selection, formConstant(factor, state)]),
+    });
+  }
   for (const change of doseChanges(run, state)) at(change.time).increments.push(...change.increments);
   return [...byTime.values()].sort((a, b) => a.time - b.time);
+}
+
+/** The functions of a tree of a formula of a live figure, by the name of numpy, see `treeValue`. */
+const TREE_FUNCTIONS = {
+  exp: Math.exp,
+  log: Math.log,
+  log10: Math.log10,
+  log2: Math.log2,
+  sqrt: Math.sqrt,
+  abs: Math.abs,
+  sign: (x) => (Number.isNaN(x) ? NaN : x > 0 ? 1 : x < 0 ? -1 : 0),
+  sin: Math.sin,
+  cos: Math.cos,
+  tan: Math.tan,
+  sinh: Math.sinh,
+  cosh: Math.cosh,
+  tanh: Math.tanh,
+  arcsin: Math.asin,
+  arccos: Math.acos,
+  arctan: Math.atan,
+  arcsinh: Math.asinh,
+  arccosh: Math.acosh,
+  arctanh: Math.atanh,
+  minimum: (a, b) => (Number.isNaN(a) || Number.isNaN(b) ? NaN : Math.min(a, b)),
+  maximum: (a, b) => (Number.isNaN(a) || Number.isNaN(b) ? NaN : Math.max(a, b)),
+};
+
+/**
+ * The power `a ^ b` of a tree, `a ** b` with the values of the `pow` of C at the edges where the
+ * `**` of JavaScript differs: `1 ^ b` is 1 and `a ^ 0` is 1 whatever the other is (`NaN`
+ * included), and `(-1) ^ ±Infinity` is 1, as numpy gives them.
+ */
+export function numpyPower(a, b) {
+  if (a === 1 || b === 0) return 1;
+  if (a === -1 && (b === Infinity || b === -Infinity)) return 1;
+  return a ** b;
+}
+
+/** The relative bound of a function of a tree against numpy: 4 units in the last place. */
+export const FUNCTION_ULPS = 4;
+
+/**
+ * The value of the tree of a formula of a live figure at a row of its run (since 0.58.0): a number
+ * as it is, `["sel", selection]` the value of the curve of the selection at the row (in the units
+ * of the model, a gap `NaN`), `["knob", id]` the value of the knob, the operations `+ - * /` of two
+ * trees and `["neg", a]`, which are the ones of IEEE 754 and give the bits of the service, and the
+ * power `^` (`numpyPower`) and `["fn", name, ...]` a function of numpy of its name
+ * (`TREE_FUNCTIONS`), which are the ones of the math library of the page: each call agrees with
+ * numpy within `FUNCTION_ULPS` units in the last place of its value, numpy's own functions
+ * depending on the CPU (its SIMD kernels), and a formula carries that difference through its
+ * arithmetic, by more where it cancels (e.g. `1 - exp(x)` near 0).
+ */
+export function treeValue(tree, curves, state, row) {
+  if (typeof tree === "number") return tree;
+  const [operator, a, b, c] = tree;
+  switch (operator) {
+    case "sel": {
+      const curve = curves[a];
+      if (curve === undefined) throw new Error(`a formula reads the selection ${a}, which its run has not`);
+      const value = curve[row];
+      return value === null ? NaN : value;
+    }
+    case "knob":
+      return formConstant(tree, state);
+    case "neg":
+      return -treeValue(a, curves, state, row);
+    case "fn": {
+      const fn = TREE_FUNCTIONS[a];
+      if (fn === undefined) throw new Error(`a formula calls the function ${a}`);
+      return c === undefined
+        ? fn(treeValue(b, curves, state, row))
+        : fn(treeValue(b, curves, state, row), treeValue(c, curves, state, row));
+    }
+    case "+":
+      return treeValue(a, curves, state, row) + treeValue(b, curves, state, row);
+    case "-":
+      return treeValue(a, curves, state, row) - treeValue(b, curves, state, row);
+    case "*":
+      return treeValue(a, curves, state, row) * treeValue(b, curves, state, row);
+    case "/":
+      return treeValue(a, curves, state, row) / treeValue(b, curves, state, row);
+    case "^":
+      return numpyPower(treeValue(a, curves, state, row), treeValue(b, curves, state, row));
+    default:
+      throw new Error(`a formula has the operator ${operator}`);
+  }
+}
+
+/**
+ * The values of a formula of a binding of a live figure on its run, row by row: its tree times its
+ * `factor` where the factor is not 1, a value which is no finite number `null`, as the service
+ * answers it.
+ */
+export function bindingValues(recipe, curves, state, rows) {
+  const out = new Array(rows);
+  for (let row = 0; row < rows; row += 1) {
+    let value = treeValue(recipe.tree, curves, state, row);
+    if (recipe.factor !== 1) value *= recipe.factor;
+    out[row] = Number.isFinite(value) ? value : null;
+  }
+  return out;
+}
+
+/**
+ * The value of a curve of a recipe from a value of its selection: the value times its `factor`,
+ * then, for a curve of a linear conversion (since 0.58.0), times the `factor` of the conversion
+ * plus its `offset`, the operations of the service, an offset of 0 adding nothing.
+ */
+export function curveValue(spec, value) {
+  const scaled = value * spec.factor;
+  const conversion = spec.conversion;
+  if (conversion === undefined || conversion === null) return scaled;
+  const product = scaled * conversion.factor;
+  return conversion.offset === 0 ? product : product + conversion.offset;
 }
 
 /**
@@ -691,9 +958,37 @@ function provenanceOf(bundleData, model, id, run, started) {
   };
 }
 
-/** The rows of a result of a run which are its output: every row of an exact output (`exactOutput`). */
+/**
+ * The rows of a result of a run which are its output: every row of an exact output (`exactOutput`),
+ * and for a run whose forms belong to states of its knobs (since 0.58.0) the rows of every state:
+ * a time of a change of another state, which the output of this one has once, is that row twice,
+ * the state before and after a change which does not happen, as the service answers it.
+ */
 function rowsOfRun(run, result) {
-  return exactOutput(run) ? Array.from({ length: result.nRows }, (_, r) => r) : outputRows(result);
+  if (!exactOutput(run)) return outputRows(result);
+  const every = Array.from({ length: result.nRows }, (_, r) => r);
+  const output = outputOf(run);
+  const conditional = (run.forms ?? []).some((form) => Object.keys(form.at ?? {}).length > 0);
+  if (!conditional || output === "integrator_steps") return every;
+  const width = result.columns.length;
+  const time = (r) => result.values[r * width];
+  const doubled = changeTimes(run);
+  const rows = [];
+  let r = 0;
+  for (const t of output.times) {
+    if (doubled.has(t) && !(r + 1 < result.nRows && time(r + 1) === t)) {
+      rows.push(r, r);
+      r += 1;
+    } else if (doubled.has(t)) {
+      rows.push(r, r + 1);
+      r += 2;
+    } else {
+      rows.push(r);
+      r += 1;
+    }
+  }
+  if (r !== result.nRows) throw new Error(`a run outputs ${result.nRows} rows, its times ${r}`);
+  return rows;
 }
 
 /**
@@ -907,8 +1202,8 @@ export function createPanelEndpoint(options) {
     const declaration = answer.declaration;
     checkLimits(values, grid, { ...DEFAULT_LIMITS, ...declaration.limits });
     const knobs = declaration.axes ?? [];
-    checkKnobs(panel, knobs, values, grid);
     const run = answer.run;
+    checkKnobs(panel, knobs, values, grid, run);
     const asked = resolveDraws(panel, run.uncertainty, draws);
     const info = await abortable(modelOf(bundleData, pool, run.model), signal);
 
@@ -938,7 +1233,7 @@ export function createPanelEndpoint(options) {
         output: outputOf(run),
         preinit,
         changes,
-        steady_state: null,
+        steady_state: steadyStateOf(run),
         selections: info.selections,
         settings: info.settings,
       }));
@@ -982,7 +1277,7 @@ export function createPanelEndpoint(options) {
           if (column < 0) throw new Error(`the model ${run.model} does not select ${spec.selection}`);
           const row = new Array(rows.length);
           rows.forEach((r, i) => {
-            const value = result.values[r * width + column] * spec.factor;
+            const value = curveValue(spec, result.values[r * width + column]);
             row[i] = Number.isFinite(value) ? value : null;
           });
           out[curve.id].push(row);
@@ -991,9 +1286,13 @@ export function createPanelEndpoint(options) {
       return { curves: out, failed: failedAt };
     };
 
-    const runKey = JSON.stringify([run.model, run.start, run.end, run.points, outputOf(run), points]);
+    const runKey = JSON.stringify([run.model, run.start, run.end, run.points, outputOf(run), run.steady_state, points]);
     const results = await runs.get(runKey, runner(points), signal);
     const { curves, failed } = rowsOf(results);
+    // the x of the steps of the integrator is the one of its run, a panel of them runs one point
+    // (`checkStepsGrid`), and none for a run which did not integrate
+    const integrated = results.find((result) => result !== null);
+    const x = run.x ?? (integrated === undefined ? [] : stepTimes(run, integrated, rowsOfRun(run, integrated)));
 
     /**
      * The uncertainty of the answer: the band of every curve for every point of the grid, and
@@ -1018,7 +1317,7 @@ export function createPanelEndpoint(options) {
           });
         }
       }
-      const drawKey = JSON.stringify([run.model, run.start, run.end, run.points, outputOf(run), drawPoints]);
+      const drawKey = JSON.stringify([run.model, run.start, run.end, run.points, outputOf(run), run.steady_state, drawPoints]);
       const drawResults = await runs.get(drawKey, runner(drawPoints), signal);
       const drawn = rowsOf(drawResults);
       const level = run.uncertainty.level ?? 0.9;
@@ -1070,7 +1369,7 @@ export function createPanelEndpoint(options) {
     return {
       contract: PANEL_CONTRACT,
       spec_hash: specHash,
-      x: run.x,
+      x,
       dims: axes,
       curves,
       units: run.units,
@@ -1088,6 +1387,12 @@ export function createPanelEndpoint(options) {
       const what = kind === "map" ? "map panel" : "live figure";
       throw new HttpError(404, `'${id}' is no ${what} of the model '${model}'${within}.`);
     }
+    // a declaration of another contract (a live figure of `livefigure/1`, before the curve of
+    // points) is a bundle this endpoint does not read
+    const contract = kind === "map" ? MAP_CONTRACT : LIVE_CONTRACT;
+    if (answer.declaration?.contract !== contract) {
+      throw new Error(`the ${kind} ${id} is declared in the contract ${answer.declaration?.contract}, not ${contract}`);
+    }
     return answer;
   };
 
@@ -1100,7 +1405,7 @@ export function createPanelEndpoint(options) {
     const info = await abortable(modelOf(bundleData, pool, run.model), signal);
     const state = stateOf(knobs, values);
     const point = { preinit: preinitOf(run, knobs, state, id), changes: changesOf(run, state) };
-    const key = JSON.stringify([run.model, run.start ?? 0, run.end, run.points, outputOf(run), [point]]);
+    const key = JSON.stringify([run.model, run.start ?? 0, run.end, run.points, outputOf(run), run.steady_state, [point]]);
     const [result] = await runs.get(
       key,
       (runSignal) =>
@@ -1114,7 +1419,7 @@ export function createPanelEndpoint(options) {
               output: outputOf(run),
               preinit: point.preinit,
               changes: point.changes,
-              steady_state: null,
+              steady_state: steadyStateOf(run),
               selections: info.selections,
               settings: info.settings,
             },
@@ -1150,15 +1455,14 @@ export function createPanelEndpoint(options) {
     if (run.x !== null && run.x !== undefined && rows.length !== run.x.length) {
       throw new Error(`the run of ${id} has ${rows.length} rows, its x ${run.x.length}`);
     }
-    const factor = run.x_factor ?? 1;
-    const x = run.x ?? rows.map((r) => result.values[r * width] * factor);
+    const x = run.x ?? stepTimes(run, result, rows);
     for (const curve of ids) {
       const spec = run.curves?.[curve];
       if (!spec) throw new Error(`the run of ${id} has no curve ${curve}`);
       const column = result.columns.indexOf(spec.selection);
       if (column < 0) throw new Error(`the model ${run.model} does not select ${spec.selection}`);
       curves[curve] = rows.map((r) => {
-        const value = result.values[r * width + column] * spec.factor;
+        const value = curveValue(spec, result.values[r * width + column]);
         return Number.isFinite(value) ? value : null;
       });
     }
@@ -1186,8 +1490,8 @@ export function createPanelEndpoint(options) {
     if (draws > 0) throw new HttpError(422, MAP_NO_DRAWS);
     checkLimits(values, grid, { ...DEFAULT_LIMITS, ...answer.declaration?.limits });
     const knobs = answer.declaration.axes ?? [];
-    checkKnobs(id, knobs, values, grid);
     const run = answer.run;
+    checkKnobs(id, knobs, values, grid, run);
     const axes = knobs
       .filter((knob) => knob.id in grid)
       .map((knob) => ({
@@ -1242,6 +1546,34 @@ export function createPanelEndpoint(options) {
     };
   };
 
+  /**
+   * The element of a curve of one point per simulation: for every key of `points` the row of its
+   * run whose delivered x (its time plus the shift, times the factor of its `x`, `read[key].x`) is
+   * the `at` of the binding, the last of two, as the service compares the x it delivers, read with
+   * the formulas of its `x` and `y`; a run which did not integrate or has no row of that time gives
+   * `null`.
+   */
+  const pointsElement = (id, answer, binding, keys, results, read, state) => {
+    const recipe = answer.bindings?.[binding.element];
+    if (!recipe) throw new Error(`the live figure ${id} has no formulas of the element ${binding.element}`);
+    const x = [];
+    const y = [];
+    for (const key of binding.points) {
+      const k = keys.indexOf(key);
+      if (k < 0 || !answer.runs[key]) throw new Error(`the live figure ${id} has no run ${key}`);
+      const at = results[k] === null ? -1 : lastRowAt(read[key].x, binding.at);
+      if (at < 0) {
+        x.push(null);
+        y.push(null);
+        continue;
+      }
+      const one = Object.fromEntries(Object.entries(read[key].curves).map(([curve, values]) => [curve, [values[at]]]));
+      x.push(bindingValues(recipe.x, one, state, 1)[0]);
+      y.push(bindingValues(recipe.y, one, state, 1)[0]);
+    }
+    return { simulation: null, points: binding.points, x, y, x_unit: recipe.x.unit ?? null, unit: recipe.y.unit ?? null };
+  };
+
   /** Runs the simulations of a live figure: the curve of every bound element. */
   const simulateFigure = async (bundleData, pool, model, id, text, signal) => {
     const started = globalThis.performance?.now() ?? Date.now();
@@ -1259,20 +1591,30 @@ export function createPanelEndpoint(options) {
     const read = {};
     keys.forEach((key, k) => {
       const run = answer.runs[key];
-      const ids = [...new Set(bindings.filter((one) => one.simulation === key).map((one) => one.y))];
-      read[key] = curvesOfRun(`${id}[${key}]`, run, results[k], ids);
+      read[key] = curvesOfRun(`${id}[${key}]`, run, results[k], Object.keys(run.curves ?? {}));
     });
+    const state = stateOf(knobs, values);
     const elements = {};
     for (const binding of bindings) {
+      if (binding.simulation === null) {
+        elements[binding.element] = pointsElement(id, answer, binding, keys, results, read, state);
+        continue;
+      }
       const run = answer.runs[binding.simulation];
       if (!run) throw new Error(`the live figure ${id} has no run ${binding.simulation}`);
-      elements[binding.element] = {
+      const recipe = answer.bindings?.[binding.element];
+      if (!recipe) throw new Error(`the live figure ${id} has no formulas of the element ${binding.element}`);
+      const { x, curves } = read[binding.simulation];
+      const rows = x.length;
+      const element = {
         simulation: binding.simulation,
-        x: read[binding.simulation].x,
-        y: read[binding.simulation].curves[binding.y],
-        x_unit: run.units?.x ?? null,
-        unit: run.units?.[binding.y] ?? null,
+        x: recipe.x === null ? x : bindingValues(recipe.x, curves, state, rows),
+        y: bindingValues(recipe.y, curves, state, rows),
+        x_unit: recipe.x === null ? (run.units?.x ?? null) : (recipe.x.unit ?? null),
+        unit: recipe.y.unit ?? null,
       };
+      if (recipe.yerr !== null && recipe.yerr !== undefined) element.yerr = bindingValues(recipe.yerr, curves, state, rows);
+      elements[binding.element] = element;
     }
     const failed = keys.filter((_, k) => results[k] === null);
     const resolved = stateOf(knobs, values);

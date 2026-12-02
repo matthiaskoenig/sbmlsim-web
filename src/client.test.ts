@@ -979,7 +979,7 @@ describe('the map panels and live figures of an endpoint', () => {
         json(
           url.endsWith('/simulate')
             ? {
-                contract: 'livefigure/1',
+                contract: 'livefigure/2',
                 spec_hash: 'c'.repeat(64),
                 elements,
                 provenance: run().provenance,
@@ -991,7 +991,7 @@ describe('the map panels and live figures of an endpoint', () => {
     })
     const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
     const declared = await client.live('modelA', 'flow_figure')
-    expect(declared.bindings).toHaveLength(6)
+    expect(declared.bindings).toHaveLength(7)
     const answer = await client.simulateLive('modelA', 'flow_figure', { values: { o2_in: 0.3 } })
     expect(answer.elements).toEqual(elements)
     expect(seen).toEqual([
@@ -1004,7 +1004,7 @@ describe('the map panels and live figures of an endpoint', () => {
     serve(() => Promise.resolve(json({ ...LIVE, spec: { contract: 'figure/1' } })))
     const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
     expect(await kindOf(client.live('modelA', 'flow_figure'))).toBe('body')
-    serve(() => Promise.resolve(json({ contract: 'livefigure/1', spec_hash: 'x' })))
+    serve(() => Promise.resolve(json({ contract: 'livefigure/2', spec_hash: 'x' })))
     expect(await kindOf(client.simulateLive('modelA', 'flow_figure', {}))).toBe('body')
   })
 })

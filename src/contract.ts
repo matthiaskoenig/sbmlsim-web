@@ -1,6 +1,6 @@
 /**
  * The wire contracts of an sbmlsim endpoint: `panel/1`, `paneldata/1`, `app/1`,
- * `mappanel/1` and `livefigure/1`.
+ * `mappanel/1` and `livefigure/2`.
  *
  * This module is the only place in this library which knows the shape of a
  * payload, and it knows nothing else: it imports nothing, it names no model and
@@ -23,7 +23,7 @@ export const CONTRACTS = {
   data: 'paneldata/1',
   app: 'app/1',
   map: 'mappanel/1',
-  live: 'livefigure/1',
+  live: 'livefigure/2',
 } as const
 
 /** The version of one of the contracts, the `contract` of a payload. */
@@ -172,6 +172,18 @@ export interface PanelCurve {
   unit: string | null
   /** The scale its axis is drawn on. */
   scale: CurveScale
+  /** The linear conversion of its values, `null` for none. */
+  conversion?: LinearConversion | null
+}
+
+/** A linear conversion: a value is converted into `unit`, then delivered as `factor * value + offset`. */
+export interface LinearConversion {
+  /** The factor of the value. */
+  factor: number
+  /** The value added after the factor. */
+  offset: number
+  /** The unit the value is converted into first, `null` for the unit the model gives. */
+  unit: string | null
 }
 
 /** The declaration of the study data drawn under a curve of a panel. */
@@ -301,6 +313,23 @@ export interface PanelSimulation {
   output?: 'grid' | 'times' | 'steps'
   /** The output times of a simulation of the output `times`, in the unit of the time of the model. */
   times?: number[]
+  /**
+   * The steady state the simulation starts from, which the endpoint computes for every point;
+   * `null` or absent for a simulation which starts from its initial state.
+   */
+  steady_state?: PanelSteadyState | null
+  /** The shift added to the time of the result, in the time unit of the model; 0 where absent. */
+  time_shift?: number
+}
+
+/** The steady state a simulation of a panel starts from. */
+export interface PanelSteadyState {
+  /** The absolute tolerance of its criterion. */
+  absolute_tolerance: number
+  /** The relative tolerance of its criterion. */
+  relative_tolerance: number
+  /** The longest time the model is integrated towards it, in the time unit of the model. */
+  max_time: number
 }
 
 /** A timed change of a simulation: its target set to its value at its time, in the units of the model. */
@@ -907,8 +936,12 @@ export interface MapDeclaration {
 export interface LiveBinding {
   /** The id of a `curve` element of the spec. */
   element: string
-  /** The key of the simulation which draws it. */
-  simulation: string
+  /** The key of the simulation which draws it, `null` for a curve over points. */
+  simulation: string | null
+  /** The keys of the simulations a curve over points reads one value of each, none otherwise. */
+  points?: string[]
+  /** The time at which a curve over points reads its simulations. */
+  at?: number
   /** The selection of its x, `time`. */
   x: string
   /** The selection of its y. */
@@ -919,7 +952,7 @@ export interface LiveBinding {
   yerr: string | null
 }
 
-/** The declaration of a live figure, the payload `livefigure/1`. */
+/** The declaration of a live figure, the payload `livefigure/2`. */
 export interface LiveDeclaration {
   /** The version of the payload, `CONTRACTS.live`. */
   contract: string
@@ -954,9 +987,11 @@ export interface FigureSpec {
 
 /** The curve of a bound element of a live figure, of one simulation. */
 export interface LiveElement {
-  /** The key of the simulation. */
-  simulation: string
-  /** The times, in `x_unit`. */
+  /** The key of the simulation, `null` for a curve over points. */
+  simulation: string | null
+  /** The keys of the simulations a curve over points reads, none otherwise. */
+  points?: string[]
+  /** The times, in `x_unit`; for a curve over points its x values. */
   x: number[]
   /** The values, in `unit`; `null` for a value which is no finite number. */
   y: (number | null)[]
@@ -998,4 +1033,37 @@ export interface HealthResponse {
   sbmlsim: string
   /** The number of models it serves. */
   models: number
+}
+
+/**
+ * Check the binding of an element of a live figure: a string `simulation`, or `simulation: null`
+ * with a non-empty array of strings `points` and a finite number `at`, and a string `y`.
+ *
+ * @param binding the parsed binding
+ * @returns whether it is valid
+ */
+export function isBinding(binding: unknown): binding is LiveBinding {
+  if (typeof binding !== 'object' || binding === null) {
+    return false
+  }
+  const one = binding as Record<string, unknown>
+  if (typeof one.element !== 'string' || typeof one.y !== 'string') {
+    return false
+  }
+  if (typeof one.simulation === 'string') {
+    return (
+      (one.points === undefined ||
+        one.points === null ||
+        (Array.isArray(one.points) && one.points.length === 0)) &&
+      (one.at ?? null) === null
+    )
+  }
+  return (
+    one.simulation === null &&
+    Array.isArray(one.points) &&
+    one.points.length > 0 &&
+    one.points.every((key) => typeof key === 'string') &&
+    typeof one.at === 'number' &&
+    Number.isFinite(one.at)
+  )
 }
