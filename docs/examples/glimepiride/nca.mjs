@@ -781,10 +781,12 @@ function drawsLine(scale) {
   const level = `${format(100 * provenance.level)} %`
   const lost = provenance.failed.length
   // the provenance of the draws names the fit and the level and not how many parameters it
-  // varied, so the sentence does not claim a count: the page cannot check one
+  // varied, so the sentence does not claim a count: the page cannot check one; a model whose
+  // uncertainties share no one name gives the fit no name
+  const fit = provenance.fit === '' ? 'the fit' : provenance.fit
   return (
     `± is the standard deviation of ${String(provenance.draws)} draws of the parameters of ` +
-    `${provenance.fit}, the very draws the figures shade as their ${level} band, and CV is that ` +
+    `${fit}, the very draws the figures shade as their ${level} band, and CV is that ` +
     `standard deviation over the mean of the draws. The box of a ` +
     `cell is those draws against their own median, the bar their middle half and the whisker ` +
     `the ones within one and a half of it, on one axis of ± ${format(scale)} % for the whole ` +

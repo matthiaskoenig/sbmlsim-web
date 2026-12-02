@@ -45,14 +45,14 @@ The whole-body PBPK model of glimepiride and its metabolites M1 and M2 as an app
 
 **E)** Key factors influencing glimepiride disposition accounted for by the model: administered dose, bodyweight, renal impairment, liver function (cirrhosis), and CYP2C9 genotypes.
 
-The model is the male build of the glimepiride model of [pkdb_models](https://github.com/matthiaskoenig/pkdb_models), and the app is its declaration: the four panels and their six knobs are an annotation of its SBML, the page and its twelve example patients the `App` of its project. The knobs without a target of their own (the creatinine clearance and the activities of the two CYP2C9 alleles) set the renal function and the hepatic CYP2C9 activity of the model through formulas the panels declare.
+The model is the male build of the glimepiride model of [pkdb_models](https://github.com/matthiaskoenig/pkdb_models), and the app is its declaration: the four panels and their six knobs are an annotation of its SBML, the page and its twelve example patients the `App` of its project. The page draws the whole-body figure of the build beside the settings, a dashboard of the four readouts under it; a click on a place of the drawing adds the curves of that place. The knobs without a target of their own (the creatinine clearance and the activities of the two CYP2C9 alleles) set the renal function and the hepatic CYP2C9 activity of the model through formulas the panels declare.
 
 ## How it is built
 
 The app is the same app the sbmlsim service serves (`python -m sbmlsim.serve --model glimepiride=pkdb_models.models.glimepiride:MODEL`), with the service replaced by files and a function of the page:
 
-1. **The bundle.** `python -m sbmlsim.serve --model glimepiride=... --export DIR` writes everything the service answers without simulating into `bundle/bundle.json` (the contract `panelbundle/1`): the app, the declarations of the panels and their study data, exactly as the routes answer them, and per panel the recipe of a run (the targets and unit factors of the knobs, the factors of the curves, the output times in the unit of the axis, the tolerances of the project). The formulas of the derived targets are compiled into the SBML as initial assignments over a parameter per knob, so nothing of the model is evaluated in JavaScript.
-2. **The compiled model.** [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) compiles that SBML into `model.wasm` (92 kB) with its description `model.json`; its engine `engine.wasm` (CVODE with the sparse solver KLU, 660 kB) runs it.
+1. **The bundle.** `python -m sbmlsim.serve --model glimepiride=... --export DIR` writes everything the service answers without simulating into `bundle/bundle.json` (the contract `panelbundle/3`): the app, the declarations of the panels and their study data, exactly as the routes answer them, and per panel the recipe of a run (the targets and unit factors of the knobs, the factors of the curves, the output times in the unit of the axis, the tolerances of the project). The formulas of the derived targets are compiled into the SBML as initial assignments over a parameter per knob, so nothing of the model is evaluated in JavaScript.
+2. **The compiled model.** [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) compiles that SBML into `model.wasm` (170 kB) with its description `model.json`; its engine `engine.wasm` (CVODE with the sparse solver KLU, 1.4 MB) runs it.
 3. **The endpoint inside the page.** `register.mjs` registers a function of the page as the endpoint `local:glimepiride` ([an endpoint inside the page](../endpoints.md#an-endpoint-inside-the-page)), and the app is one element, `<sbmlsim-app endpoint="local:glimepiride" model="glimepiride">`.
 
 The module which registers it is all the code the app needs:
@@ -68,7 +68,7 @@ sbmlsimWeb.registerEndpoint(
 
 The elements send their requests to the function instead of the network; it answers them from the bundle and runs every point of a grid as a simulation on the pool of workers. The four panels of the page share one simulation, so a state of the knobs costs one scan, a few milliseconds per point.
 
-The curves agree with the answers of the sbmlsim service, which simulates the same panels with roadrunner, to 1e-11 of their peak. The assets are written by `scripts/glimepiride.sh` of this repository from checkouts of sbmlsim, sbmlsim-core and pkdb_models (`SOURCES.json` names their commits).
+The curves agree with the answers of the sbmlsim service, which simulates the same panels on the same engine of sbmlsim-core. The assets are written by `scripts/glimepiride.sh` of this repository from checkouts of sbmlsim, sbmlsim-core and pkdb_models (`SOURCES.json` names their commits).
 
 ## The parameters
 
