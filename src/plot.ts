@@ -2082,6 +2082,13 @@ const REFERENCE_INSET = 6
 /** The room between a reference band's label at its top or its bottom edge and that edge, in pixels. */
 const REFERENCE_EDGE = 3
 
+/**
+ * The room around the box of a reference band's label which a curve, a marker or the band of a
+ * curve must keep clear of for its place to be free, in pixels: the box is the line of the label
+ * and a curve whose middle passes just outside of it still touches its glyphs with its stroke.
+ */
+const REFERENCE_CLEARANCE = 2
+
 /** The ink of a curve, a line of a scan or a frozen run per pixel of its length: its stroke width. */
 const CURVE_INK = 1.8
 
@@ -2092,18 +2099,37 @@ const ERROR_INK = 1
 const BAND_INK = 0.18
 
 /**
- * Where the label of a reference band is written inside the band: at the left
- * or the right of the plot, centred on the band (`left`, `right`) or along its
- * top or its bottom edge.
+ * Where the label of a reference band is written: inside the band, at the left,
+ * the centre or the right of the plot, centred on the band (`left`, `centre`,
+ * `right`) or along its top or its bottom edge (`-top`, `-bottom`), or outside
+ * of it, just above its top edge (`-above`) or just below its bottom edge
+ * (`-below`), at the left, the centre or the right of the plot.
  */
 export type BandLabelPlace =
-  'left' | 'left-top' | 'left-bottom' | 'right' | 'right-top' | 'right-bottom'
+  | 'left'
+  | 'left-top'
+  | 'left-bottom'
+  | 'right'
+  | 'right-top'
+  | 'right-bottom'
+  | 'centre'
+  | 'centre-top'
+  | 'centre-bottom'
+  | 'left-above'
+  | 'centre-above'
+  | 'right-above'
+  | 'left-below'
+  | 'centre-below'
+  | 'right-below'
 
 /**
  * The places of the label of a reference band in the order they are preferred:
  * a place which is drawn through no more than a later one is taken, so a tie
  * goes to the left, and at the left to the middle of the band, where the label
- * of a band which nothing runs through has always been.
+ * of a band which nothing runs through has always been. The places inside the
+ * band come first, the left and the right before the centre, so a label which
+ * found a free place at a side keeps it; only where no place inside the band
+ * is free does the label go outside of it, above the band before below it.
  */
 export const BAND_LABEL_PLACES: readonly BandLabelPlace[] = [
   'left',
@@ -2112,6 +2138,15 @@ export const BAND_LABEL_PLACES: readonly BandLabelPlace[] = [
   'right',
   'right-top',
   'right-bottom',
+  'centre',
+  'centre-top',
+  'centre-bottom',
+  'left-above',
+  'centre-above',
+  'right-above',
+  'left-below',
+  'centre-below',
+  'right-below',
 ]
 
 /** The place of the label of every reference band of a figure, by the label of the band. */
@@ -2310,14 +2345,18 @@ function inkInside(spec: PlotSpec, points: Points[], x: Axis, y: Axis, box: Plot
 /**
  * Choose the place of the label of a reference band among `BAND_LABEL_PLACES`.
  *
- * Without a place of before, it is the place whose box takes the least ink
- * (`inkInside`), the first of them on a tie. With one, it is kept unless what
- * is drawn now runs through it and another place is free of ink, so a label
- * does not jump between places of nearly the same ink while a reader drags a
- * knob, and moves where the curves have come to cross it and a free place is
- * there.
+ * A place whose ink is not finite is no place of the label: it is where the
+ * label would leave the plot, above a band which reaches the top of the plot or
+ * below one which reaches its bottom. Without a place of before, it is the
+ * first place whose box takes no ink (`inkInside`), so a place inside the band
+ * before one outside of it, and where none is free the place of the least ink,
+ * the first of them on a tie. With one, it is kept unless what is drawn now
+ * runs through it and another place is free of ink, so a label does not jump
+ * between places of nearly the same ink while a reader drags a knob, and moves
+ * where the curves have come to cross it and a free place is there.
  *
- * @param ink the ink in the box of the label at a place
+ * @param ink the ink in the box of the label at a place, infinite where the
+ *   label cannot be written there
  * @param before the place the label was written at before, none for a first draw
  * @returns the place
  */
@@ -2334,7 +2373,11 @@ export function chooseBandLabelPlace(
     }
     return found
   }
-  if (before !== undefined && BAND_LABEL_PLACES.includes(before)) {
+  if (
+    before !== undefined &&
+    BAND_LABEL_PLACES.includes(before) &&
+    Number.isFinite(inkAt(before))
+  ) {
     if (inkAt(before) === 0) {
       return before
     }
@@ -2353,22 +2396,46 @@ export function chooseBandLabelPlace(
   return best
 }
 
+/** Where a place of the label of a reference band lies across the plot. */
+function bandLabelColumn(place: BandLabelPlace): 'left' | 'centre' | 'right' {
+  return place.startsWith('right') ? 'right' : place.startsWith('centre') ? 'centre' : 'left'
+}
+
+/**
+ * Get the area two boxes share.
+ *
+ * @param one a box
+ * @param other another box
+ * @returns the area in square pixels, 0 for boxes which do not overlap
+ */
+function sharedArea(one: PlotBox, other: PlotBox): number {
+  const wide = Math.min(one.x1, other.x1) - Math.max(one.x0, other.x0)
+  const high = Math.min(one.y1, other.y1) - Math.max(one.y0, other.y0)
+  return wide > 0 && high > 0 ? wide * high : 0
+}
+
 /**
  * Write the reference bands of a figure, beneath everything else of its plot.
  *
  * A band is a rectangle across the plot box from its lower end to its upper
  * end, cut to the box, filled with the colour of the text at the low opacity
  * of a reference (`reference-opacity`), which reads as a muted shade on a light
- * and on a dark surface alike. Its label is written inside the part of it the
- * box shows, at one of the places of `BAND_LABEL_PLACES` (`chooseBandLabelPlace`
- * over the ink the curves, the lines of the scan, the frozen runs, the markers
- * with their error bars and the bands of the curves put into its box there):
- * at the left or the right of the plot, centred on the band or along its top or
- * its bottom edge, where the band holds the line of the label with the room of
- * an edge above and below it (a lower band writes it in its middle at every
- * place); it is cut to the width of the plot. A band which lies
- * wholly outside the box, which the declared ends of the axis can do, is not
- * drawn.
+ * and on a dark surface alike. Its label is written at one of the places of
+ * `BAND_LABEL_PLACES` (`chooseBandLabelPlace` over the ink the curves, the
+ * lines of the scan, the frozen runs, the markers with their error bars and the
+ * bands of the curves put into its box there, and the area of it which another
+ * reference band or the label of a band written before it takes): inside the
+ * part of the band the box shows, at the left, the centre or the right of the
+ * plot, centred on the band or along its top or its bottom edge, where the band
+ * holds the line of the label with the room of an edge above and below it (a
+ * lower band writes it in its middle at every place); and where none of these
+ * is free, outside of the band, the room of an edge above its top edge or
+ * below its bottom edge, where the plot holds the line of the label. The label
+ * looks the same at every place and needs no leader line: a place outside of
+ * the band is free only where no other reference band lies within a line of
+ * it, so it is nearer to its own band than to any other. It is cut to the width
+ * of the plot. A band which lies wholly outside the box, which the declared
+ * ends of the axis can do, is not drawn.
  *
  * @param spec the figure
  * @param points the study data it draws, cut to the x of its curves
@@ -2388,9 +2455,14 @@ function referenceGroup(
   type: Lettering,
 ): { svg: string; places: BandLabelPlaces } {
   const places: BandLabelPlaces = {}
-  const drawn = referenceBands(spec).map((one) => {
+  const spans = referenceBands(spec).map((one) => {
     const top = clamp(y.position(one.high), box.y0, box.y1)
     const bottom = y.drawable(one.low) ? clamp(y.position(one.low), box.y0, box.y1) : box.y1
+    return { one, top, bottom }
+  })
+  // the boxes of the labels written so far, which a later label keeps clear of
+  const written: PlotBox[] = []
+  const drawn = spans.map(({ one, top, bottom }, index) => {
     if (!(bottom > top)) {
       return ''
     }
@@ -2413,42 +2485,78 @@ function referenceGroup(
     const wide = type.measure(label, type.small)
     // the middle of the label at a place: along an edge, `REFERENCE_EDGE` inside it, where the
     // band holds the line of the label with that room above and below it, else in the middle,
-    // which is all a lower band holds
+    // which is all a lower band holds; outside of the band `REFERENCE_EDGE` beyond its edge
     const middle = (top + bottom) / 2
     const edges = bottom - top >= type.small + 2 * REFERENCE_EDGE
     const rowOf = (place: BandLabelPlace): number =>
-      edges && place.endsWith('-top')
-        ? top + REFERENCE_EDGE + type.small / 2
-        : edges && place.endsWith('-bottom')
-          ? bottom - REFERENCE_EDGE - type.small / 2
-          : middle
-    const atRight = (place: BandLabelPlace): boolean => place.startsWith('right')
-    const startOf = (place: BandLabelPlace): number =>
-      atRight(place) ? box.x1 - REFERENCE_INSET - wide : box.x0 + REFERENCE_INSET
+      place.endsWith('-above')
+        ? top - REFERENCE_EDGE - type.small / 2
+        : place.endsWith('-below')
+          ? bottom + REFERENCE_EDGE + type.small / 2
+          : edges && place.endsWith('-top')
+            ? top + REFERENCE_EDGE + type.small / 2
+            : edges && place.endsWith('-bottom')
+              ? bottom - REFERENCE_EDGE - type.small / 2
+              : middle
+    const startOf = (place: BandLabelPlace): number => {
+      const column = bandLabelColumn(place)
+      return column === 'right'
+        ? box.x1 - REFERENCE_INSET - wide
+        : column === 'centre'
+          ? (box.x0 + box.x1) / 2 - wide / 2
+          : box.x0 + REFERENCE_INSET
+    }
+    // the other reference bands, which a label outside of its own band must keep a line clear of
+    const others = spans
+      .filter((_, other) => other !== index)
+      .filter((other) => other.bottom > other.top)
+      .map((other) => ({ x0: box.x0, y0: other.top, x1: box.x1, y1: other.bottom }))
     const place = chooseBandLabelPlace((candidate) => {
       const row = rowOf(candidate)
       const from = startOf(candidate)
-      return inkInside(spec, points, x, y, {
-        x0: from,
-        y0: row - type.small / 2,
-        x1: from + wide,
-        y1: row + type.small / 2,
-      })
+      const area = { x0: from, y0: row - type.small / 2, x1: from + wide, y1: row + type.small / 2 }
+      if (area.y0 < box.y0 || area.y1 > box.y1) {
+        return Number.POSITIVE_INFINITY
+      }
+      const reach = candidate.endsWith('-above')
+        ? { ...area, y0: area.y0 - type.small }
+        : candidate.endsWith('-below')
+          ? { ...area, y1: area.y1 + type.small }
+          : area
+      return (
+        inkInside(spec, points, x, y, {
+          x0: area.x0 - REFERENCE_CLEARANCE,
+          y0: area.y0 - REFERENCE_CLEARANCE,
+          x1: area.x1 + REFERENCE_CLEARANCE,
+          y1: area.y1 + REFERENCE_CLEARANCE,
+        }) +
+        others.reduce((sum, other) => sum + sharedArea(reach, other), 0) +
+        written.reduce((sum, other) => sum + sharedArea(area, other), 0)
+      )
     }, spec.bandLabelPlaces?.[one.label])
     places[one.label] = place
-    const right = atRight(place)
-    const written = text(label, {
+    const row = rowOf(place)
+    const from = startOf(place)
+    written.push({ x0: from, y0: row - type.small / 2, x1: from + wide, y1: row + type.small / 2 })
+    const column = bandLabelColumn(place)
+    const anchorX =
+      column === 'right'
+        ? box.x1 - REFERENCE_INSET
+        : column === 'centre'
+          ? (box.x0 + box.x1) / 2
+          : box.x0 + REFERENCE_INSET
+    const drawnLabel = text(label, {
       class: 'reference-label',
       'data-place': place,
       style:
         `fill:${token('fg-soft')};stroke:none;` +
         `font-size:${sizeToken('font-size-small', type.small)}`,
-      x: coord(Math.round(right ? box.x1 - REFERENCE_INSET : box.x0 + REFERENCE_INSET)),
-      y: coord(Math.round(rowOf(place))),
-      'text-anchor': right ? 'end' : 'start',
+      x: coord(Math.round(anchorX)),
+      y: coord(Math.round(row)),
+      'text-anchor': column === 'right' ? 'end' : column === 'centre' ? 'middle' : 'start',
       'dominant-baseline': 'central',
     })
-    return tag('g', { class: 'reference-band' }, rect + written)
+    return tag('g', { class: 'reference-band' }, rect + drawnLabel)
   })
   return { svg: drawn.join(''), places }
 }

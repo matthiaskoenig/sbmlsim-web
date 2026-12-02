@@ -3515,34 +3515,203 @@ describe('the place of the label of a reference band', () => {
     expect(labelOf(plotSvg(shaded)).place).toBe('left-top')
   })
 
-  it('takes the place of the least ink where no place is free', () => {
-    // a curve which zigzags across the whole band at the left, many strokes through every place
-    // there, and one which crosses it once, steeply, at the right
-    const x = [...Array.from({ length: 9 }, (_, index) => index * 0.05), 2.9, 2.95, 3]
-    const zigzag = x.map((at, index) => (at < 0.42 ? (index % 2 === 0 ? 0 : 20) : 0))
-    const steep = x.map((at) => (at < 2.9 ? Number.NaN : at < 2.95 ? 0 : 20))
-    const drawn = spec(2, { x, series: [series(1, zigzag), series(2, steep)], bands: [band] })
-    const label = labelOf(plotSvg(drawn))
-    expect(label.place).toMatch(/^right/)
-    expect(label.anchor).toBe('end')
+  /** The x of a curve which zigzags across the band at the left and crosses it once, steeply, at the right. */
+  const sides = [...Array.from({ length: 9 }, (_, index) => index * 0.05), 2.9, 2.95, 3]
+  /** The values of the zigzag at the left of `sides`, below the band elsewhere. */
+  const zigzag = sides.map((at, index) => (at < 0.42 ? (index % 2 === 0 ? 0 : 20) : 0))
+  /** The values of the steep crossing at the right of `sides`, nothing elsewhere. */
+  const steep = sides.map((at) => (at < 2.9 ? Number.NaN : at < 2.95 ? 0 : 20))
+  /** A flat curve at `value` over `sides`. */
+  const flat = (index: number, value: number): Series =>
+    series(
+      index,
+      sides.map(() => value),
+    )
+
+  it('writes the label in the centre of the band where curves run through both of its sides', () => {
+    const drawn = spec(2, {
+      x: sides,
+      series: [series(1, zigzag), series(2, steep)],
+      bands: [band],
+    })
+    const svg = plotSvg(drawn)
+    const label = labelOf(svg)
+    expect(label.place).toBe('centre')
+    expect(label.anchor).toBe('middle')
+    const { box } = plotGeometry(drawn)
+    const at = Number(/class="reference-label"[^>]* x="([\d.-]+)"/.exec(svg)?.[1])
+    expect(Math.abs(at - (box.x0 + box.x1) / 2)).toBeLessThanOrEqual(0.5)
+    const [top = 0, bottom = 0] = label.rect
+    expect(label.y).toBeCloseTo((top + bottom) / 2, -0.5)
   })
 
-  it('writes a band too low for its edges in its middle, wherever the label goes', () => {
-    // on an axis from 0 to 20 the band is about 9 px high, less than a line at each edge
-    const low = { low: 9.6, high: 10.4, label: 'Range' }
-    const label = labelOf(
+  it('moves the label to an edge of the centre where a curve runs through its middle too', () => {
+    const middle = labelOf(
       plotSvg(
-        spec(1, {
-          series: [series(1, [10, 10, 10, 10])],
-          bands: [low],
-          yEnds: { low: 0, high: 20 },
+        spec(3, {
+          x: sides,
+          series: [series(1, zigzag), series(2, steep), flat(3, 10)],
+          bands: [band],
         }),
       ),
     )
-    // every place is the middle of the band and crossed alike, so the label stays at the left
-    expect(label.place).toBe('left')
-    const [top = 0, bottom = 0] = label.rect
-    expect(Math.abs(label.y - (top + bottom) / 2)).toBeLessThanOrEqual(0.5)
+    expect(middle.place).toBe('centre-top')
+    expect(middle.anchor).toBe('middle')
+    const [top = 0, bottom = 0] = middle.rect
+    expect(middle.y - 11 / 2).toBeGreaterThanOrEqual(top)
+    expect(middle.y).toBeLessThan((top + bottom) / 2)
+    const both = labelOf(
+      plotSvg(
+        spec(4, {
+          x: sides,
+          series: [series(1, zigzag), series(2, steep), flat(3, 10), flat(4, 14.5)],
+          bands: [band],
+        }),
+      ),
+    )
+    expect(both.place).toBe('centre-bottom')
+    expect(both.y + 11 / 2).toBeLessThanOrEqual(bottom)
+    expect(both.y).toBeGreaterThan((top + bottom) / 2)
+  })
+
+  /** A band too low for its edges on an axis from 0 to 20: about 9 px high, less than a line. */
+  const low = { low: 9.6, high: 10.4, label: 'Range' }
+  const ends = { low: 0, high: 20 }
+
+  /**
+   * Get the value whose pixel is `pixels` above (negative: below) the pixel of `value`.
+   *
+   * @param count the number of curves of the figure, whose legend the plot box depends on
+   * @param value the value
+   * @param pixels the pixels
+   */
+  function shifted(count: number, value: number, pixels: number): number {
+    const { yAt } = plotGeometry(spec(count, { x: sides, bands: [low], yEnds: ends }))
+    return value + (pixels * (20 - 0)) / (yAt(0) - yAt(20))
+  }
+
+  it('writes the label just above the band where no place inside it is free', () => {
+    // a curve through the band, which is too low for its edges, crosses every place inside it
+    const drawn = spec(1, { series: [series(1, [10, 10, 10, 10])], bands: [low], yEnds: ends })
+    const label = labelOf(plotSvg(drawn))
+    expect(label.place).toBe('left-above')
+    expect(label.anchor).toBe('start')
+    // outside of the band, the room of an edge above it, and inside the plot
+    const [top = 0] = label.rect
+    expect(label.y + 11 / 2).toBeLessThanOrEqual(top - 3 + 0.5)
+    expect(label.y + 11 / 2).toBeGreaterThanOrEqual(top - 3 - 0.5)
+    expect(label.y - 11 / 2).toBeGreaterThanOrEqual(plotGeometry(drawn).box.y0)
+    // the band of the curve, its middle well inside the band, is no reason to leave it
+    const free = spec(1, { series: [series(1, [0, 0, 0, 0])], bands: [low], yEnds: ends })
+    expect(labelOf(plotSvg(free)).place).toBe('left')
+  })
+
+  it('writes the label at the centre or the right above the band where its left is crossed', () => {
+    // a curve which zigzags through the band and the row above it at the left
+    const crossed = spec(2, {
+      x: sides,
+      series: [flat(1, 10), series(2, zigzag)],
+      bands: [low],
+      yEnds: ends,
+    })
+    expect(labelOf(plotSvg(crossed)).place).toBe('centre-above')
+    expect(labelOf(plotSvg(crossed)).anchor).toBe('middle')
+  })
+
+  it('writes the label just below the band where the row above it is drawn through', () => {
+    const through = spec(1, { series: [series(1, [10, 10, 10, 10])], bands: [low], yEnds: ends })
+    const above = shifted(2, 10.4, 3 + 11 / 2)
+    const drawn = {
+      ...through,
+      series: [series(1, [10, 10, 10, 10]), series(2, [above, above, above, above])],
+    }
+    const label = labelOf(plotSvg(drawn))
+    expect(label.place).toBe('left-below')
+    const [, bottom = 0] = label.rect
+    expect(label.y - 11 / 2).toBeGreaterThanOrEqual(bottom + 3 - 0.5)
+    expect(label.y - 11 / 2).toBeLessThanOrEqual(bottom + 3 + 0.5)
+  })
+
+  it('never writes the label outside of the plot', () => {
+    // a band which reaches the top of the plot has no room above it, so the label goes below
+    const top = { low: 19.6, high: 20, label: 'Range' }
+    const drawn = spec(1, {
+      series: [series(1, [19.8, 19.8, 19.8, 19.8])],
+      bands: [top],
+      yEnds: ends,
+    })
+    const label = labelOf(plotSvg(drawn))
+    expect(label.place).toBe('left-below')
+    expect(label.y - 11 / 2).toBeGreaterThanOrEqual(plotGeometry(drawn).box.y0)
+    // and one which reaches its bottom as well has no room below it: the least ink inside it
+    const whole = { low: 0, high: 20, label: 'Range' }
+    const covered = spec(1, {
+      x: sides,
+      series: [series(1, zigzag), series(2, steep), flat(3, 10), flat(4, 19.5), flat(5, 0.5)],
+      bands: [whole],
+      yEnds: ends,
+    })
+    const inside = labelOf(plotSvg(covered))
+    expect(inside.place).not.toMatch(/-(above|below)$/)
+    const { box } = plotGeometry(covered)
+    expect(inside.y - 11 / 2).toBeGreaterThanOrEqual(box.y0)
+    expect(inside.y + 11 / 2).toBeLessThanOrEqual(box.y1)
+  })
+
+  it('takes the place of the least ink where no place inside or outside of the band is free', () => {
+    // flat curves through the band and the rows above and below it cross every place alike, and
+    // a zigzag at the left adds to the places there: the first of the least, the right inside
+    const above = shifted(4, 10.4, 3 + 11 / 2)
+    const below = shifted(4, 9.6, -(3 + 11 / 2))
+    const drawn = spec(4, {
+      x: sides,
+      series: [flat(1, 10), flat(2, above), flat(3, below), series(4, zigzag)],
+      bands: [low],
+      yEnds: ends,
+    })
+    const label = labelOf(plotSvg(drawn))
+    expect(label.place).toBe('right')
+    expect(label.anchor).toBe('end')
+  })
+
+  it('keeps a line clear of another reference band outside of its own band', () => {
+    // a second band just above the low one, its lower end within a line of the row above it
+    const through = spec(1, { series: [series(1, [10, 10, 10, 10])], bands: [low], yEnds: ends })
+    const near = shifted(1, 10.4, 3 + 11 + 4)
+    const other = { low: near, high: near + 2, label: 'Other' }
+    const drawn = { ...through, bands: [low, other] }
+    expect(labelOf(plotSvg(drawn)).place).toBe('left-below')
+    expect(plotFigure(drawn).bandLabelPlaces).toEqual({ Range: 'left-below', Other: 'left' })
+    // with the other band far above it, the row above is free
+    const far = { low: 17, high: 19, label: 'Other' }
+    expect(labelOf(plotSvg({ ...through, bands: [low, far] })).place).toBe('left-above')
+  })
+
+  it('keeps the label of a band clear of the label of a band written before it', () => {
+    // two low bands, each crossed by a curve, the row above the first drawn through: the first
+    // writes its label below itself, into the gap above the second, which is a little more than
+    // a line wider than the reach of a label, so the second would write its label over it at the
+    // left and writes it in the centre above itself instead
+    const through = spec(1, { series: [series(1, [10, 10, 10, 10])], bands: [low], yEnds: ends })
+    const above = shifted(3, 10.4, 3 + 11 / 2)
+    const high = shifted(3, 9.6, -(3 + 11 + 11 + 1.5))
+    const second = { low: high - 0.8, high, label: 'Second' }
+    const drawn = {
+      ...through,
+      series: [
+        series(1, [10, 10, 10, 10]),
+        series(2, [above, above, above, above]),
+        series(3, Array(4).fill(high - 0.4) as number[]),
+      ],
+      bands: [low, second],
+    }
+    expect(plotFigure(drawn).bandLabelPlaces).toEqual({
+      Range: 'left-below',
+      Second: 'centre-above',
+    })
+    // without the first label in the gap, the second writes its label above itself
+    const alone = { ...drawn, bands: [second] }
+    expect(plotFigure(alone).bandLabelPlaces).toEqual({ Second: 'left-above' })
   })
 
   it('keeps the place of before while it is free, and gives it up for a free one', () => {
@@ -3574,24 +3743,58 @@ describe('the place of the label of a reference band', () => {
 
     it('takes the first free place, else the place of the least ink', () => {
       expect(chooseBandLabelPlace(inks({ left: 3, 'left-top': 2 }))).toBe('left-bottom')
-      const busy = {
-        left: 5,
-        'left-top': 3,
-        'left-bottom': 3,
-        right: 2,
-        'right-top': 9,
-        'right-bottom': 2,
-      }
-      expect(chooseBandLabelPlace(inks(busy))).toBe('right')
+      const busy = Object.fromEntries(BAND_LABEL_PLACES.map((place) => [place, 5]))
+      expect(chooseBandLabelPlace(inks({ ...busy, right: 2, 'right-bottom': 2 }))).toBe('right')
+      // the least ink outside of the band, where every place is drawn through
+      expect(chooseBandLabelPlace(inks({ ...busy, 'centre-below': 1 }))).toBe('centre-below')
+      // a tie between a place inside and one outside goes to the one inside
+      expect(chooseBandLabelPlace(inks({ ...busy, 'centre-top': 1, 'left-above': 1 }))).toBe(
+        'centre-top',
+      )
     })
 
-    it('asks for the ink of the places in their order and stops at a free one', () => {
-      const asked: BandLabelPlace[] = []
-      chooseBandLabelPlace((place) => {
-        asked.push(place)
-        return place === 'left-bottom' ? 0 : 1
-      })
-      expect(asked).toEqual(['left', 'left-top', 'left-bottom'])
+    it('orders the places inside the band before the ones above and then below it', () => {
+      expect(BAND_LABEL_PLACES).toEqual([
+        'left',
+        'left-top',
+        'left-bottom',
+        'right',
+        'right-top',
+        'right-bottom',
+        'centre',
+        'centre-top',
+        'centre-bottom',
+        'left-above',
+        'centre-above',
+        'right-above',
+        'left-below',
+        'centre-below',
+        'right-below',
+      ])
+    })
+
+    it('goes outside of the band only where no place inside it is free, above before below', () => {
+      const inside = BAND_LABEL_PLACES.filter((place) => !/-(above|below)$/.test(place))
+      const crossed = Object.fromEntries(inside.map((place) => [place, 1]))
+      expect(chooseBandLabelPlace(inks(crossed))).toBe('left-above')
+      expect(chooseBandLabelPlace(inks({ ...crossed, 'centre-top': 0 }))).toBe('centre-top')
+      const aboveCrossed = { ...crossed, 'left-above': 1, 'centre-above': 1, 'right-above': 1 }
+      expect(chooseBandLabelPlace(inks(aboveCrossed))).toBe('left-below')
+      expect(chooseBandLabelPlace(inks({ ...aboveCrossed, 'left-below': 2 }))).toBe('centre-below')
+    })
+
+    it('never takes a place of infinite ink, where the label would leave the plot', () => {
+      const busy = Object.fromEntries(BAND_LABEL_PLACES.map((place) => [place, 5]))
+      const off = {
+        ...busy,
+        'left-above': Infinity,
+        'centre-above': Infinity,
+        'right-above': Infinity,
+      }
+      expect(chooseBandLabelPlace(inks({ ...off, 'left-below': 0 }))).toBe('left-below')
+      expect(chooseBandLabelPlace(inks(off))).toBe('left')
+      // a place of before which the label can no longer be written at is as none
+      expect(chooseBandLabelPlace(inks({ ...off, right: 1 }), 'left-above')).toBe('right')
     })
 
     it('keeps the place of before unless it is drawn through and another is free', () => {
@@ -3606,6 +3809,12 @@ describe('the place of the label of a reference band', () => {
       expect(chooseBandLabelPlace(everywhere, 'right')).toBe('right')
       // a place of before which is no place is as none
       expect(chooseBandLabelPlace(everywhere, 'middle' as BandLabelPlace)).toBe('left')
+      // a place outside of the band is kept while it is free, though one inside is free too
+      expect(chooseBandLabelPlace(inks({}), 'left-below')).toBe('left-below')
+      // and given up for the first free place, inside the band before outside of it
+      expect(chooseBandLabelPlace(inks({ 'left-below': 1, left: 1 }), 'left-below')).toBe(
+        'left-top',
+      )
     })
   })
 })
