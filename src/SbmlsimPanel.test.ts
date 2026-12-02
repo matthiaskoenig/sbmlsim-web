@@ -3374,17 +3374,28 @@ describe('the named stops of a range knob', () => {
     move(control(element, 'knobB'), '0.4', 'input')
     await nextTick()
     expect(stops(element).value).toBe('custom')
-    expect(control(element, 'knobB').getAttribute('aria-valuetext')).toBeNull()
+    // off a stop the slider says its value as the readout writes it
+    expect(control(element, 'knobB').getAttribute('aria-valuetext')).toBe('0.4')
     const custom = [...stops(element).options].find((one) => one.value === 'custom')
     expect(custom?.textContent.trim()).toBe('custom')
     expect(custom?.disabled).toBe(true)
     move(control(element, 'knobB'), '0.2', 'input')
     await nextTick()
     expect(stops(element).value).toBe('0.2')
-    // the slider says the stop it is at to a screen reader, and nothing more off one
+    // the slider says the stop it is at to a screen reader
     expect(control(element, 'knobB').getAttribute('aria-valuetext')).toBe('0.2, low')
     // the entry is there only while the value is no stop
     expect([...stops(element).options].map((one) => one.value)).toEqual(['1', '0.6', '0.2'])
+  })
+
+  it('says the value of a slider as its readout writes it, not every digit of the input', async () => {
+    const element = await started()
+    move(control(element, 'knobB'), '0.53764008888886', 'input')
+    await nextTick()
+    const slider = control(element, 'knobB')
+    const readout = slider.parentElement?.querySelector('.knob-value')?.textContent.trim() ?? ''
+    expect(slider.getAttribute('aria-valuetext')).toBe(readout)
+    expect(readout.length).toBeLessThanOrEqual(6)
   })
 
   it('draws a range knob without stops as it always did', async () => {

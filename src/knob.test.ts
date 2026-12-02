@@ -9,6 +9,9 @@ import {
   knobValueText,
   nearestValue,
   rangeStep,
+  readoutChars,
+  readoutText,
+  shortNumber,
   snapValue,
   stopsOf,
   validValue,
@@ -214,5 +217,47 @@ describe('the description of a shared control', () => {
     expect(drivesText(['liver', 'kidney', 'heart', 'lung'], 10)).toBe(
       'Sets liver, kidney, heart and 1 other plot',
     )
+  })
+})
+
+describe('the width of the readout of a range knob', () => {
+  it('holds every value of the bounds at its longest, whatever value is shown', () => {
+    // a warm ischemia time of 0 to 60 min, which an example sets to 21.17 min
+    const wit = clearance({ min: 0, max: 60, default: 31, choices: [] })
+    const chars = readoutChars(wit, 4)
+    for (const value of [0, 3, 21, 21.17, 31, 59.99, 60, 0.5, 0.1234]) {
+      expect(shortNumber(value, 4).length).toBeLessThanOrEqual(chars)
+    }
+  })
+
+  it('counts the sign of a negative range and the digits of a small one', () => {
+    const negative = clearance({ min: -40, max: 40, default: 0, choices: [] })
+    expect(readoutChars(negative, 4)).toBeGreaterThanOrEqual('-11.11'.length)
+    // a tiny value is written in exponent form, so its readout is short and bounded
+    const small = clearance({ min: 0.6e-5, max: 2.4e-5, default: 1.2e-5, choices: [] })
+    expect(readoutText(1.2e-5, 4)).toBe('1.2e-5')
+    expect(readoutChars(small, 4)).toBe('1.111e-6'.length)
+  })
+
+  it('writes the values of the readout to four digits, in exponent form when tiny or huge', () => {
+    expect(readoutText(21.1749, 4)).toBe('21.17')
+    expect(readoutText(0.00123456, 4)).toBe('0.001235')
+    expect(readoutText(0.000123456, 4)).toBe('1.235e-4')
+    expect(readoutText(123456, 4)).toBe('1.235e+5')
+    expect(readoutText(0, 4)).toBe('0')
+    expect(readoutText(Number.NaN, 4)).toBe('')
+  })
+
+  it('holds a value an example sets in a decade the ladder does not reach', () => {
+    // a knob of 0 to 100 has rungs of 1; an example at 0.1234 is reserved for
+    const knob = clearance({ min: 0, max: 100, default: 50, choices: [] })
+    expect(readoutChars(knob, 4)).toBeLessThan('0.1234'.length)
+    expect(readoutChars(knob, 4, [0.1234])).toBe('0.1234'.length)
+  })
+
+  it('reserves the longest text of four significant digits and no more', () => {
+    // the ladder is whole numbers, but an example may set 123.4 ml, the longest of the bounds
+    const volume = clearance({ min: 100, max: 1000, default: 480, choices: [] })
+    expect(readoutChars(volume, 4)).toBe('123.4'.length)
   })
 })

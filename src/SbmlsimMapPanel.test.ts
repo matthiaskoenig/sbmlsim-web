@@ -351,6 +351,44 @@ describe('the map panel', () => {
     expect(drawn.filter((one) => one === MISSING)).toHaveLength(1)
   })
 
+  /** Lay the figure of a map panel out as wide as given. */
+  function laidOut(width: number): void {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return new DOMRect(0, 0, this.classList.contains('figure') ? width : 0, 0)
+    })
+  }
+
+  it('draws its maps in one row and the card of a zone only once one is picked when compact', async () => {
+    laidOut(1000)
+    const element = await part(MAP_TAG, 'lobule', undefined, { compact: '' })
+    // the maps of its two readouts at most 300px each, a row of them, and the card of a zone,
+    // once a reader picks one, beside them in the room they leave
+    const svg = root(element).querySelector('.maps svg')
+    expect(Number(svg?.getAttribute('width'))).toBe(600)
+    expect(root(element).querySelector('.figure')?.classList.contains('beside')).toBe(true)
+    const plot = root(element).querySelector<HTMLElement>('.zone-plot')
+    expect(plot?.style.display).toBe('none')
+    expect(root(element).querySelector('.zone-line')?.textContent).toContain('Select a zone')
+    await clickZone(element, 'z3')
+    expect(plot?.style.display).toBe('')
+    expect(root(element).querySelector('.zone-line')).toBeNull()
+    expect(root(element).querySelector('.provenance')).toBeNull()
+    vi.restoreAllMocks()
+    // a panel which is no card of a wall keeps the card of a zone and the line of its run
+    const plain = await part(MAP_TAG, 'lobule')
+    expect(root(plain).querySelector('.figure')?.classList.contains('beside')).toBe(false)
+    expect(root(plain).querySelector<HTMLElement>('.zone-plot')?.style.display).toBe('')
+    expect(root(plain).querySelector('.provenance')).not.toBeNull()
+  })
+
+  it('puts the card of a zone below maps which leave no room beside them', async () => {
+    laidOut(700)
+    const element = await part(MAP_TAG, 'lobule', undefined, { compact: '' })
+    expect(root(element).querySelector('.figure')?.classList.contains('beside')).toBe(false)
+  })
+
   it('keeps the room of its figure before its declaration is read', async () => {
     holdingDeclaration = true
     const element = await part(MAP_TAG, 'lobule')
@@ -551,7 +589,13 @@ describe('a map of a scan of the page', () => {
     expect(fills(element, 'o2')).toEqual(
       expectedFills('o2', 10, 2, Math.min(...all), Math.max(...all)),
     )
-    expect(root(element).querySelector('.scan-at')?.textContent).toBe('2 ml/min')
+    // the select of the value the maps show, beside their time
+    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
+    expect(shown?.value).toBe('2')
+    expect([...(shown?.options ?? [])].map((one) => one.textContent.trim())).toEqual([
+      '0.5 ml/min',
+      '2 ml/min',
+    ])
     await clickZone(element, 'z3')
     const zone = root(element).querySelector('.zone-plot')
     for (const index of [0, 1]) {
@@ -561,7 +605,42 @@ describe('a map of a scan of the page', () => {
     element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
     await settled()
     expect(simulations).toHaveLength(1)
-    expect(root(element).querySelector('.scan-at')?.textContent).toBe('0.5 ml/min')
+    expect(shown?.value).toBe('0.5')
+  })
+
+  it('keeps the room of the select of a scan while none is on, on a page which declares one', async () => {
+    const plain = await part(MAP_TAG, 'lobule')
+    expect(root(plain).querySelector('.scan-at')).toBeNull()
+    const element = await part(MAP_TAG, 'lobule')
+    ;(element as unknown as { scanTexts: string[] }).scanTexts = ['0.5 ml/min', '2 ml/min']
+    await settled()
+    const kept = root(element).querySelector('.scan-at.kept')
+    expect(kept?.getAttribute('aria-hidden')).toBe('true')
+    expect(kept?.querySelector('select')?.disabled).toBe(true)
+    // as wide as the longest text of a value of a scan of the page, laid out unseen under it
+    expect(
+      [...(kept?.querySelectorAll('.scan-at-sizer') ?? [])].map((one) => one.textContent),
+    ).toEqual(['0.5 ml/min', '2 ml/min'])
+  })
+
+  it('shows the value a reader picks beside the time at once, and says it to its page', async () => {
+    const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
+    const said: unknown[] = []
+    element.addEventListener('sbmlsim-scan-show', (event) => {
+      said.push((event as CustomEvent<{ value: number }>).detail.value)
+    })
+    const before = fills(element, 'o2')
+    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
+    if (shown === null) {
+      throw new Error('no select of the value the maps show')
+    }
+    shown.value = '0.5'
+    shown.dispatchEvent(new Event('change'))
+    await settled()
+    expect(said).toEqual([0.5])
+    expect(fills(element, 'o2')).not.toEqual(before)
+    // from the runs it has
+    expect(simulations).toHaveLength(1)
   })
 })
 
@@ -572,6 +651,19 @@ describe('the live figure', () => {
     // the study data of the experiment, which no simulation draws
     expect(root(element).querySelector('[data-element="e6"]')).not.toBeNull()
     expect(root(element).querySelector('[data-element="e0"] path')?.getAttribute('d')).toBeTruthy()
+  })
+
+  it('says the columns of plots of its declaration to its page', async () => {
+    const said: unknown[] = []
+    const hear = (event: Event): void => {
+      said.push((event as CustomEvent<unknown>).detail)
+    }
+    document.addEventListener('sbmlsim-layout', hear)
+    await part(LIVE_TAG, 'flow_figure')
+    document.removeEventListener('sbmlsim-layout', hear)
+    const columns = (LIVE.spec as { grid?: { columns?: number } }).grid?.columns ?? 1
+    expect(said).toEqual([{ panel: 'flow_figure', columns }])
+    expect(columns).toBe(2)
   })
 
   it('a live figure updates its bound curves after a knob change', async () => {

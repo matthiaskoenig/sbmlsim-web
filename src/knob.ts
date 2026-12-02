@@ -211,6 +211,74 @@ function declaredPoints(axis: PanelAxis): number[] {
   return [low, high, axis.default, ...stops].filter((value) => value >= low && value <= high)
 }
 
+/** The magnitudes from which on the readout of a knob writes a value in exponent form. */
+const READOUT_SMALL = 1e-3
+const READOUT_LARGE = 1e5
+
+/**
+ * Write the value of a range knob as the readout beside its slider shows it: to `digits`
+ * significant digits (`shortNumber`), and in exponent form below `READOUT_SMALL` and from
+ * `READOUT_LARGE` on, `1.2e-5` and not `0.000012`, so a readout is never longer than the digits,
+ * a point, a sign and an exponent of two digits.
+ *
+ * @param value the value
+ * @param digits the significant digits
+ * @returns the text, empty for a value which is no finite number
+ */
+export function readoutText(value: number, digits: number): string {
+  if (!Number.isFinite(value)) {
+    return ''
+  }
+  const rounded = Number(value.toPrecision(digits))
+  const size = Math.abs(rounded)
+  return size !== 0 && (size < READOUT_SMALL || size >= READOUT_LARGE)
+    ? rounded.toExponential()
+    : String(rounded)
+}
+
+/**
+ * Get the characters the readout of the value of a range knob reserves: the longest text it can
+ * show, so the readout keeps one width and the slider beside it never narrows as the value moves.
+ *
+ * The readout writes a value to `digits` significant digits (`readoutText`) without a unit, which
+ * the label of the knob names; a value of any magnitude takes at most the digits, a point, a sign
+ * and an exponent. The values it shows are the rungs of the ladder of the slider, the declared
+ * values and the values the examples of a page set (`more`): every decade of those values is
+ * counted at its longest, all of its digits significant (`1.111` for a value between 1 and 10 at
+ * four digits), with the sign of a negative value, so a value of those decades a host sets fits
+ * as well. A value of a decade none of them reaches, e.g. 0.001234 on a knob of 0 to 100 whose
+ * first rung is 1, may be longer: the readout then grows (its width is a least width).
+ *
+ * @param axis the knob, of the kind `range`
+ * @param digits the significant digits of the readout
+ * @param more other values the knob is set to, e.g. by the examples of a page
+ * @returns the characters, at least 1
+ */
+export function readoutChars(axis: PanelAxis, digits: number, more: number[] = []): number {
+  const low = axis.min ?? 0
+  const high = axis.max ?? 0
+  const values = [...declaredPoints(axis), ...more]
+  if (high > low) {
+    const step = rangeStep(axis)
+    for (let rung = 0; low + rung * step < high; rung += 1) {
+      values.push(tidy(low + rung * step))
+    }
+  }
+  let longest = 1
+  for (const value of values) {
+    if (!Number.isFinite(value)) {
+      continue
+    }
+    longest = Math.max(longest, readoutText(value, digits).length)
+    if (value !== 0) {
+      const decade = Math.floor(Math.log10(Math.abs(value)))
+      const full = Number(`1.${'1'.repeat(Math.max(0, digits - 1))}e${String(decade)}`)
+      longest = Math.max(longest, readoutText(Math.sign(value) * full, digits).length)
+    }
+  }
+  return longest
+}
+
 /**
  * Get the value of a range knob nearest a value of its slider.
  *

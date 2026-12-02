@@ -258,6 +258,17 @@ describe('the contracts', () => {
     expect(data.series[0]?.unit).toBe(answer.units.curveB)
     expect(data.series[0]?.x_unit).toBe(answer.units.x)
   })
+
+  it('selects the rows of a series without a value in a column by null', () => {
+    const series = declaration.data[0]
+    if (series === undefined) {
+      throw new Error('the declaration has no series')
+    }
+    // a series of the rows which carry no individual: TypeScript checks that the selection takes
+    // null for a column, as sbmlsim writes it
+    const missing: PanelDeclaration['data'][number] = { ...series, sel: { individual: null } }
+    expect(missing.sel).toEqual({ individual: null })
+  })
 })
 
 describe('the bindings of a live figure', () => {

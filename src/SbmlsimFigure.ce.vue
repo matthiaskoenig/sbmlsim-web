@@ -97,6 +97,9 @@ const ELEMENT = 'data-element'
 /** The class of the transparent box of a group which is a control, which takes its clicks. */
 const HIT = 'k-hit'
 
+/** The value beside a region of the knob the page scans, as its control says it. */
+const SCANNED = 'scanned'
+
 /** The class of the text of the value of a knob beside its region. */
 const VALUE = 'k-value'
 
@@ -120,6 +123,11 @@ const props = defineProps({
   knobs: { type: Array as PropType<PanelAxis[]>, default: () => [] },
   /** The values of those knobs, by their ids; the default of a knob without one. */
   settings: { type: Object as PropType<Record<string, number>>, default: () => ({}) },
+  /**
+   * The id of the knob the page scans, empty for none: its controls take no movement and its
+   * value beside a region says that it is scanned, since the panels draw every value of the scan.
+   */
+  scanned: { type: String, default: '' },
 })
 
 const host = useHost()
@@ -535,7 +543,7 @@ function printValues(): void {
     text.setAttribute('text-anchor', 'middle')
     text.setAttribute('font-size', String(size))
     text.setAttribute('data-knob', axis.id)
-    text.textContent = knobValueText(axis, knobValue(axis))
+    text.textContent = axis.id === props.scanned ? SCANNED : knobValueText(axis, knobValue(axis))
     const parent = found.localName === 'g' ? found : (found.parentNode as Element | null)
     parent?.appendChild(text)
   }
@@ -658,13 +666,22 @@ function shrink(): void {
  * A click which opens no panel enlarges the drawing, and closes it where it is
  * enlarged already; a click on a control reports its path and leaves the
  * drawing in the figure of the page. A click of a pointer on a preview, a
- * drawing on a phone, enlarges it wherever it lands.
+ * drawing on a phone, enlarges it wherever it lands, except on a region of
+ * knobs, whose sheet it opens at once: the controls of a knob are read in the
+ * sheet whatever the size of the drawing, so the reader slides them with one
+ * tap and not two.
  *
  * @param event the click
  */
 function click(event: MouseEvent): void {
   if (!enlarged.value && event.detail > 0) {
     measure()
+    const target = event.target instanceof Element ? event.target : null
+    const knobs = preview.value ? regionOf(target, regionKnobs.value) : null
+    if (knobs !== null) {
+      openKnobsOf(knobs.key, knobs.element)
+      return
+    }
     if (preview.value) {
       const box = drawing.value?.querySelector('svg')?.getBoundingClientRect()
       aim.value =
@@ -916,7 +933,7 @@ watch(
 )
 
 // the values beside the regions follow every movement of a knob
-watch(() => props.settings, printValues, { flush: 'post' })
+watch(() => [props.settings, props.scanned] as const, printValues, { flush: 'post' })
 
 // a figure taken away or replaced closes the knobs of a region
 watch(
@@ -1101,6 +1118,7 @@ onBeforeUnmount(() => {
           :key="axis.id"
           :axis="axis"
           :value="knobValue(axis)"
+          :scanned="axis.id === props.scanned"
           @input="moveKnob(axis, $event, false)"
           @change="moveKnob(axis, $event, true)"
         />
@@ -1151,6 +1169,7 @@ onBeforeUnmount(() => {
           :key="axis.id"
           :axis="axis"
           :value="knobValue(axis)"
+          :scanned="axis.id === props.scanned"
           @input="moveKnob(axis, $event, false)"
           @change="moveKnob(axis, $event, true)"
         />

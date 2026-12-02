@@ -81,6 +81,37 @@
   min-width: 0;
 }
 
+/* a compact map panel: the maps and their slider in the first column, as wide as the maps
+   (`mapsWidth` of the script, written on the element), and the card of a zone beside them where
+   it has room, else below them */
+.figure.beside {
+  display: grid;
+  grid-template-areas:
+    'maps zone'
+    'time zone';
+  grid-template-rows: auto 1fr;
+  gap: 10px 24px;
+  align-items: start;
+}
+
+.figure.beside > .maps {
+  grid-area: maps;
+}
+
+.figure.beside > .time {
+  grid-area: time;
+}
+
+.figure.beside > .zone {
+  grid-area: zone;
+}
+
+/* the hint of a zone of a compact panel, one line in the type of the time row */
+.zone-line {
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+}
+
 /* the page of a live figure, white in either scheme */
 .paper {
   box-sizing: border-box;
@@ -206,7 +237,8 @@
   font-size: var(--_font-size-small);
 }
 
-.speed select {
+.speed select,
+.scan-at select {
   height: var(--_control-height);
   border: 1px solid var(--_line);
   border-radius: 6px;
@@ -227,12 +259,48 @@
   order: 3;
 }
 
-/* the value of the scan of the page the maps show, beside their time */
+/* the value of the scan of the page the maps show, beside their time: a select labelled as the
+   speed is, or the text of a scan of one value */
 .scan-at {
+  display: inline-flex;
   flex: none;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
   color: var(--_fg-soft);
   font-size: var(--_font-size-small);
   white-space: nowrap;
+}
+
+/* the select has one width whatever its values say, so its room is the room it keeps */
+/* the select is as wide as the longest text of a value of a scan of the page, the widest of the
+   texts laid out under it unseen, so its room is the room it keeps for any scan */
+.scan-at-box {
+  display: inline-grid;
+}
+
+.scan-at-box > * {
+  grid-area: 1 / 1;
+}
+
+.scan-at-box select {
+  width: 100%;
+  min-width: 0;
+}
+
+.scan-at-sizer {
+  box-sizing: border-box;
+  height: 0;
+  overflow: hidden;
+  padding: 0 28px 0 8px;
+  font-size: var(--_font-size);
+  white-space: nowrap;
+  visibility: hidden;
+}
+
+/* the room of the select of a page which declares a scan, while none is on */
+.scan-at.kept {
+  visibility: hidden;
 }
 
 .narrow .now {

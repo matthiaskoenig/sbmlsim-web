@@ -62,8 +62,10 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       // the legend of the page names the stages with their values
       const chips = shell(page).locator('.scan-legend:not(.hidden) .scan-chip')
       await expect(chips).toHaveText(['impaired', 'mildly impaired', 'normal'])
-      // nothing of the card moves or grows when the scan is switched on
-      expect(await cardBox(page)).toEqual(before)
+      // nothing of the card moves or grows when the scan is switched on: the line of the legend
+      // said what a scan does while it was off
+      const on = await cardBox(page)
+      expect(on).toEqual(before)
       // the control of the renal function takes no movement while it is scanned
       await expect(shell(page).getByRole('combobox', { name: 'renal function' })).toBeDisabled()
       // another knob stays live: the dose runs the scan again, a grid of the values
@@ -82,7 +84,8 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await chips.nth(1).click()
       await expect(scanLines(plasma)).toHaveCount(4)
       await expect(scanLines(urine)).toHaveCount(2)
-      expect(await cardBox(page)).toEqual(before)
+      // a value switched off moves nothing of the card
+      expect(await cardBox(page)).toEqual(on)
       expect(await scrollsSideways(page)).toBe(false)
       expect(
         await smallestText(shell(page).locator('[part="settings-scan"]')),
@@ -91,6 +94,9 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await select.selectOption('')
       await expect(scanLines(plasma)).toHaveCount(0)
       await expect(plasma.locator('path.curve')).toHaveCount(2)
+      // and the card is as it was, without a chip
+      expect(await cardBox(page)).toEqual(before)
+      await expect(shell(page).locator('.scan-chip:visible')).toHaveCount(0)
     })
 
     test('shows a map at one value of the scan and its zone at every value', async ({ page }) => {
@@ -107,14 +113,15 @@ for (const [device, width] of Object.entries(WIDTHS)) {
         }
       })
       await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
-      await expect(map.locator('.scan-at')).toHaveText('0.5 ml/min')
+      // the select of the value the maps show, in the time row of the map
+      await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('0.5')
       const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
       await expect(scanLines(zones)).toHaveCount(9)
       expect(mapRuns).toHaveLength(1)
       expect(JSON.parse(mapRuns[0] ?? '{}')).toMatchObject({ grid: { flow: [0.5, 1, 2] } })
       // the maps show another value of the same runs, without a request
       await shell(page).getByRole('combobox', { name: 'maps at' }).selectOption('2')
-      await expect(map.locator('.scan-at')).toHaveText('2 ml/min')
+      await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('2')
       expect(mapRuns).toHaveLength(1)
       // a zone draws its curves at every value of the scan
       await map.locator('[data-element="o2-map"] [data-polygon="z12"]').focus()
@@ -143,6 +150,11 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
       await expect(scanLines(zones)).toHaveCount(36)
       expect(await cardBox(page)).toEqual(before)
+      // a scan of another knob lays its legend into the same cell: the card does not change
+      const bar12 = await cardBox(page)
+      await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
+      await expect(shell(page).locator('.scan-legend:not(.hidden) .scan-chip')).toHaveCount(3)
+      expect(await cardBox(page)).toEqual(bar12)
       expect(await scrollsSideways(page)).toBe(false)
       expect(
         await smallestText(shell(page).locator('[part="settings-scan"]')),

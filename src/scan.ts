@@ -94,6 +94,23 @@ export function scanLabel(axis: PanelAxis, value: number): string {
 }
 
 /**
+ * Write a value of a scan as a chip of the legend of the page shows it: a named value (a choice or
+ * a named stop) is its label, any other value its number alone, without the unit, which the select
+ * of the scan names (`knob [unit]`), so a row of chips is short enough for the line of a phone. Its
+ * title, and the select of the value a map shows, keep the text of `scanLabel`.
+ *
+ * @param axis the knob of the scan
+ * @param value the value
+ * @returns the text of the chip
+ */
+export function scanChipText(axis: PanelAxis, value: number): string {
+  const named = knobValueText(axis, value, SCAN_DIGITS)
+  const number = shortNumber(value, SCAN_DIGITS)
+  const unit = axis.unit === null || NO_UNITS.has(axis.unit.trim()) ? '' : axis.unit
+  return named === number || named === `${number} ${unit}` ? number : named
+}
+
+/**
  * Get the scan a panel is given of a scan of a page and the values which are on.
  *
  * @param declared the scan of the page, with every value it runs

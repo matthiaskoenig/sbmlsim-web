@@ -202,8 +202,11 @@ export interface PanelDataDeclaration {
   y: string
   /** The column of the error of the values, `null` for a series without one. */
   yerr: string | null
-  /** The rows of the dataset the series is, `null` for every row of it. */
-  sel: Record<string, string> | null
+  /**
+   * The rows of the dataset the series is, by the value of a column of each, `null` for every row
+   * of it; the value `null` of a column selects the rows without a value there.
+   */
+  sel: Record<string, string | null> | null
   /**
    * The state of the knobs the series was measured under, the value of every
    * knob it names, `null` for a series which was measured under none of them.
@@ -830,6 +833,12 @@ export interface PanelSummary {
    * (`figure`).
    */
   kind: PartKind
+  /**
+   * The columns of plots a live figure is laid out in, which a service may say in the head so a
+   * shell gives a figure of several columns a row of its own at its first paint; absent, the shell
+   * learns them from the figure once it read its declaration (`sbmlsim-layout`).
+   */
+  columns?: number
 }
 
 /** What a part of a page is, which decides the element a shell places for it. */

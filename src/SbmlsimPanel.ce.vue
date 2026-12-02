@@ -378,13 +378,19 @@ const DEFAULT_WIDTH = 480
  * A small panel is one of many readouts side by side, so its figure is narrower and lower.
  * The smallest height of a regular figure holds a plot of the least height of a phone
  * (`MIN_PLOT_HEIGHT`) over a legend of two rows below it, so a regular panel on a phone keeps
- * the height of its width and its card does not grow when its declaration arrives.
+ * the height of its width and its card does not grow when its declaration arrives. A compact
+ * small panel, a card of a dashboard of every readout, is lower still: a plot is read there for
+ * its shape and its data, and the page shows a row of them more.
  */
 const FIGURES: Readonly<
-  Record<PanelSize, { minWidth: number; aspect: number; minHeight: number; maxHeight: number }>
+  Record<
+    PanelSize | 'compact',
+    { minWidth: number; aspect: number; minHeight: number; maxHeight: number }
+  >
 > = {
   regular: { minWidth: 220, aspect: 0.6, minHeight: 240, maxHeight: 420 },
   small: { minWidth: 160, aspect: 0.7, minHeight: 150, maxHeight: 260 },
+  compact: { minWidth: 160, aspect: 0.55, minHeight: 130, maxHeight: 220 },
 }
 /**
  * The least height of the plot of a figure whose legend goes below it, in pixels: a band of
@@ -393,6 +399,8 @@ const FIGURES: Readonly<
  * height for one plot; the plots of a regular panel on a wide page are taller than either.
  */
 const MIN_PLOT_HEIGHT = { desktop: 160, phone: 140 } as const
+/** The least height of the plot of a compact small panel, on any screen (`FIGURES.compact`). */
+const MIN_COMPACT_PLOT = 120
 /** The widest screen, in CSS pixels, which takes the least plot height of a phone. */
 const PHONE_WIDTH = 480
 /**
@@ -1096,7 +1104,12 @@ const drawnLayout = computed<DrawnLayout>(() => {
 })
 
 /** The figure of the size of the panel, `regular` for a size which is none. */
-const figure = computed(() => (props.size === 'small' ? FIGURES.small : FIGURES.regular))
+const figure = computed(() => {
+  if (props.size !== 'small') {
+    return FIGURES.regular
+  }
+  return props.compact ? FIGURES.compact : FIGURES.small
+})
 
 /** The width of the figure in pixels, the room which is left next to the controls. */
 const figureWidth = computed<number>(() => {
@@ -1123,9 +1136,12 @@ try {
 }
 
 /** The least height of the plot under a legend below it (`MIN_PLOT_HEIGHT`). */
-const minPlotHeight = computed<number>(() =>
-  phone.value ? MIN_PLOT_HEIGHT.phone : MIN_PLOT_HEIGHT.desktop,
-)
+const minPlotHeight = computed<number>(() => {
+  if (props.size === 'small' && props.compact) {
+    return MIN_COMPACT_PLOT
+  }
+  return phone.value ? MIN_PLOT_HEIGHT.phone : MIN_PLOT_HEIGHT.desktop
+})
 
 /** The height of the figure in pixels, its width in the aspect of the design. */
 const figureHeight = computed<number>(() =>

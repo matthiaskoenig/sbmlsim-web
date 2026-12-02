@@ -13,3 +13,5 @@ docs/assets/sbmlsim-web/
 
 # the scratch workspace of a subagent driven plan
 .superpowers/
+# the bytecode of the python module of the dashboard of the end to end tests
+__pycache__/
