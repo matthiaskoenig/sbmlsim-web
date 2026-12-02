@@ -805,9 +805,10 @@ export interface AppDeclaration {
   /**
    * The static figure of the information view as a data URL of its SVG
    * (`data:image/svg+xml;base64,...`), `null` for an app without one, which a
-   * service from sbmlsim 0.64 writes. The client reads no more than its type
-   * and the shell does not show it yet, so an app of an older service, which
-   * leaves it out, is read as before.
+   * service from sbmlsim 0.64 writes. The client checks its type, and the
+   * shell shows a data URL of an image as an image of that view and nothing
+   * else, so an app of an older service, which leaves it out, is read as
+   * before.
    */
   information_figure?: string | null
 }

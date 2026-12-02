@@ -453,6 +453,17 @@ describe('the client of an endpoint', () => {
       body = { ...app, variant }
       expect(await kindOf(client.app('modelA'))).toBe('body')
     }
+    // the figure of the information view: a data URL, none, or left out by a service before
+    // sbmlsim 0.64, and nothing else
+    const drawing = 'data:image/svg+xml;base64,PHN2Zy8+'
+    body = { ...app, information_figure: drawing }
+    expect((await client.app('modelA')).information_figure).toBe(drawing)
+    body = { ...app, information_figure: null }
+    expect((await client.app('modelA')).information_figure).toBeNull()
+    for (const information_figure of [1, {}, ['data:image/svg+xml;base64,PHN2Zy8+']]) {
+      body = { ...app, information_figure }
+      expect(await kindOf(client.app('modelA'))).toBe('body')
+    }
     for (const scenarios of [
       undefined,
       {},

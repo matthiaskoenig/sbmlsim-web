@@ -565,15 +565,56 @@ const MARKER = 3
  *
  * Two series under one curve carry the colour of that curve, so the shape is
  * what tells them apart; the first of them is the circle every series was
- * drawn as before there were shapes.
+ * drawn as before there were shapes. The first four are the circle, the square,
+ * the triangle and the diamond of the renderer of sbmlsim-core (`MarkerType` of
+ * its spec), followed by the triangle pointing down, the star and the triangle
+ * pointing right (a hexagon or a pentagon of the area of the circle reads as a
+ * circle at the few pixels of a marker), the plus and the x of that renderer,
+ * which are strokes, and the seven filled shapes once more as outlines
+ * (`-open`, the hollow marker of that renderer):
+ * sixteen shapes, as many as the curves a panel may declare (`MAX_CURVES` of
+ * `sbmlsim.panel`), which bounds no series of study data, so a panel of more
+ * than sixteen series under one curve starts again at the circle.
  */
-const MARKER_SHAPES = ['circle', 'square', 'triangle', 'diamond'] as const
+const MARKER_SHAPES = [
+  'circle',
+  'square',
+  'triangle',
+  'diamond',
+  'triangle-down',
+  'star',
+  'triangle-right',
+  'plus',
+  'x',
+  'circle-open',
+  'square-open',
+  'triangle-open',
+  'diamond-open',
+  'triangle-down-open',
+  'star-open',
+  'triangle-right-open',
+] as const
+/** The half side of the square of the area of the circle, as a share of its radius. */
+const SQUARE_SHARE = Math.sqrt(Math.PI) / 2
+/** The half diagonal of the diamond of that area, as a share of the radius of the circle. */
+const DIAMOND_SHARE = Math.sqrt(Math.PI / 2)
+/** The circumradius of the triangle of that area, as a share of the radius of the circle. */
+const TRIANGLE_SHARE = Math.sqrt((4 * Math.PI) / (3 * Math.sqrt(3)))
+/** The inner radius of the star as a share of its outer one, a star which reads at a few pixels. */
+const STAR_INNER = 0.5
+/**
+ * The outer radius of the star of that area, as a share of the radius of the circle: a star of
+ * five points is ten triangles of the area `R * r * sin(36°) / 2`.
+ */
+const STAR_SHARE = Math.sqrt(Math.PI / (5 * STAR_INNER * Math.sin(Math.PI / 5)))
 /** The half side of the square marker, which carries the area of the circle. */
-const SQUARE = (MARKER * Math.sqrt(Math.PI)) / 2
+const SQUARE = MARKER * SQUARE_SHARE
 /** The half diagonal of the diamond marker, which carries that area as well. */
-const DIAMOND = MARKER * Math.sqrt(Math.PI / 2)
-/** The circumradius of the triangle marker, which carries it too. */
-const TRIANGLE = MARKER * Math.sqrt((4 * Math.PI) / (3 * Math.sqrt(3)))
+const DIAMOND = MARKER * DIAMOND_SHARE
+/** The width of the strokes of the plus and the x, the one of the renderer of sbmlsim-core. */
+const CROSS_STROKE = 1.5
+/** The width of the outline of an open marker. */
+const OPEN_STROKE = 1.2
 /** The half width of the cap of an error bar, in pixels. */
 const CAP = 3
 /** The pixels a tick of the x axis is given, which is how many ticks it gets. */
@@ -676,6 +717,10 @@ interface Axis {
 
 /** One of the shapes a series of study data is drawn with. */
 type MarkerShape = (typeof MARKER_SHAPES)[number]
+
+/** One of the shapes which are drawn filled, and open as their outline. */
+type FilledShape =
+  'circle' | 'square' | 'triangle' | 'diamond' | 'triangle-down' | 'star' | 'triangle-right'
 
 /**
  * The dashes of the frozen runs, by their rank, which repeat past the last one.
@@ -1986,15 +2031,65 @@ function markerShapes(points: Points[]): MarkerShape[] {
 }
 
 /**
+ * Get the corners of the outline of a filled shape, around its centre.
+ *
+ * Every outline encloses the area of a circle of the radius, so no shape weighs more than another.
+ *
+ * @param shape the shape, one which is a polygon
+ * @param radius the radius of the circle of its area
+ * @returns its corners, clockwise from the top on the screen
+ */
+function cornersOf(
+  shape: 'square' | 'triangle' | 'diamond' | 'triangle-down' | 'star' | 'triangle-right',
+  radius: number,
+): [number, number][] {
+  /** The corners of a regular polygon of a circumradius, the first at an angle from the top. */
+  const regular = (count: number, circumradius: number, start: number): [number, number][] =>
+    Array.from({ length: count }, (_, index) => {
+      const angle = start + (2 * Math.PI * index) / count
+      return [circumradius * Math.sin(angle), -circumradius * Math.cos(angle)]
+    })
+  switch (shape) {
+    case 'square': {
+      const half = radius * SQUARE_SHARE
+      return [
+        [-half, -half],
+        [half, -half],
+        [half, half],
+        [-half, half],
+      ]
+    }
+    case 'diamond':
+      return regular(4, radius * DIAMOND_SHARE, 0)
+    case 'triangle':
+      return regular(3, radius * TRIANGLE_SHARE, 0)
+    case 'triangle-down':
+      return regular(3, radius * TRIANGLE_SHARE, Math.PI)
+    case 'triangle-right':
+      return regular(3, radius * TRIANGLE_SHARE, Math.PI / 2)
+    case 'star': {
+      const outer = radius * STAR_SHARE
+      return regular(10, 1, 0).map(([dx, dy], index) => {
+        const scale = index % 2 === 0 ? outer : outer * STAR_INNER
+        return [dx * scale, dy * scale]
+      })
+    }
+  }
+}
+
+/**
  * Write one marker of a series of study data.
+ *
+ * A filled shape and its open twin enclose the area of the circle of `MARKER`; the outline of an
+ * open one runs half its stroke inside that edge, so it ends where the filled shape does. The plus
+ * and the x are the diagonals of the diamond and of the square, two strokes of one length.
  *
  * @param shape the shape of the marker
  * @param colour its colour
  * @param cx the pixel of its centre on the x axis
  * @param cy the pixel of its centre on the y axis
  * @param className the class the element carries
- * @returns the element: a circle, or the closed path of a polygon of the same
- *   area, so no shape weighs more than another
+ * @returns the element: a circle, or a path of a polygon or of two strokes
  */
 function markerTag(
   shape: MarkerShape,
@@ -2003,31 +2098,45 @@ function markerTag(
   cy: number,
   className: string,
 ): string {
-  const style = `fill:${colour}`
-  if (shape === 'circle') {
-    return tag('circle', { class: className, style, cx: coord(cx), cy: coord(cy), r: MARKER })
-  }
-  const corners: [number, number][] =
-    shape === 'square'
-      ? [
-          [-SQUARE, -SQUARE],
-          [SQUARE, -SQUARE],
-          [SQUARE, SQUARE],
-          [-SQUARE, SQUARE],
-        ]
-      : shape === 'diamond'
+  if (shape === 'plus' || shape === 'x') {
+    const strokes: [number, number, number, number][] =
+      shape === 'plus'
         ? [
-            [0, -DIAMOND],
-            [DIAMOND, 0],
-            [0, DIAMOND],
-            [-DIAMOND, 0],
+            [0, -DIAMOND, 0, DIAMOND],
+            [-DIAMOND, 0, DIAMOND, 0],
           ]
         : [
-            [0, -TRIANGLE],
-            [(TRIANGLE * Math.sqrt(3)) / 2, TRIANGLE / 2],
-            [(-TRIANGLE * Math.sqrt(3)) / 2, TRIANGLE / 2],
+            [-SQUARE, -SQUARE, SQUARE, SQUARE],
+            [-SQUARE, SQUARE, SQUARE, -SQUARE],
           ]
-  const d = corners
+    const d = strokes
+      .map(
+        ([x1, y1, x2, y2]) =>
+          `M${coord(cx + x1)} ${coord(cy + y1)} L${coord(cx + x2)} ${coord(cy + y2)}`,
+      )
+      .join(' ')
+    return tag('path', {
+      class: className,
+      style: `fill:none;stroke:${colour};stroke-width:${String(CROSS_STROKE)}`,
+      d,
+    })
+  }
+  const open = shape.endsWith('-open')
+  const style = open
+    ? `fill:none;stroke:${colour};stroke-width:${String(OPEN_STROKE)}`
+    : `fill:${colour}`
+  const radius = open ? MARKER - OPEN_STROKE / 2 : MARKER
+  const outline = open ? (shape.slice(0, -'-open'.length) as FilledShape) : (shape as FilledShape)
+  if (outline === 'circle') {
+    return tag('circle', {
+      class: className,
+      style,
+      cx: coord(cx),
+      cy: coord(cy),
+      r: coord(radius),
+    })
+  }
+  const d = cornersOf(outline, radius)
     .map(([dx, dy], index) => `${index === 0 ? 'M' : 'L'}${coord(cx + dx)} ${coord(cy + dy)}`)
     .join(' ')
   return tag('path', { class: className, style, d: `${d} Z` })

@@ -27,8 +27,8 @@ export default defineConfig({
   },
   webServer: {
     command:
-      // the dashboard of the end to end tests is a module of this repository
-      // (`e2e/models/dashboard.py`), which python finds on its path
+      // the dashboards and the studies of the end to end tests are modules of this repository
+      // (`e2e/models/`), which python finds on its path
       `node scripts/stage-demo.mjs && cd "${REPO}" && ` +
       `PYTHONPATH="${PYTHONPATH}" uv run python -m sbmlsim.serve ` +
       `--model hctz=examples.panels.hctz:PROJECT ` +
@@ -39,6 +39,9 @@ export default defineConfig({
       `--model lobule=examples.panels.lobule:PROJECT ` +
       // the dashboards of the end to end tests, built of the toy lobule (`e2e/models/dashboard.py`)
       `--model dashboard=dashboard:PROJECT ` +
+      // sixteen series of study data under one curve and the drawing of an information view
+      // (`e2e/models/studies.py`)
+      `--model studies=studies:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +
       `--static "${process.cwd()}/.site"`,
     url: `http://127.0.0.1:${PORT}/healthz`,

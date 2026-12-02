@@ -63,16 +63,17 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 
 `GET /api/models/{model}/app?variant=` answers the `AppDeclaration` of a model, a 404 for a model without an app:
 
-| field                         | what it is                                                                                                                                                  |
-| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contract`                    | `"app/1"`                                                                                                                                                   |
-| `title`, `subtitle`           | the model as it is shown                                                                                                                                    |
-| `pages`                       | the pages in their order: `id`, `title`, the ids of its `panels`, its `scenarios` (each `id`, `label` and the `values` of the knobs it sets) and its `scan` |
-| `variants`                    | the variants a reader switches between, each `id` and `label`; empty for the default variant alone                                                          |
-| `citation`, `doi`, `licenses` | the texts of the provenance footer                                                                                                                          |
-| `shared`                      | the knobs the panels of each page share, by page: the `knob` (a `PanelAxis`) and the `panels` (`id`, `title`) which declare it                              |
-| `heads`                       | the panels of each page with their `id`, `title` and `subtitle`, by page, which the shell lays the cards out with before a panel has read anything          |
-| `variant`                     | the id of the variant the app answers: the one of `?variant=`, else the default variant of the model                                                        |
+| field                         | what it is                                                                                                                                                                         |
+| ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contract`                    | `"app/1"`                                                                                                                                                                          |
+| `title`, `subtitle`           | the model as it is shown                                                                                                                                                           |
+| `pages`                       | the pages in their order: `id`, `title`, the ids of its `panels`, its `scenarios` (each `id`, `label` and the `values` of the knobs it sets) and its `scan`                        |
+| `variants`                    | the variants a reader switches between, each `id` and `label`; empty for the default variant alone                                                                                 |
+| `citation`, `doi`, `licenses` | the texts of the provenance footer                                                                                                                                                 |
+| `shared`                      | the knobs the panels of each page share, by page: the `knob` (a `PanelAxis`) and the `panels` (`id`, `title`) which declare it                                                     |
+| `heads`                       | the panels of each page with their `id`, `title` and `subtitle`, by page, which the shell lays the cards out with before a panel has read anything                                 |
+| `variant`                     | the id of the variant the app answers: the one of `?variant=`, else the default variant of the model                                                                               |
+| `information_figure`          | the drawing of the model the information view shows, a data URL of its SVG (`data:image/svg+xml;base64,...`), `null` without; since sbmlsim 0.64, and absent from an older service |
 
 Since sbmlsim 0.62 a page may carry `scan`, the knobs a reader may scan on it, each the `knob` (a knob of `shared` of the page), its `values` (in the unit of the knob and in the order their curves are coloured; the service resolves the stops of the knob or a count of points over its range into them) and `on` (true for the scan the page opens with, absent otherwise); a page without a scan carries no `scan`.
 

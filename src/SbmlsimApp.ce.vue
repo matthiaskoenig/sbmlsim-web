@@ -1620,6 +1620,21 @@ const doiLink = computed<string | null>(() => {
 /** The text of the DOI as it is shown, without its resolver. */
 const doiText = computed<string>(() => app.value?.doi.trim().replace(DOI_PREFIX, '') ?? '')
 
+/**
+ * The data URL of an image, the only kind of text the information figure is shown from: an image
+ * runs no script and loads nothing, and a url of the network would load from it.
+ */
+const IMAGE_DATA_URL = /^data:image\//i
+
+/**
+ * The static figure of the information view, the data URL of its drawing, `null` for an app
+ * without one and for a text which is no data URL of an image, which is not shown.
+ */
+const informationFigure = computed<string | null>(() => {
+  const figure = app.value?.information_figure
+  return typeof figure === 'string' && IMAGE_DATA_URL.test(figure) ? figure : null
+})
+
 /** Whether the information view has a fact of the declaration to list: a DOI, a license or a variant. */
 const facts = computed<boolean>(
   () =>
@@ -2317,7 +2332,19 @@ onBeforeUnmount(() => {
         part="information"
         :aria-label="INFORMATION_LABEL"
       >
-        <!-- the head of the app above the tabs names its title and subtitle, so the view starts
+        <!-- the drawing of the model, an image of its data URL and never markup, so it runs no
+             script and needs no sanitizer; the view exists only while it is shown, so the image
+             of a large drawing is not even created before a reader opens it, and it is decoded
+             off the paint of the view. The title of the app names it, since the declaration has
+             no caption -->
+        <figure
+          v-if="informationFigure !== null"
+          class="information-figure"
+          part="information-figure"
+        >
+          <img :src="informationFigure" :alt="app.title" loading="lazy" decoding="async" />
+        </figure>
+        <!-- the head of the app above the tabs names its title and subtitle, so the view goes on
              with the citation and does not repeat them -->
         <p v-if="app.citation !== ''" class="citation" part="information-citation">
           <WrappedText :text="app.citation" />
@@ -3603,6 +3630,26 @@ onBeforeUnmount(() => {
 
 .information > * {
   margin: 0 0 8px;
+}
+
+/* the drawing of the model as wide as the view, on a phone and on a desktop, at its aspect: a
+   drawing higher than most of the window is shown whole within that height, and centred. It lies
+   on the plate of a drawing (`--sbmlsim-drawing-bg`, white in a dark scheme), whose rim lies in
+   the padding of the view and takes no width from the drawing */
+.information > .information-figure {
+  margin: 0 0 16px;
+}
+
+.information-figure img {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: 2px;
+  background: var(--_drawing-bg);
+  box-shadow: 0 0 0 6px var(--_drawing-bg);
 }
 
 /* a citation carries a url, which breaks after a slash or a dot on a phone as it does in the
