@@ -552,7 +552,7 @@ const SWATCH = 18
 const ROW_LEADING = 7
 /** The pixels a further line of a legend entry is taller than the size of its font. */
 const LEGEND_LEADING = 2
-/** The most lines a legend entry is given before its last line is cut. */
+/** The most lines a legend entry of a figure of a fixed height is given before it is cut. */
 const LEGEND_LINES = 2
 /** The most lines the label of an axis is given before its last line is cut. */
 const AXIS_LINES = 2
@@ -1014,6 +1014,13 @@ interface Lettering {
   bottom: number
   /** The room left of the plot for one line of the y label and its tick labels. */
   left: number
+  /**
+   * Whether a legend entry is never cut: a figure which grows to keep its plot
+   * (`minPlotHeight`), a card of a panel, wraps a label onto as many lines as it
+   * needs, beside the plot and in a band below it, which the figure reserves; a
+   * figure of a fixed height wraps a label onto `LEGEND_LINES` and cuts it there.
+   */
+  whole: boolean
 }
 
 /**
@@ -1050,6 +1057,7 @@ function letteringOf(spec: PlotSpec): Lettering {
     top: PAD + Math.ceil(small / 2),
     bottom: BOTTOM + (small - SMALL_FONT) + (label - LABEL_FONT),
     left: LEFT + (label - LABEL_FONT),
+    whole: (spec.minPlotHeight ?? 0) > 0,
   }
 }
 
@@ -1292,7 +1300,13 @@ function wrapLabel(
  */
 function legendLines(label: string, room: number, wrap: boolean, type: Lettering): string[] {
   return wrap
-    ? wrapLabel(label, room, type.small, LEGEND_LINES, type.measure)
+    ? wrapLabel(
+        label,
+        room,
+        type.small,
+        type.whole ? Number.POSITIVE_INFINITY : LEGEND_LINES,
+        type.measure,
+      )
     : [fittingLabel(label, room, type.small, type.measure)]
 }
 
@@ -2234,6 +2248,52 @@ function legendRows(entries: Entry[], room: number, type: Lettering): Entry[][] 
 }
 
 /**
+ * Get the lines of an entry of a band below the plot: one line where it fits its row, else its
+ * label wrapped at its words onto as many lines as it needs, never cut. Only an entry which is
+ * wider than a row on its own wraps, and it is alone in its row (`legendRows`).
+ *
+ * @param entry the entry
+ * @param room the pixels a row has
+ * @param type the lettering of the figure
+ * @returns the lines of its label
+ */
+function bandLines(entry: Entry, room: number, type: Lettering): string[] {
+  if (entryRoom(entry, type) <= room + ROUNDING) {
+    return [entry.label]
+  }
+  if (!type.whole) {
+    return [fittingLabel(entry.label, room - SWATCH - LABEL_GAP * 2, type.small, type.measure)]
+  }
+  return wrapLabel(
+    entry.label,
+    room - SWATCH - LABEL_GAP * 2,
+    type.small,
+    Number.POSITIVE_INFINITY,
+    type.measure,
+  )
+}
+
+/**
+ * Get how tall a band of a legend below the plot is: a row per row of entries and a line more
+ * for every further line of an entry its row wraps.
+ *
+ * @param entries the entries, in their order
+ * @param room the pixels a row has
+ * @param type the lettering of the figure
+ * @returns the pixels from the top of the first row to the end of the last
+ */
+function bandHeight(entries: Entry[], room: number, type: Lettering): number {
+  return legendRows(entries, room, type).reduce(
+    (sum, row) =>
+      sum +
+      type.row +
+      (Math.max(1, ...row.map((entry) => bandLines(entry, room, type).length)) - 1) *
+        type.legendLine,
+    0,
+  )
+}
+
+/**
  * Write the legend of a figure, as the column right of its plot.
  *
  * @param entries the entries, in their order
@@ -2355,6 +2415,75 @@ function belowLegendGroup(
           return one
         })
         .join('')
+    })
+    .join('')
+  return tag(
+    'g',
+    {
+      class: 'legend below',
+      style: `fill:${token('fg')};font-size:${sizeToken('font-size-small', type.small)}`,
+    },
+    written,
+  )
+}
+
+/**
+ * Write the legend of a figure whose labels are never cut (`Lettering.whole`), as the rows below
+ * its plot.
+ *
+ * It writes the entries of a row side by side, each on one line, as `belowLegendGroup` does; an
+ * entry which is longer than a whole row, alone in its row, wraps at its words onto as many lines
+ * as it needs (`bandLines`), which the band reserves (`bandHeight`), so no label is ever cut. Every row is
+ * centred on the plot by the width of what it writes, as the label of the x axis above it is,
+ * so the plot, its label and its legend are one block.
+ *
+ * @param rows the rows of entries, in their order
+ * @param x the pixel the plot starts at
+ * @param y the pixel the first row is centred on
+ * @param room the pixels a row has, the width of the plot
+ * @param type the lettering of the figure
+ * @returns the group of the legend, empty for no row at all
+ */
+function wholeBandGroup(
+  rows: Entry[][],
+  x: number,
+  y: number,
+  room: number,
+  type: Lettering,
+): string {
+  if (rows.length === 0) {
+    return ''
+  }
+  let at = y
+  const written = rows
+    .map((row) => {
+      const lines = row.map((entry) => bandLines(entry, room, type))
+      // the row is centred by the widest line of each of its entries
+      const wide =
+        row.reduce(
+          (sum, _one, place) =>
+            sum +
+            SWATCH +
+            LABEL_GAP * 2 +
+            Math.max(...(lines[place] ?? ['']).map((one) => type.measure(one, type.small))) +
+            COLUMN_GAP,
+          0,
+        ) - COLUMN_GAP
+      let left = x + Math.max(0, (room - wide) / 2)
+      const drawn = row
+        .map((entry, place) => {
+          const own = lines[place] ?? ['']
+          const one = legendEntry(entry, left, at, own, type)
+          left +=
+            SWATCH +
+            LABEL_GAP * 2 +
+            Math.max(...own.map((line) => type.measure(line, type.small))) +
+            COLUMN_GAP
+          return one
+        })
+        .join('')
+      at += type.row + (Math.max(1, ...lines.map((one) => one.length)) - 1) * type.legendLine
+      return drawn
     })
     .join('')
   return tag(
@@ -2891,12 +3020,12 @@ function fitBox(
     const clear = yTickClear(ys, spec.logY, yCount, yLines.length, type)
     // the band holds the legend of any state, so it reserves the most rows any
     // of them packs into the width of this box
-    const rows = Math.max(0, ...bands.map((band) => legendRows(band, box.x1 - box.x0, type).length))
+    const band = Math.max(0, ...bands.map((one) => bandHeight(one, box.x1 - box.x0, type)))
     const next = {
       x0: Math.max(x0, type.left + (yLines.length - 1) * type.axisLine, reach.from, clear),
       x1: Math.min(x1, reach.to),
       bottomRoom: Math.max(bottomRoom, type.bottom + (xLines.length - 1) * type.axisLine),
-      under: Math.max(under, rows * type.row),
+      under: Math.max(under, band),
     }
     settled =
       next.x0 === x0 && next.x1 === x1 && next.bottomRoom === bottomRoom && next.under === under
@@ -2935,13 +3064,13 @@ function fitBox(
   // a solve which asks for less than `MIN_PLOT` of width is clamped wider, so
   // its tick labels run past the room; the layout says so (`wide`) and is no
   // candidate where another one can be drawn
-  const rows = Math.max(0, ...bands.map((band) => legendRows(band, wide - left, type).length))
+  const band = Math.max(0, ...bands.map((one) => bandHeight(one, wide - left, type)))
   const room = type.bottom + (xLines.length - 1) * type.axisLine
   const solved: PlotBox = {
     x0: left,
     y0: type.top,
     x1: wide,
-    y1: Math.max(type.top + MIN_PLOT, height - room - rows * type.row),
+    y1: Math.max(type.top + MIN_PLOT, height - room - band),
   }
   return {
     box: solved,
@@ -2949,7 +3078,7 @@ function fitBox(
     yLines,
     bottomRoom: room,
     column,
-    under: rows * type.row,
+    under: band,
     wide: right >= left + MIN_PLOT - ROUNDING,
     apart: xTicks.stride !== 0,
     xTicks,
@@ -3007,6 +3136,16 @@ function sideClashes(
   const height = fitted.box.y1 - fitted.box.y0 - (hasColourbar ? MIN_PLOT + type.row : 0)
   return legends.some((legend) => {
     const wrap = legendHeight(legend, room, true, type) <= height
+    // a column whose wrapped labels do not fit the plot writes them on one line each, and a
+    // label longer than the line is cut there: of a figure whose labels are never cut, that
+    // column says less than a band, which wraps them
+    if (
+      type.whole &&
+      !wrap &&
+      legend.some((entry) => !fits(entry.label, room, type.small, type.measure))
+    ) {
+      return true
+    }
     const written = legend.map((entry) => legendLines(entry.label, room, wrap, type).join('\n'))
     return written.some((one, index) =>
       written.some(
@@ -3582,7 +3721,7 @@ export function plotSvg(spec: PlotSpec): string {
         type,
       )
     : legendGroup(sideEntries, columnX, box.y0 + type.row / 2, legendLabels, wrap, type)
-  const under = belowLegendGroup(
+  const under = (type.whole ? wholeBandGroup : belowLegendGroup)(
     belowRows,
     box.x0,
     height - PAD - belowHeight + type.row / 2,

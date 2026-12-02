@@ -160,6 +160,12 @@ test.describe('the dashboard on a desktop', () => {
     await expect(panels.locator('.provenance')).toHaveCount(0)
     await expect(shell(page).locator('sbmlsim-map-panel .provenance')).toHaveCount(0)
     await expect(shell(page).locator('[part="settings-run"]')).toBeVisible()
+    // a legend label longer than a row of a small card wraps, and no text of a card is cut
+    const legend = shell(page).locator('sbmlsim-panel[panel="o2_zones"] .legend-entry')
+    await expect(legend).toHaveCount(3)
+    expect(await legend.nth(2).locator('text').count()).toBeGreaterThan(1)
+    const texts = await panels.locator('svg text').allTextContents()
+    expect(texts.filter((one) => one.includes('…'))).toEqual([])
   })
 
   test('draws the maps in one row and the curves of a zone only once one is picked', async ({

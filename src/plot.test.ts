@@ -672,6 +672,37 @@ describe('plotSvg', () => {
     }
   })
 
+  it('never cuts a legend label of a figure which grows to keep its plot, at any width', () => {
+    // the data of the machine perfusion in a card of a dashboard of five columns: the labels are
+    // longer than a row of the band, which cut them in their middle before
+    const LONG = [
+      'periportal',
+      'pericentral',
+      '3 ml/min/g + MC, periportal',
+      '3 ml/min/g + MC, pericentral',
+    ]
+    for (const measure of [tableMeasure, chromeLike]) {
+      for (const width of [192, 220, 254, 320]) {
+        const one = { ...curves(LONG, width, 150), measure, minPlotHeight: 120 }
+        const svg = plotSvg(one)
+        // every label is written whole, on as many lines as it takes
+        expect(legendEntries(svg)).toEqual(LONG)
+        expect(texts(svg).some((text) => text.includes('…'))).toBe(false)
+        // and the plot keeps its least height under the lines it wraps to
+        const box = plotGeometry(one).box
+        expect(box.y1 - box.y0).toBeGreaterThanOrEqual(120 - 0.5)
+        // nothing of the legend is drawn below the figure
+        const entries = [...svg.matchAll(/<text x="[^"]*" y="([^"]*)"[^>]*dominant-baseline/g)]
+        for (const entry of entries) {
+          expect(Number(entry[1])).toBeLessThanOrEqual(plotGeometry(one).height)
+        }
+      }
+    }
+    // a figure of a fixed height still cuts a label its band does not hold
+    const fixed = { ...curves(LONG, 192, 300), measure: tableMeasure }
+    expect(texts(plotSvg(fixed)).some((text) => text.includes('…'))).toBe(true)
+  })
+
   it('counts a column which cuts two labels to one text at three quarters of its plot', () => {
     // a figure which does not grow: where the column is the larger plot by
     // less than a third, the band wins on the worth of the column alone
