@@ -843,10 +843,11 @@ export interface PanelSummary {
   kind: PartKind
   /**
    * The columns of plots a live figure is laid out in, which a service may say in the head so a
-   * shell gives a figure of several columns a row of its own at its first paint; absent, the shell
-   * learns them from the figure once it read its declaration (`sbmlsim-layout`).
+   * shell gives a figure of several columns a row of its own at its first paint; `null` (the head
+   * of a panel and a map panel, sbmlsim 0.64) or absent (a service before it), the shell learns
+   * them from the figure once it read its declaration (`sbmlsim-layout`).
    */
-  columns?: number
+  columns?: number | null
 }
 
 /** What a part of a page is, which decides the element a shell places for it. */
