@@ -13,9 +13,9 @@ The `endpoint` of an element names who answers its requests. The elements speak 
 | route                                                  | answers                                                                          |
 | ------------------------------------------------------ | -------------------------------------------------------------------------------- |
 | `GET /api/models/{model}/app?variant=`                 | the app of the model (`app/1`), a 404 for a model without one                    |
-| `GET /api/models/{model}/panels/{panel}?variant=`      | the declaration of a panel (`panel/1`)                                           |
+| `GET /api/models/{model}/panels/{panel}?variant=`      | the declaration of a panel (`panel/2`)                                           |
 | `GET /api/models/{model}/panels/{panel}/data?variant=` | the study data under its curves (`paneldata/1`)                                  |
-| `POST /api/models/{model}/panels/{panel}/simulate`     | a run of the panel at the values of its knobs or over a grid of them (`panel/1`) |
+| `POST /api/models/{model}/panels/{panel}/simulate`     | a run of the panel at the values of its knobs or over a grid of them (`panel/2`) |
 
 The ids are encoded as path components, the query `variant` is left out for the default variant, and the body of a simulation is `{"values": {...}, "grid": {...}, "variant": "..."}` ([Contracts](contracts.md)). Every request is bounded by the `timeout` of the element, carries no credential, and a 503 with a `Retry-After` is sent again after the time it names, at most six times.
 
@@ -53,7 +53,7 @@ type EndpointFetch = (url: string, init: RequestInit) => Promise<Response>
 [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) has such a function: `createPanelEndpoint` of its npm package (`sbmlsim-core/panels`) answers the routes from a bundle of the panels of a model which sbmlsim exports (`python -m sbmlsim.serve --model id=module:attribute --export DIR`, sbmlsim >= 0.25.0), simulating the compiled model in WebAssembly on a pool of Web Workers. A page of an app on it is the script of the elements, the tag and a module script which registers the endpoint:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
 <sbmlsim-app endpoint="local:glimepiride" model="glimepiride"></sbmlsim-app>
 <script type="module">
   import { createPanelEndpoint } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.62.0/panels.mjs'

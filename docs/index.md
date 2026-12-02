@@ -21,7 +21,7 @@ The library talks to an endpoint through three versioned JSON contracts and noth
 
 | contract      | what it carries                                                 |
 | ------------- | --------------------------------------------------------------- |
-| `panel/1`     | the declaration of a panel and the answer of a simulation of it |
+| `panel/2`     | the declaration of a panel and the answer of a simulation of it |
 | `paneldata/1` | the study data drawn under its curves                           |
 | `app/1`       | the pages of the panels of a model                              |
 

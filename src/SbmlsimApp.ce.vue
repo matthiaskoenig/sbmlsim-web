@@ -2268,10 +2268,14 @@ onBeforeUnmount(() => {
               type="button"
               class="tab"
               :data-label="one.title"
+              :aria-label="one.title"
               :aria-current="one.id === current.id && !information ? 'page' : undefined"
               :disabled="switching"
               @click="show(one.id)"
             >
+              <!-- the title as its words, which a line breaks between and never inside (#63); its
+                   name is the title, since Chrome names a button of words in elements separated
+                   by text nodes of a fragment without the spaces between them ("Doseandfood") -->
               <template v-for="(word, index) in titleWords(one.title)" :key="index"
                 ><template v-if="index > 0">{{ ' ' }}</template
                 ><span class="word">{{ word }}</span></template

@@ -638,6 +638,13 @@ describe('the shell of an app', () => {
     for (const word of element.shadowRoot.querySelectorAll('.tab .word')) {
       expect(getComputedStyle(word).whiteSpace).toBe('nowrap')
     }
+    // the name of a tab of words is its title with its spaces, which Chrome loses between the
+    // words in elements of their own ("Renalimpairment") without it
+    expect(tabs(element).map((tab) => tab.getAttribute('aria-label'))).toEqual([
+      'Renal impairment',
+      'Whole-body model',
+      null,
+    ])
   })
 
   it('takes a DOI written as a url and links nothing for a script', async () => {

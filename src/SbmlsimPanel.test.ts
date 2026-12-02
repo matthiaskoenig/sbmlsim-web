@@ -1147,94 +1147,103 @@ describe('the frame of the value axis', () => {
     return /<path class="curve"[^>]*\sd="([^"]*)"/.exec(figure(element))?.[1] ?? ''
   }
 
-  it('holds still while the knob the answer grids over moves', async () => {
-    // the defect this frame answers: the limits of a line which is scaled by a
-    // knob are scaled with it, so the figure redraws the same picture with
-    // other numbers on its axis and the knob appears to do nothing
+  /** Get the tick labels of the value axis. */
+  function ticks(element: PanelElement): string[] {
+    return [...valueAxis(element).matchAll(/<g class="tick">.*?<text[^>]*>([^<]*)<\/text>/g)].map(
+      (one) => one[1] ?? '',
+    )
+  }
+
+  it('holds still while the drawn curves use more than half of it', async () => {
+    // the defect hysteresis answers: an axis which fits every state exactly redraws the curve of
+    // a knob which scales it at one height with other numbers, and the knob appears to do nothing
     const element = await started()
     const axis = valueAxis(element)
+    // curve B reaches 20 at the default of knob B, 1, and 12 at 0.6
+    expect(ticks(element)).toContain('20')
     const line = curve(element)
-    move(control(element, 'knobB'), '0.2', 'input')
+    move(control(element, 'knobB'), '0.6', 'input')
     await nextTick()
     expect(curve(element)).not.toBe(line)
     expect(valueAxis(element)).toBe(axis)
-    // and the line of the whole answer is inside the frame it is drawn in
     expect(figure(element)).not.toContain('NaN')
   })
 
-  it('is held open by a series the knobs are not at, and does not move when they are', async () => {
-    // the study data of a panel is conditioned: a series is drawn only at the
-    // state it was measured under, so the frame is taken over every series the
-    // panel can draw and a series which appears never moves the axis
+  it('follows the drawn curves and not the whole grid: shrinks below half, grows at once', async () => {
+    // a scenario which moves the gridded knob to a small dose draws its curve in the axis of that
+    // dose and not of the largest one of the grid (pkdb_models #627)
+    const element = await started()
+    expect(ticks(element)).toContain('20')
+    // at 0.2 curve B reaches 4, less than half of the frame: the frame shrinks to fit it
+    move(control(element, 'knobB'), '0.2', 'input')
+    await nextTick()
+    const small = ticks(element)
+    expect(small).not.toContain('20')
+    expect(small).toContain('4')
+    expect(Math.max(...small.map(Number))).toBeLessThanOrEqual(4)
+    // back at 1 the curve is past the frame, which grows at once to hold it
+    move(control(element, 'knobB'), '1', 'input')
+    await nextTick()
+    expect(ticks(element)).toContain('20')
+  })
+
+  it('holds the study data which is drawn, and no series the knobs are not at', async () => {
     served.panel = () => Promise.resolve(gridsOverChoices({ at: { knobA: 12.5 } }))
     served.simulate = () => Promise.resolve(choiceRun())
     served.data = () => Promise.resolve(studyData({ y: [0, 400, 900] }))
     const element = await started()
     expect(figure(element)).not.toContain('class="points"')
-    const axis = valueAxis(element)
-    // the axis already reaches the series, which is above every curve
-    expect(axis).toContain('>800<')
-    // the knob of the choices is the one the answer grids over, so its release
-    // moves the figure out of the grid and asks for no simulation
+    // the series is of another state, which the axis does not reach for: curve B reaches 500
+    expect(ticks(element)).not.toContain('800')
     move(control(element, 'knobA'), '12.5', 'change')
     await nextTick()
     expect(simulations()).toHaveLength(1)
+    // drawn now, the series is held by the axis, which grows to it at once
     expect(figure(element)).toContain('class="points" data-series="seriesA"')
-    expect(valueAxis(element)).toBe(axis)
+    expect(Math.max(...ticks(element).map(Number))).toBeGreaterThanOrEqual(900)
   })
 
-  it('is held open by a series the knobs it does not grid over are at, and by no other', async () => {
-    // the run grids over the range knob and the series was measured at the
-    // other choice of the choice knob: it is data of another quantity, e.g. of
-    // another dose, and the frame of this one does not reach for it. Moving
-    // that knob is a new answer, which grids over it, and its frame holds the
-    // series of every choice of it, wherever the knob then moves inside it
-    vi.useFakeTimers()
-    served.panel = () => Promise.resolve(withData({ at: { knobA: 12.5 } }))
-    served.simulate = (body) =>
-      Promise.resolve(body.grid?.knobA === undefined ? run() : choiceRun())
-    served.data = () => Promise.resolve(studyData({ y: [0, 400, 900] }))
+  it('draws the reference bands of the declaration, which the frame always holds', async () => {
+    served.panel = () =>
+      Promise.resolve({
+        ...declaration(),
+        contract: 'panel/2',
+        bands: [{ low: 30, high: 40, label: 'Therapeutic range' }],
+      })
     const element = await started()
-    expect(figure(element)).not.toContain('class="points"')
-    const axis = valueAxis(element)
-    // the curves reach 20 and the axis stops there
-    expect(axis).toContain('>20<')
-    expect(axis).not.toContain('>800<')
-    move(control(element, 'knobA'), '12.5', 'change')
-    await vi.advanceTimersByTimeAsync(500)
-    expect(simulations().at(-1)?.grid).toHaveProperty('knobA')
-    expect(figure(element)).toContain('class="points" data-series="seriesA"')
-    const held = valueAxis(element)
-    expect(held).toContain('>800<')
-    // the choice knob is the gridded one now: its move is read out of the
-    // answer, hides the series and leaves the frame where it is
-    move(control(element, 'knobA'), '25', 'change')
-    await vi.advanceTimersByTimeAsync(500)
-    expect(simulations()).toHaveLength(2)
-    expect(figure(element)).not.toContain('class="points"')
-    expect(valueAxis(element)).toBe(held)
+    expect(figure(element)).toContain('<g class="reference-band">')
+    expect(figure(element)).toContain('Therapeutic range')
+    // the curves reach 20, the band 40, and the axis holds the band whatever the knobs draw
+    expect(Math.max(...ticks(element).map(Number))).toBeGreaterThanOrEqual(40)
+    move(control(element, 'knobB'), '0.2', 'input')
+    await nextTick()
+    expect(Math.max(...ticks(element).map(Number))).toBeGreaterThanOrEqual(40)
+    // its label is written once, inside it, and no legend entry names it
+    expect(figure(element).split('Therapeutic range')).toHaveLength(2)
   })
 
-  it('reads a state without the knob the run grids over, on both sides of the rule', async () => {
-    // the part of a state which names the gridded knob decides where a series
-    // is drawn and nothing of the frame: a series of the other knob's choice
-    // the reader is at holds the axis open wherever the gridded knob is, and a
-    // series of a choice the reader is not at holds nothing open even where
-    // the gridded knob is at its value
-    vi.useFakeTimers()
-    served.data = () => Promise.resolve(studyData({ y: [0, 400, 900] }))
-    served.panel = () => Promise.resolve(withData({ at: { knobA: 25, knobB: 0.2 } }))
-    const counted = await started()
-    expect(figure(counted)).not.toContain('class="points"')
-    const axis = valueAxis(counted)
-    expect(axis).toContain('>800<')
-    move(control(counted, 'knobB'), '0.2', 'input')
+  it('draws no reference band for a declaration of panel/1', async () => {
+    const element = await started()
+    expect(figure(element)).not.toContain('reference-band')
+  })
+
+  it('takes the frame again for the other scale of the axis', async () => {
+    const element = await started()
+    const linear = valueAxis(element)
+    const toggle = shadow(element).querySelector('.toggle input')
+    if (!(toggle instanceof HTMLInputElement)) {
+      throw new Error('the panel has no toggle of the scale of its y axis')
+    }
+    toggle.checked = true
+    toggle.dispatchEvent(new Event('change'))
     await nextTick()
-    expect(figure(counted)).toContain('class="points" data-series="seriesA"')
-    expect(valueAxis(counted)).toBe(axis)
-    served.panel = () => Promise.resolve(withData({ at: { knobA: 12.5, knobB: 1 } }))
-    const hidden = await started()
-    expect(valueAxis(hidden)).not.toContain('>800<')
+    // curve A reaches from 1 to 2 and curve B from 10 to 20 at the default: the logarithmic
+    // frame is the one of the positive values, and none of the linear one
+    expect(ticks(element)).toContain('10')
+    toggle.checked = false
+    toggle.dispatchEvent(new Event('change'))
+    await nextTick()
+    expect(valueAxis(element)).toBe(linear)
   })
 
   /** Get the plot box of the figure, which is where its two axis lines run. */
@@ -1263,10 +1272,11 @@ describe('the frame of the value axis', () => {
     toggle.checked = true
     toggle.dispatchEvent(new Event('change'))
     await nextTick()
-    // the frame is the positive values of the answer, 0.001 to 10 of the second
-    // curve, and the curve which is drawn is inside it
+    // the frame is the positive values which are drawn at the default of knob B, 0.1 to 10 of
+    // the two curves, and the curve which is drawn is inside it
     const axis = valueAxis(element)
-    expect(axis).toContain('>0.001<')
+    expect(axis).toContain('>0.1<')
+    expect(axis).not.toContain('>0.001<')
     expect(figure(element)).not.toContain('NaN')
     expect(curve(element)).not.toBe('')
   })
@@ -1278,8 +1288,8 @@ describe('the frame of the value axis', () => {
     // the bar of the last point runs from -47 to 53, past every curve of the
     // answer at both ends, and the axis holds both of them
     const axis = valueAxis(element)
-    expect(axis).toContain('>40<')
-    expect(axis).toContain('>-40<')
+    expect(axis).toContain('>50<')
+    expect(axis).toContain('>-50<')
   })
 
   it('keeps the plot box where it is when a series the knobs reach appears', async () => {
@@ -1420,7 +1430,7 @@ describe('the frame of the value axis', () => {
     expect(plotBox(element)).toEqual(box)
   })
 
-  it('keeps the decades of a logarithmic axis over the whole answer', async () => {
+  it('keeps the decades of a logarithmic axis over the drawn curves', async () => {
     served.simulate = () =>
       Promise.resolve(
         run('knobB', [
@@ -1437,14 +1447,15 @@ describe('the frame of the value axis', () => {
     toggle.checked = true
     toggle.dispatchEvent(new Event('change'))
     await nextTick()
-    // six decades below the largest value of the answer, which is 1000 of the
-    // second curve, and not six below the line which is drawn
-    const axis = valueAxis(element)
-    expect(axis).toContain('>0.001<')
-    expect(axis).not.toContain('1e-6')
+    // the curves drawn at the default of knob B, 1 to 1000, and not the six decades of the grid
+    expect(ticks(element)).toEqual(['1', '10', '100', '1000'])
+    // at 0.2 they reach from 1e-6 to 0.001, which a frame grown from 1000 would cut away below
+    // its six decades: the frame is the one of the curves
     move(control(element, 'knobB'), '0.2', 'input')
     await nextTick()
-    expect(valueAxis(element)).toBe(axis)
+    const small = ticks(element)
+    expect(small).not.toContain('1000')
+    expect(small.map(Number).every((one) => one <= 0.001)).toBe(true)
   })
 })
 
@@ -3453,14 +3464,7 @@ describe('the declared ends of the axes', () => {
 
   it('frames the value axis of its answer where it declares no end', async () => {
     served.simulate = (body) =>
-      Promise.resolve(
-        Object.keys(body.grid ?? {})[0] === 'knobA'
-          ? run(
-              'knobA',
-              CHOICES.map((value) => [0, value, 2 * value]),
-            )
-          : run(),
-      )
+      Promise.resolve(Object.keys(body.grid ?? {})[0] === 'knobA' ? choiceRun() : run())
     const element = await started()
     const drawn = axes(element)
     move(control(element, 'knobA'), '12.5', 'change')

@@ -205,7 +205,16 @@ import { pkOf } from './pk'
 import { scanAttribute, scanOf } from './scan'
 import type { ScanState } from './scan'
 import type { PkParameters } from './pk'
-import { figureTitle, plotGeometry, plotSvg, seriesColour, shareColour, tableMeasure } from './plot'
+import { nextFrame } from './frame'
+import {
+  drawnExtent,
+  figureTitle,
+  plotGeometry,
+  plotSvg,
+  seriesColour,
+  shareColour,
+  tableMeasure,
+} from './plot'
 import type {
   AxisEnds,
   FontSizes,
@@ -214,6 +223,7 @@ import type {
   PlotGeometry,
   PlotSpec,
   Points,
+  ReferenceBand,
   Series,
   TextMeasure,
 } from './plot'
@@ -269,10 +279,10 @@ interface ResolvedData {
    * The series the panel can draw, whatever the knobs are at, in the order of
    * the answer.
    *
-   * It is what the frame of the value axis and the room of the legend are held
-   * open by: a series which appears when a reader reaches the state it was
-   * measured under must not move the axis or the plot box when it appears, and
-   * must not be outside of the axis before it does.
+   * It is what the room of the legend is held open by: a series which appears
+   * when a reader reaches the state it was measured under must not move the
+   * plot box when it appears. The value axis holds the series which are drawn
+   * (`frame`).
    */
   resolved: Points[]
   /** The ones which are drawn under no state, with the reason. */
@@ -1280,29 +1290,6 @@ function atState(declared: PanelDataDeclaration | undefined): boolean {
 }
 
 /**
- * Get whether the knobs a run does not grid over are at the state a series names.
- *
- * It is the half of `atState` the frame of the value axis reads: the knob a run
- * grids over moves inside one answer and the frame has to hold still across
- * that movement, so the part of a state which names it is left out, while every
- * other knob is a state the reader chose and its answer is a quantity of its
- * own.
- *
- * @param declared the declaration of the series, `undefined` for a series the
- *   declaration does not carry
- * @param swept the ids of the knobs the drawn answer grids over
- * @returns whether every knob the series names, other than those, is at the
- *   value it names; a series which names none is at every state
- */
-function admitted(declared: PanelDataDeclaration | undefined, swept: Set<string>): boolean {
-  const state = declared?.at
-  if (state === undefined || state === null) {
-    return true
-  }
-  return Object.entries(state).every(([id, value]) => swept.has(id) || drawnValue(id) === value)
-}
-
-/**
  * The study data of the panel, resolved against the answer.
  *
  * A series sits under the curve its declaration names, its own id without one,
@@ -1319,8 +1306,8 @@ function admitted(declared: PanelDataDeclaration | undefined, swept: Set<string>
  * three: it is data of a condition the figure does not show right now, not a
  * series the panel cannot draw, so nothing is said about it, it stays in
  * `resolved`, which holds the legend open for it, and `drawnData` below is
- * where the state of the knobs decides whether it is drawn (`drawnValue`) and
- * `frame` whether it holds the value axis open (`admitted`).
+ * where the state of the knobs decides whether it is drawn (`drawnValue`), and
+ * with it whether it holds the value axis open (`frame`).
  *
  * This is a view of the answer and nothing else: it reads no knob, so it runs
  * once per answer and not once per movement of a knob. What a reader is told
@@ -1538,135 +1525,6 @@ const xEnd = computed<number | null>(() => {
 })
 
 /**
- * The values the y axis of the figure holds, `null` while there are none.
- *
- * The figure draws one line per curve, interpolated out of the answer at the
- * value the gridded knob has now, and a model which answers a knob
- * proportionally draws the same line inside a frame which follows it: the knob
- * moves and the figure redraws pixel for pixel the same curve with other
- * numbers on its axis. The frame is therefore taken over the whole answer -
- * every point of the grid of every drawn curve - and over every series of the
- * study data the panel can draw whose state the knobs the answer does not grid
- * over are at, whatever its state of the gridded knob (`admitted`), so a line
- * moves inside an axis which holds still and a series which appears as the
- * gridded knob reaches its condition neither moves the axis nor sits outside of
- * it. A series of a state another knob is not at is data of another quantity
- * of the figure, e.g. of another dose, and holds nothing open: the reader moved
- * that knob, the answer is a new one, and so is its frame. A line which is
- * drawn is a weighted mean of the points of the grid which bound it, so it is
- * always inside the frame.
- *
- * A new answer is a new frame, which is right: a grid covers the knob which is
- * being moved, and the axis has to hold still across that movement and not
- * across a simulation of another state.
- *
- * A series beyond the x of the curves is no point of the figure, as the
- * renderer has it, so it holds nothing open either, and the error of a point is
- * part of it, since the bar is drawn and an axis which cuts a bar is an axis
- * which lies. A value which is not positive is no value of a logarithmic frame:
- * a curve of a dose starts at zero, and a frame which held that zero would hold
- * one positive value and fall back to the decade around it, which puts the
- * curve below the box.
- *
- * It is computed once per answer: it reads the answer, the curves of the
- * declaration, the scale of the axis and the state the answer was run at, and
- * no control. Where the gridded knob is decides which series are drawn
- * (`drawnData`) and nothing of the frame, so moving it is one interpolation and
- * not a pass over the whole grid.
- */
-const frame = computed<Limits | null>(() => {
-  const answer = grid.value
-  if (answer === null) {
-    return null
-  }
-  const log = logY.value
-  let low = Number.POSITIVE_INFINITY
-  let high = Number.NEGATIVE_INFINITY
-  const hold = (value: number | null | undefined): void => {
-    if (value === null || value === undefined || !Number.isFinite(value)) {
-      return
-    }
-    if (log && value <= 0) {
-      return
-    }
-    low = Math.min(low, value)
-    high = Math.max(high, value)
-  }
-  // the x the figure draws: the x axis of a panel which declares its end
-  // ends there, and nothing beyond it is drawn or holds the frame open
-  const end = xEnd.value ?? Number.POSITIVE_INFINITY
-  const failed = new Set(answer.status.failed)
-  for (const one of drawnCurves.value) {
-    const rows = answer.curves[one.id] ?? []
-    for (let index = 0; index < rows.length; index += 1) {
-      if (failed.has(index)) {
-        continue
-      }
-      // the row is read by its index, as `interpolate` reads it: the payload
-      // types a row as a list of numbers and nulls, a hand written answer may
-      // carry something else where a row belongs, and a figure which draws the
-      // rows it can read is worth more there than one which blanks
-      for (const [column, value] of (rows[index] ?? []).entries()) {
-        if (!((answer.x[column] ?? Number.NEGATIVE_INFINITY) > end)) {
-          hold(value)
-        }
-      }
-    }
-    // the band of every point of the grid holds the frame open as the rows do:
-    // the axis has to hold the band of the position the reader moves to, or a
-    // band which reaches past the curves would be cut at the frame
-    const points = answer.uncertainty?.band[one.id] ?? []
-    for (let index = 0; index < points.length; index += 1) {
-      if (failed.has(index)) {
-        continue
-      }
-      const band = points[index]
-      for (const ends of band === undefined ? [] : [band.low, band.high]) {
-        for (const [column, value] of ends.entries()) {
-          if (!((answer.x[column] ?? Number.NEGATIVE_INFINITY) > end)) {
-            hold(value)
-          }
-        }
-      }
-    }
-  }
-  // the x the curves cover up to the end of the axis, which is what the
-  // renderer clips a series to (`xRange`): a figure whose answer carries no x
-  // clips nothing
-  let first = Number.POSITIVE_INFINITY
-  let last = Number.NEGATIVE_INFINITY
-  for (const at of answer.x) {
-    if (Number.isFinite(at)) {
-      first = Math.min(first, at)
-      last = Math.max(last, at)
-    }
-  }
-  last = Math.min(last, end)
-  const clipped = Number.isFinite(first) && Number.isFinite(last)
-  const swept = new Set(answer.dims.map((dim) => dim.id))
-  const declared = new Map(dataOf(declaration.value).map((one) => [one.id, one]))
-  for (const one of resolvedData.value.resolved) {
-    if (!admitted(declared.get(one.id), swept)) {
-      continue
-    }
-    for (const [index, value] of one.y.entries()) {
-      const at = one.x[index]
-      if (clipped && (at === undefined || !Number.isFinite(at) || at < first || at > last)) {
-        continue
-      }
-      hold(value)
-      const error = one.yerr?.[index]
-      if (error !== undefined && Number.isFinite(error)) {
-        hold(value - Math.abs(error))
-        hold(value + Math.abs(error))
-      }
-    }
-  }
-  return Number.isFinite(low) && Number.isFinite(high) ? { low, high } : null
-})
-
-/** The figure as it is drawn now, `null` while there is nothing to draw. */
-/**
  * One run a reader froze: the curves as they were drawn at a state of the knobs.
  *
  * The panel keeps the values and the x of that moment, not a figure: the run is drawn into the
@@ -1726,7 +1584,23 @@ function scanLines(answer: SimulateResponse, id: string): number[][] {
   )
 }
 
-const plot = computed<PlotSpec | null>(() => {
+/**
+ * The reference bands of the panel as the figure draws them, in the order the
+ * panel declares them; none for a panel which declares none.
+ */
+const referenceBands = computed<ReferenceBand[]>(() =>
+  (declaration.value?.bands ?? []).map((one) => ({
+    low: one.low,
+    high: one.high,
+    label: one.label,
+  })),
+)
+
+/**
+ * The figure as it is drawn now without the frame of its value axis, `null`
+ * while there is nothing to draw.
+ */
+const drawnPlot = computed<PlotSpec | null>(() => {
   const answer = grid.value
   if (answer === null) {
     return null
@@ -1748,7 +1622,6 @@ const plot = computed<PlotSpec | null>(() => {
     }
     return one.unit === null || one.unit === '' ? drawn : { ...drawn, unit: one.unit }
   })
-  const held = frame.value
   const spec: PlotSpec = {
     x: answer.x,
     xLabel: xLabel.value,
@@ -1758,7 +1631,7 @@ const plot = computed<PlotSpec | null>(() => {
     height: reservedHeight.value,
     minPlotHeight: minPlotHeight.value,
     logY: logY.value,
-    ...(held === null ? {} : { yLimits: held }),
+    ...(referenceBands.value.length === 0 ? {} : { bands: referenceBands.value }),
     ...(yEnds.value.low === undefined && yEnds.value.high === undefined
       ? {}
       : { yEnds: yEnds.value }),
@@ -1782,6 +1655,51 @@ const plot = computed<PlotSpec | null>(() => {
     ? { ...withFrozen, declaredLegends: legends }
     : withFrozen
   return points.length > 0 ? { ...whole, points } : whole
+})
+
+/** The frame of the value axis, with what it was taken for. */
+interface HeldFrame {
+  /** The declaration it was taken for. */
+  declaration: PanelDeclaration | null
+  /** Whether it was taken for a logarithmic axis. */
+  log: boolean
+  /** The frame, `null` while nothing was drawn. */
+  limits: Limits | null
+}
+
+/**
+ * The frame of the value axis: what the figure draws now, held still while a
+ * reader moves a knob (`nextFrame` of `frame.ts`).
+ *
+ * The frame follows the curves as they are drawn at the state of the knobs,
+ * the lines of a scan of the page, the band of an uncertainty, the frozen runs,
+ * the study data which is shown and the reference bands (`drawnExtent`), and
+ * not the whole grid of a run, so a scenario which moves the gridded knob to a
+ * small dose draws its curve in the axis of that dose. It grows at once to fit
+ * what is drawn and shrinks only where that uses less than half of it, so a
+ * drag of a knob does not move the axis at every step. It is taken again from
+ * what is drawn for a new declaration, a variant among them, and when the
+ * reader switches the scale of the axis, whose frames do not compare. A
+ * declared end of the axis wins over it in the renderer (`yEnds`).
+ */
+const frame = computed<HeldFrame>((previous) => {
+  const spec = drawnPlot.value
+  const current = declaration.value
+  const log = logY.value
+  const same = previous?.declaration === current && previous.log === log
+  const limits = nextFrame(
+    same ? previous.limits : null,
+    spec === null ? null : drawnExtent(spec),
+    log,
+  )
+  return same && previous.limits === limits ? previous : { declaration: current, log, limits }
+})
+
+/** The figure as it is drawn now, `null` while there is nothing to draw. */
+const plot = computed<PlotSpec | null>(() => {
+  const spec = drawnPlot.value
+  const held = frame.value.limits
+  return spec === null || held === null ? spec : { ...spec, yLimits: held }
 })
 
 /**

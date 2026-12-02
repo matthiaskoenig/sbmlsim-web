@@ -45,6 +45,8 @@ import {
 export {
   CONTRACTS,
   ContractError,
+  EARLIER,
+  acceptedVersions,
   checkContract,
   figureOf,
   kindOf,
@@ -76,6 +78,7 @@ export type {
   ModelSummary,
   ModelsResponse,
   PanelAxis,
+  PanelBand,
   PanelChange,
   PanelSteadyState,
   LinearConversion,
@@ -131,7 +134,15 @@ export type { FigureHandle, Plot, Renderer } from './renderer'
 export type { DrawnBand, DrawnFigure } from './interpolate'
 export { canvasMeasure, fontOf } from './measure'
 export type { FigureFont } from './measure'
-export { FROZEN_RUNS, frozenDash, plotGeometry, plotSvg, seriesColour, tableMeasure } from './plot'
+export {
+  FROZEN_RUNS,
+  drawnExtent,
+  frozenDash,
+  plotGeometry,
+  plotSvg,
+  seriesColour,
+  tableMeasure,
+} from './plot'
 export type {
   AxisEnds,
   FrozenRun,
@@ -140,6 +151,7 @@ export type {
   PlotGeometry,
   PlotSpec,
   Points,
+  ReferenceBand,
   Series,
   SeriesBand,
   TextMeasure,

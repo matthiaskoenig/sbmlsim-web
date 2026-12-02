@@ -4,7 +4,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelClient } from './client'
 
-import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
+import {
+  CONTRACTS,
+  ContractError,
+  EARLIER,
+  acceptedVersions,
+  checkContract,
+  isBinding,
+} from './contract'
 import type {
   AppDeclaration,
   AppFigure,
@@ -221,7 +228,7 @@ const figure: AppFigure = {
 describe('the contracts', () => {
   it('names the version of each of them', () => {
     expect(CONTRACTS).toEqual({
-      panel: 'panel/1',
+      panel: 'panel/2',
       data: 'paneldata/1',
       app: 'app/1',
       map: 'mappanel/1',
@@ -318,6 +325,26 @@ describe('checkContract', () => {
     expect(() => {
       checkContract({ contract: 'panel/2' }, 'panel/1')
     }).toThrow(ContractError)
+    expect(() => {
+      checkContract({ contract: 'panel/3' }, CONTRACTS.panel)
+    }).toThrow(ContractError)
+  })
+
+  it('reads a panel of panel/1, which panel/2 only added the bands to', () => {
+    expect(acceptedVersions(CONTRACTS.panel)).toEqual(['panel/2', 'panel/1'])
+    expect(EARLIER).toEqual({ 'panel/2': ['panel/1'] })
+    expect(() => {
+      checkContract({ contract: 'panel/1' }, CONTRACTS.panel)
+      checkContract({ contract: 'panel/2' }, CONTRACTS.panel)
+    }).not.toThrow()
+    // no other contract reads an earlier version
+    expect(acceptedVersions(CONTRACTS.app)).toEqual(['app/1'])
+  })
+
+  it('names every version it reads where it refuses one', () => {
+    expect(() => {
+      checkContract({ contract: 'panel/3' }, CONTRACTS.panel)
+    }).toThrow("The payload is of the contract 'panel/3' and not of 'panel/2' or 'panel/1'.")
   })
 
   it('rejects a body which carries no contract', () => {

@@ -9,7 +9,7 @@ The script is loaded once for the whole site and the element is a raw HTML block
 ```toml
 # zensical.toml
 [project]
-extra_javascript = ["https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"]
+extra_javascript = ["https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"]
 # optional: the panels take the colours of the palette
 extra_css = ["stylesheets/sbmlsim.css"]
 ```
@@ -44,7 +44,7 @@ A deck has every slide in the page, so it starts a panel when its slide is shown
     data-prevent-swipe
   ></sbmlsim-panel>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
 <script>
   const deck = new Reveal()
   const start = (slide) => {
@@ -80,7 +80,7 @@ A plain page is one script tag and one element tag:
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Hydrochlorothiazide in renal impairment</title>
-    <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
   </head>
   <body>
     <sbmlsim-panel
@@ -128,6 +128,7 @@ Every colour of the table is a pair resolved against the colour scheme of the pa
 | `--sbmlsim-font`, `--sbmlsim-font-mono`                                                 | the type of the text and of the numbers                                                                                                                                       |
 | `--sbmlsim-font-size`, `--sbmlsim-font-size-small`                                      | the two font sizes, which every length of a panel follows (12 px, 11 px)                                                                                                      |
 | `--sbmlsim-axis-width`, `--sbmlsim-curve-width`, `--sbmlsim-data-width`                 | the strokes of the axes, the curves and the data                                                                                                                              |
+| `--sbmlsim-reference-opacity`                                                           | the opacity of the fill of a reference band of a panel, in the colour of the text, `0.08`                                                                                     |
 | `--sbmlsim-radius`, `--sbmlsim-shadow`                                                  | the corners and the shadow of the readout and the cards of an app                                                                                                             |
 
 Every length of the layout of the shell and the panels is in px and none in `rem`, so it does not depend on the root font of the page, which a documentation theme sets to 125 %.

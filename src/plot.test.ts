@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { marginFits, plotGeometry, plotSvg, tableMeasure } from './plot'
+import { drawnExtent, marginFits, plotGeometry, plotSvg, tableMeasure } from './plot'
 import type { PlotSpec, Points, Series, TextMeasure } from './plot'
 
 // Every id below is a neutral one: a curve, a series and a knob are data of a
@@ -3281,5 +3281,153 @@ describe('the scan of a page', () => {
     const svg = plotSvg(scanned({ points: [points] }))
     const group = /<g class="points" data-series="study">(.*?)<\/g>/.exec(svg)?.[1] ?? ''
     expect(group).toContain('--sbmlsim-ramp-6')
+  })
+})
+
+describe('the extent of what a figure draws', () => {
+  it('is the smallest and the largest drawn value', () => {
+    expect(drawnExtent(spec(2))).toEqual({ low: 1, high: 5 })
+    expect(drawnExtent(spec(0))).toBeNull()
+  })
+
+  it('holds the study data with its errors, the bands and the reference bands', () => {
+    const withAll = spec(1, {
+      series: [{ ...series(1), band: { low: [0, 0, 0, -1], high: [2, 3, 4, 5] } }],
+      points: [{ id: 'seriesA', label: 'A', x: [1], y: [6], yerr: [2] }],
+      bands: [{ low: 10, high: 15, label: 'Therapeutic range' }],
+    })
+    expect(drawnExtent(withAll)).toEqual({ low: -1, high: 15 })
+  })
+
+  it('leaves out what lies beyond the end of the x axis, and what a log axis cannot show', () => {
+    expect(drawnExtent(spec(1, { xEnd: 1 }))).toEqual({ low: 1, high: 2 })
+    expect(drawnExtent(spec(1, { series: [series(1, [0, 0.5, 2, 3])], logY: true }))).toEqual({
+      low: 0.5,
+      high: 3,
+    })
+  })
+
+  it('reads the lines of a scan and not the values of a series under one', () => {
+    const scanned = spec(1, {
+      series: [
+        {
+          ...series(1),
+          lines: [
+            [1, 2, 3, 4],
+            [10, 20, 30, 40],
+          ],
+        },
+      ],
+      scan: { shares: [0, 1], labels: ['a', 'b'] },
+    })
+    expect(drawnExtent(scanned)).toEqual({ low: 1, high: 40 })
+  })
+})
+
+describe('the reference bands', () => {
+  /** Get the reference bands of a figure, each its rect and its label. */
+  function references(
+    svg: string,
+  ): { rect: Record<string, number>; label: string; anchor: string }[] {
+    return [...svg.matchAll(/<g class="reference-band">(.*?)<\/g>/g)].map((one) => {
+      const body = one[1] ?? ''
+      const rect = /<rect ([^>]*)>/.exec(body)?.[1] ?? ''
+      const numbers = Object.fromEntries(
+        [...rect.matchAll(/(x|y|width|height)="([\d.-]+)"/g)].map((pair) => [
+          pair[1] ?? '',
+          Number(pair[2]),
+        ]),
+      )
+      return {
+        rect: numbers,
+        label: /<text[^>]*>([^<]*)<\/text>/.exec(body)?.[1] ?? '',
+        anchor: /text-anchor="([a-z]+)"/.exec(body)?.[1] ?? '',
+      }
+    })
+  }
+
+  const band = { low: 5, high: 15, label: 'Therapeutic range' }
+
+  it('draws a band across the plot box, beneath the curves and the study data', () => {
+    const svg = plotSvg(
+      spec(1, {
+        series: [series(1, [0, 10, 20, 10])],
+        points: [{ id: 'seriesA', label: 'A', x: [1], y: [8] }],
+        bands: [band],
+      }),
+    )
+    const geometry = plotGeometry(spec(1, { series: [series(1, [0, 10, 20, 10])], bands: [band] }))
+    const [drawn] = references(svg)
+    expect(drawn?.label).toBe('Therapeutic range')
+    expect(drawn?.rect.x).toBeCloseTo(geometry.box.x0, 1)
+    expect((drawn?.rect.x ?? 0) + (drawn?.rect.width ?? 0)).toBeCloseTo(geometry.box.x1, 1)
+    // inside the clipped data, before the points and the curves
+    const data = svg.split('<g class="data"')[1] ?? ''
+    expect(data.indexOf('reference-band')).toBeLessThan(data.indexOf('class="points"'))
+    expect(data.indexOf('reference-band')).toBeLessThan(data.indexOf('class="curve"'))
+    // in the colour of the text at the low opacity of a reference, which the page can move
+    expect(svg).toContain(
+      'fill:var(--sbmlsim-fg, rgb(27 31 36));fill-opacity:var(--sbmlsim-reference-opacity, 0.08)',
+    )
+    // and no legend entry
+    expect(svg).not.toContain('Therapeutic range</text></g><g class="legend')
+    expect([...svg.matchAll(/Therapeutic range/g)]).toHaveLength(1)
+  })
+
+  it('is held by the value axis, which a figure without it does not reach', () => {
+    const without = plotSvg(spec(1))
+    const withBand = plotSvg(spec(1, { bands: [band] }))
+    expect(without).not.toContain('>15<')
+    expect(withBand).toMatch(/>1[56]</)
+    // a frame of the caller which leaves the band out is widened to it
+    const framed = plotSvg(spec(1, { yLimits: { low: 0, high: 4 }, bands: [band] }))
+    expect(framed).toMatch(/>1[56]</)
+  })
+
+  it('is cut at the declared ends of the axis, and not drawn wholly beyond them', () => {
+    const cut = references(plotSvg(spec(1, { yEnds: { low: 0, high: 10 }, bands: [band] })))
+    const geometry = plotGeometry(spec(1, { yEnds: { low: 0, high: 10 }, bands: [band] }))
+    expect(cut[0]?.rect.y).toBeCloseTo(geometry.box.y0, 1)
+    expect(references(plotSvg(spec(1, { yEnds: { low: 0, high: 4 }, bands: [band] })))).toEqual([])
+  })
+
+  it('moves its label to the right where a curve runs through the left of it', () => {
+    // a curve inside the band at the left and below it at the right
+    const left = plotSvg(
+      spec(1, { series: [series(1, [10, 10, 0, 0])], bands: [{ ...band, label: 'Range' }] }),
+    )
+    expect(references(left)[0]?.anchor).toBe('end')
+    // a curve which leaves the left of the band free keeps the label there
+    const free = plotSvg(
+      spec(1, { series: [series(1, [0, 0, 10, 10])], bands: [{ ...band, label: 'Range' }] }),
+    )
+    expect(references(free)[0]?.anchor).toBe('start')
+  })
+
+  it('draws no band which is no span, and on a log axis reaches down to the axis from 0', () => {
+    expect(
+      references(
+        plotSvg(
+          spec(1, {
+            bands: [
+              { low: 5, high: 5, label: 'a' },
+              { low: Number.NaN, high: 1, label: 'b' },
+            ],
+          }),
+        ),
+      ),
+    ).toEqual([])
+    const log = plotSvg(spec(1, { logY: true, bands: [{ low: 0, high: 3, label: 'to 3' }] }))
+    const geometry = plotGeometry(
+      spec(1, { logY: true, bands: [{ low: 0, high: 3, label: 'to 3' }] }),
+    )
+    const [drawn] = references(log)
+    expect((drawn?.rect.y ?? 0) + (drawn?.rect.height ?? 0)).toBeCloseTo(geometry.box.y1, 1)
+  })
+
+  it('cuts a label which is wider than the plot', () => {
+    const long = 'a reference range whose label is far longer than the plot it is drawn in'
+    const [drawn] = references(plotSvg(spec(1, { width: 200, bands: [{ ...band, label: long }] })))
+    expect(drawn?.label.endsWith('…')).toBe(true)
   })
 })

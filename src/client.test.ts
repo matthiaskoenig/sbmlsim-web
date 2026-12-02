@@ -392,6 +392,28 @@ describe('the client of an endpoint', () => {
     expect(await kindOf(client.panel('modelA', 'panelA')), 'pk').toBe('body')
   })
 
+  it('reads the reference bands of panel/2, and none of panel/1', async () => {
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    const bands = [{ low: 5, high: 15, label: 'Therapeutic range' }]
+    // a declaration of panel/1 has no bands, and is one without them
+    serve(() => Promise.resolve(json(declaration())))
+    expect((await client.panel('modelA', 'panelA')).bands).toEqual([])
+    serve(() => Promise.resolve(json({ ...declaration('panel/2'), bands })))
+    expect((await client.panel('modelA', 'panelA')).bands).toEqual(bands)
+    serve(() => Promise.resolve(json({ ...declaration('panel/2'), bands: [] })))
+    expect((await client.panel('modelA', 'panelA')).bands).toEqual([])
+    for (const broken of [
+      {},
+      [{ low: 5, high: 15 }],
+      [{ low: '5', high: 15, label: 'a' }],
+      [{ low: 5, high: null, label: 'a' }],
+      [null],
+    ]) {
+      serve(() => Promise.resolve(json({ ...declaration('panel/2'), bands: broken })))
+      expect(await kindOf(client.panel('modelA', 'panelA')), JSON.stringify(broken)).toBe('body')
+    }
+  })
+
   it('refuses a declaration whose limits or derived values are of another type', async () => {
     const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
     for (const broken of [
@@ -571,7 +593,7 @@ describe('the client of an endpoint', () => {
     serve(() => Promise.resolve(json({ detail: 'nope' }, 404)))
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('http')
 
-    serve(() => Promise.resolve(json(declaration('panel/2'))))
+    serve(() => Promise.resolve(json(declaration('panel/3'))))
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('contract')
 
     serve(() => Promise.resolve(json({ contract: 'panel/1', panel: {} })))
@@ -975,7 +997,7 @@ describe('an endpoint inside the page', () => {
     reply = () => Promise.resolve(answer({ detail: 'no such knob' }, 422))
     expect(await kindOf(client.simulate('modelA', 'panelA', { values: { knobZ: 1 } }))).toBe('http')
 
-    reply = () => Promise.resolve(answer(declaration('panel/2')))
+    reply = () => Promise.resolve(answer(declaration('panel/3')))
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('contract')
 
     reply = () => Promise.resolve(new Response('no json', { status: 200 }))
@@ -1005,7 +1027,7 @@ describe('an endpoint inside the page', () => {
 
   it('takes a second registration of an endpoint for the requests after it', async () => {
     noNetwork()
-    registerEndpoint('local:again', () => Promise.resolve(answer(declaration('panel/2'))))
+    registerEndpoint('local:again', () => Promise.resolve(answer(declaration('panel/3'))))
     const client = new PanelClient('local:again', DEFAULT_TIMEOUT)
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('contract')
     registerEndpoint('local:again/', () => Promise.resolve(answer(declaration())))
