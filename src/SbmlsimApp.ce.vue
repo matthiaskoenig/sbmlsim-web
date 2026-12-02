@@ -2360,7 +2360,7 @@ onBeforeUnmount(() => {
           <div v-if="doiLink !== null" class="information-fact" part="information-doi">
             <dt>DOI</dt>
             <dd>
-              <a :href="doiLink" target="_blank" rel="noopener"
+              <a :href="doiLink" target="_blank" rel="noopener" :aria-label="doiText"
                 ><WrappedText :text="doiText" url
               /></a>
             </dd>
@@ -2682,7 +2682,7 @@ onBeforeUnmount(() => {
           <template v-if="doiLink !== null">
             <span
               >DOI
-              <a :href="doiLink" target="_blank" rel="noopener"
+              <a :href="doiLink" target="_blank" rel="noopener" :aria-label="doiText"
                 ><WrappedText :text="doiText" url /></a
             ></span>
           </template>
