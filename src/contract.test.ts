@@ -271,6 +271,7 @@ describe('the bindings of a live figure', () => {
 
   it('accepts a binding of a simulation and a binding of points', () => {
     expect(isBinding({ ...base, simulation: 's' })).toBe(true)
+    expect(isBinding({ ...base, simulation: 's', points: null, at: null })).toBe(true)
     expect(isBinding({ ...base, simulation: null, points: ['a', 'b'], at: 4 })).toBe(true)
   })
 
