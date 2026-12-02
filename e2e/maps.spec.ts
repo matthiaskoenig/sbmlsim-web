@@ -152,3 +152,27 @@ test('draws the marks of a map in the colours of a dark page', async ({ page }) 
   expect(drawn.fill).not.toBe('#ffffff')
   expect(drawn.fill).toBe(drawn.surface)
 })
+
+test('keeps the height of a live figure card when its first answer arrives', async ({ page }) => {
+  // the answer of the figure waits, so the card is measured with its figure drawn and no run
+  let release: () => void = () => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  await page.route('**/figures/flow_figure/simulate', async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.setViewportSize({ width: WIDTHS.desktop, height: 900 })
+  await page.goto(PAGE)
+  await shell(page).getByRole('button', { name: 'Figures', exact: true }).click()
+  const live = shell(page).locator('sbmlsim-live-figure')
+  await expect(live.locator('.drawn > svg')).toBeAttached()
+  const cell = (): Promise<number> =>
+    live.evaluate((element) => element.parentElement?.getBoundingClientRect().height ?? 0)
+  await expect(live.locator('.provenance')).toHaveCount(0)
+  const before = await cell()
+  release()
+  await expect(live.locator('.provenance')).toBeVisible()
+  expect(await cell()).toBe(before)
+})

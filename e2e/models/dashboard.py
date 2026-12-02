@@ -71,7 +71,9 @@ ZONES_SMALL: Final = Panel(
         PanelCurve(id="[O2_z10]", label="midzonal", unit="mmol/l"),
         # a label longer than a row of the legend of a small card, which wraps
         PanelCurve(
-            id="[O2_z20]", label="pericentral, at the central vein", unit="mmol/l"
+            id="[O2_z20]",
+            label="pericentral, at the central vein of the lobule",
+            unit="mmol/l",
         ),
     ),
     simulation=PanelSimulation(end=120.0, points=120),

@@ -21,12 +21,20 @@
  * on and it says what a reader picked.
  */
 
-import { computed } from 'vue'
+import {
+  computed,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  reactive,
+  useTemplateRef,
+  watch,
+} from 'vue'
 import type { PropType } from 'vue'
 
 import { knobLabel } from './knob'
 import { shareColour } from './plot'
-import { SCAN_LEGEND_LIMIT, scanShares } from './scan'
+import { SCAN_LEGEND_LIMIT, scanChipText, scanShares } from './scan'
 import type { ScanChoice } from './scan'
 
 /** The value of the select which is no scan, which no knob id is. */
@@ -148,6 +156,67 @@ function toggle(scan: ScanChoice, value: number): void {
   }
   emit('toggle', value)
 }
+
+/** The line of the legends, whose rows of chips scroll sideways where they do not fit. */
+const valuesBox = useTemplateRef<HTMLElement>('valuesBox')
+
+/** Which edges of the row of chips of each scan have chips beyond them, by the id of the knob. */
+const cut = reactive<Record<string, { start: boolean; end: boolean }>>({})
+
+/**
+ * Read which edges of every row of chips have chips beyond them, which the row fades out at, so
+ * a reader sees that the row goes on where it is cut.
+ */
+function measureCut(): void {
+  const box = valuesBox.value
+  if (box === null) {
+    return
+  }
+  for (const row of box.querySelectorAll<HTMLElement>('.scan-legend[data-knob]')) {
+    const knob = row.dataset.knob ?? ''
+    const end = row.scrollWidth - row.clientWidth - row.scrollLeft
+    cut[knob] = { start: row.scrollLeft > 1, end: end > 1 }
+  }
+}
+
+/**
+ * Bring a chip which takes the focus wholly into its row, which a browser leaves partly cut where
+ * the chip was partly in view, so a reader of the keyboard sees the value he is on.
+ *
+ * @param event the `focusin` of the row
+ */
+function revealChip(event: FocusEvent): void {
+  const chip = event.target
+  if (chip instanceof HTMLElement && chip.classList.contains('scan-chip')) {
+    chip.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+}
+
+const resized =
+  typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver(() => {
+        measureCut()
+      })
+
+watch(
+  () => [props.scans, props.active, props.on] as const,
+  () => {
+    void nextTick(measureCut)
+  },
+)
+
+onMounted(() => {
+  const box = valuesBox.value
+  if (box !== null) {
+    resized?.observe(box)
+  }
+  measureCut()
+})
+
+onBeforeUnmount(() => {
+  resized?.disconnect()
+})
 </script>
 
 <template>
@@ -186,14 +255,21 @@ function toggle(scan: ScanChoice, value: number): void {
     </label>
     <!-- the values of every scan in one line, each over the others, and what a scan does while
          none is on, so the line keeps its height and nothing moves when the scan changes -->
-    <div class="scan-values">
+    <div ref="valuesBox" class="scan-values">
       <span v-if="!scanning" class="scan-hint">{{ HINT }}</span>
       <div
         v-for="one of props.scans"
         :key="one.knob.id"
         class="scan-legend"
-        :class="{ hidden: !scanning || one !== drawn }"
+        :data-knob="one.knob.id"
+        :class="{
+          hidden: !scanning || one !== drawn,
+          'cut-start': cut[one.knob.id]?.start === true,
+          'cut-end': cut[one.knob.id]?.end === true,
+        }"
         :aria-hidden="!scanning || one !== drawn ? 'true' : undefined"
+        @scroll.passive="measureCut()"
+        @focusin="revealChip($event)"
       >
         <template v-if="one.values.length <= SCAN_LEGEND_LIMIT">
           <button
@@ -210,7 +286,7 @@ function toggle(scan: ScanChoice, value: number): void {
             @click="toggle(one, value)"
           >
             <span class="scan-swatch" :style="{ background: colourOf(one, index) }"></span>
-            <span class="scan-text">{{ one.labels[index] }}</span>
+            <span class="scan-text">{{ scanChipText(one.knob, value) }}</span>
           </button>
         </template>
         <div
@@ -296,15 +372,33 @@ function toggle(scan: ScanChoice, value: number): void {
   gap: 6px;
   align-items: center;
   min-width: 0;
+  scroll-snap-type: x proximity;
   scrollbar-width: none;
 }
 
+/* a row cut at an edge fades out there, so a reader sees that it goes on beyond it */
+.scan-legend.cut-end {
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+
+.scan-legend.cut-start {
+  mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+}
+
+.scan-legend.cut-start.cut-end {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 32px,
+    #000 calc(100% - 32px),
+    transparent
+  );
+}
+
+/* the hint wraps rather than being cut where a host draws it larger than the line holds */
 .scan-hint {
-  overflow: hidden;
   grid-area: 1 / 1;
   min-width: 0;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 
 .scan-legend.hidden {
@@ -314,6 +408,7 @@ function toggle(scan: ScanChoice, value: number): void {
 .scan-chip {
   display: inline-flex;
   flex: none;
+  scroll-snap-align: start;
   gap: 6px;
   align-items: center;
   max-width: 240px;

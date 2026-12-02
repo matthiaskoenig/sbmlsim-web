@@ -21,8 +21,12 @@
  * it would hand `fetch` and reads its answer as one of the network, so the
  * elements cannot tell the two apart and every failure is the failure of the
  * same kind. Its requests wait in the queue of the pool of workers which runs
- * them, which their timeout gives them time for (`queuedTimeout`), so a page of
- * many figures on a slow device draws its last one late and not never.
+ * them, and the wait is no fault of a request: once the function of the page
+ * has a request, the client sets no time limit of its own, and the limit is the
+ * deadline of the pool, which starts when a worker takes the job (30 s in the
+ * pool of sbmlsim-core); the answer of a job which ran past it is a `timeout`
+ * (`DEADLINE_PATTERN`). A page of many figures on a slow device therefore draws
+ * its last one late and not never, and a job which hangs still fails.
  */
 
 import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
@@ -137,37 +141,26 @@ export const LOCAL_PREFIX = 'local:'
 export type EndpointFetch = (url: string, init: RequestInit) => Promise<Response>
 
 /**
- * The workers a pool of the page runs requests on at once, as the pool of sbmlsim-core counts
- * them without being told (`defaultWorkers` of its `pool.mjs`): the logical processors but one,
- * at least 1 and at most 8.
+ * What the answer of a function of the page says of a job which ran past the deadline of its pool:
+ * the pool of sbmlsim-core rejects it with `worker deadline exceeded`, which its endpoint answers
+ * as a 500 whose `detail` carries it (`panels.mjs`). Such an answer is a `timeout`.
  */
-function localWorkers(): number {
-  const cores =
-    (globalThis as { navigator?: { hardwareConcurrency?: number } }).navigator
-      ?.hardwareConcurrency ?? 2
-  return Math.max(1, Math.min(8, cores - 1))
-}
-
-/** The requests in flight to every endpoint of the page, by that endpoint. */
-const inFlight = new Map<string, number>()
+const DEADLINE_PATTERN = /worker deadline exceeded/i
 
 /**
- * Get the milliseconds a request to an endpoint of the page is given: its timeout once for its
- * own work and once more for every round of the pool the requests before it take.
+ * Get whether the answer of a function of the page is the one of a job which ran past the
+ * deadline of its pool.
  *
- * A function of the page answers its requests on a pool of workers, which runs them in the order
- * they were sent, as many at once as it has workers, so a page of many figures waits in its
- * queue. The wait is no fault of the request: the `k`-th request in flight, of the requests a
- * pool of `w` workers runs `w` at a time, is given `1 + floor(k / w)` timeouts, so a slow device
- * runs the last figure of a page late and not never, while a request which hangs still fails.
- *
- * @param timeoutMs the timeout of one request
- * @param ahead the requests to the endpoint which were in flight when it was sent
- * @param workers the workers of the pool
- * @returns the milliseconds
+ * @param answer the answer of a failure, whose body is read here and nowhere else
+ * @returns whether its body names the deadline
  */
-export function queuedTimeout(timeoutMs: number, ahead: number, workers: number): number {
-  return timeoutMs * (1 + Math.floor(Math.max(0, ahead) / Math.max(1, workers)))
+async function pastDeadline(answer: Response): Promise<boolean> {
+  try {
+    const body = (await answer.json()) as { detail?: unknown }
+    return typeof body.detail === 'string' && DEADLINE_PATTERN.test(body.detail)
+  } catch {
+    return false
+  }
 }
 
 /** The functions the page registered, by their endpoint without a trailing slash. */
@@ -1147,7 +1140,9 @@ export class PanelClient {
    *   a url of the network, which `fetch` answers
    * @returns the parsed body, or `Shed` for a 503 which asks to be retried
    * @throws PanelRequestError of the kind `timeout` for a request which was
-   *   not answered within `timeoutMs`, `aborted` for one the caller stopped,
+   *   not answered within `timeoutMs` (of the network), whose function was not
+   *   registered within it or whose job ran past the deadline of the pool of
+   *   the page (of an endpoint of the page), `aborted` for one the caller stopped,
    *   `network` for one which never reached the endpoint, `http` for a status
    *   which is no success, `contract` for a payload of another version and
    *   `body` for one which cannot be read
@@ -1161,19 +1156,13 @@ export class PanelClient {
   ): Promise<unknown> {
     const controller = new AbortController()
     let timedOut = false
-    // a request to an endpoint of the page waits in the queue of its pool, which its timeout
-    // gives it time for (`queuedTimeout`); one to the network has its timeout alone
-    const ahead = local === null ? 0 : (inFlight.get(local) ?? 0)
-    if (local !== null) {
-      inFlight.set(local, ahead + 1)
-    }
-    const timer = setTimeout(
-      () => {
-        timedOut = true
-        controller.abort()
-      },
-      local === null ? this.timeoutMs : queuedTimeout(this.timeoutMs, ahead, localWorkers()),
-    )
+    // the timeout of a request to the network counts from its start; one of an endpoint of the
+    // page only while it waits for the registration of its function, whose pool limits the time
+    // a worker runs its job (the module comment)
+    const timer = setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, this.timeoutMs)
     const stop = (): void => {
       controller.abort()
     }
@@ -1187,6 +1176,9 @@ export class PanelClient {
         local === null
           ? (target, init) => fetch(target, init)
           : await registration(local, controller.signal)
+      if (local !== null) {
+        clearTimeout(timer)
+      }
       const answer = await untilStopped(
         fetcher(url, {
           method: body === undefined ? 'GET' : 'POST',
@@ -1204,7 +1196,9 @@ export class PanelClient {
         return new Shed(answer.headers.get('retry-after'))
       }
       if (!answer.ok) {
-        throw new PanelRequestError('http')
+        throw new PanelRequestError(
+          local !== null && (await pastDeadline(answer)) ? 'timeout' : 'http',
+        )
       }
       let parsed: unknown
       try {
@@ -1219,14 +1213,6 @@ export class PanelClient {
     } finally {
       clearTimeout(timer)
       signal?.removeEventListener('abort', stop)
-      if (local !== null) {
-        const left = (inFlight.get(local) ?? 1) - 1
-        if (left > 0) {
-          inFlight.set(local, left)
-        } else {
-          inFlight.delete(local)
-        }
-      }
     }
   }
 

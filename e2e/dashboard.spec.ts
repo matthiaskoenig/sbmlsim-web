@@ -268,7 +268,8 @@ test.describe('the scan of the dashboard', () => {
     await expect(chips).toHaveCount(0)
     await expect(shell(page).locator('.scan-hint')).toBeVisible()
     await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
-    await expect(chips).toHaveText(['0.5 ml/min', '1 ml/min', '2 ml/min'])
+    // the chips without the unit, which the select names
+    await expect(chips).toHaveText(['0.5', '1', '2'])
     await expect(shell(page).locator('.scan-hint')).toHaveCount(0)
     await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('')
     await expect(chips).toHaveCount(0)
@@ -291,12 +292,53 @@ test.describe('the scan of the dashboard', () => {
           expect(gap).toBeLessThanOrEqual(LINE_GAP)
         }
       }
-      // the value the maps show is picked beside their time, in the map panel
-      await scan.selectOption('flow')
+      // the value the maps show is picked beside their time, in the map panel, whose slider keeps
+      // its width: the room of the select is kept while no scan is on
+      await scan.selectOption('')
       const map = shell(page).locator('sbmlsim-map-panel')
+      const slider = map.locator('input.slider')
+      const track = (await slider.boundingBox())?.width ?? 0
+      const cardHeight = (await map.boundingBox())?.height ?? 0
+      await scan.selectOption('flow')
+      await expect(map.getByRole('combobox', { name: 'maps at' })).toBeVisible()
+      expect((await slider.boundingBox())?.width).toBe(track)
+      expect((await map.boundingBox())?.height).toBe(cardHeight)
       await map.getByRole('combobox', { name: 'maps at' }).selectOption('2')
       await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('2')
       expect(await gridTop(page)).toBe(before)
+    })
+  }
+})
+
+test.describe('the chips of a scan on a phone', () => {
+  for (const width of [320, 360, 390]) {
+    test(`fade out where their row is cut, and scroll a focused chip into view, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await open(page, width)
+      await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('o2_in')
+      const row = shell(page).locator('.scan-legend:not(.hidden)')
+      await expect(row.locator('.scan-chip')).toHaveCount(4)
+      const overflows = await row.evaluate((one) => one.scrollWidth > one.clientWidth + 1)
+      if (overflows) {
+        await expect(row).toHaveClass(/cut-end/)
+        // a reader of the keyboard tabs to the last chip, which the row scrolls into view
+        const last = row.locator('.scan-chip').last()
+        await row.locator('.scan-chip').first().focus()
+        for (let chip = 1; chip < 4; chip += 1) {
+          await page.keyboard.press('Tab')
+        }
+        await expect(last).toBeFocused()
+        await expect(row).toHaveClass(/cut-start/)
+        const box = await row.boundingBox()
+        const chip = await last.boundingBox()
+        expect((chip?.x ?? 0) + (chip?.width ?? 0)).toBeLessThanOrEqual(
+          (box?.x ?? 0) + (box?.width ?? 0) + 1,
+        )
+      } else {
+        await expect(row).not.toHaveClass(/cut-end/)
+      }
+      expect(await scrollsSideways(page)).toBe(false)
     })
   }
 })

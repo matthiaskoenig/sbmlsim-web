@@ -698,6 +698,35 @@ describe('plotSvg', () => {
         }
       }
     }
+    // the band has the width of the figure and not of its plot: a label the figure holds is one
+    // line, and rows of one entry each are one block whose swatches line up
+    const card = { ...curves(LONG, 220, 150), measure: chromeLike, minPlotHeight: 120 }
+    const svg = plotSvg(card)
+    const entries = [...svg.matchAll(/<g class="legend-entry"[\s\S]*?<\/g>/g)].map((one) => one[0])
+    const room = 220 - 16 - 18 - 8
+    for (const [index, label] of LONG.entries()) {
+      if (chromeLike(label, 11) <= room) {
+        expect(texts(entries[index] ?? '')).toEqual([label])
+      }
+    }
+    // the start of the swatch of every entry and the line it is centred on, for a band whose every
+    // row holds one entry: one start, the block aligned
+    for (const width of [192, 220]) {
+      const one = { ...curves(LONG, width, 150), measure: chromeLike, minPlotHeight: 120 }
+      const drawn = [...plotSvg(one).matchAll(/<g class="legend-entry"[\s\S]*?<\/g>/g)].map(
+        (entry) => {
+          const line = /<line[^>]*x1="([^"]*)" y1="([^"]*)"/.exec(entry[0])
+          const marker = /cx="([^"]*)" cy="([^"]*)"/.exec(entry[0])
+          return line === null
+            ? { left: Number(marker?.[1]) - 9, y: Number(marker?.[2]) }
+            : { left: Number(line[1]), y: Number(line[2]) }
+        },
+      )
+      const rows = new Set(drawn.map((entry) => entry.y))
+      if (rows.size === drawn.length) {
+        expect(new Set(drawn.map((entry) => Math.round(entry.left * 10))).size).toBe(1)
+      }
+    }
     // a figure of a fixed height still cuts a label its band does not hold
     const fixed = { ...curves(LONG, 192, 300), measure: tableMeasure }
     expect(texts(plotSvg(fixed)).some((text) => text.includes('…'))).toBe(true)

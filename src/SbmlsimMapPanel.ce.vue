@@ -156,6 +156,11 @@ const props = defineProps({
    * It still shows its errors.
    */
   compact: { type: Boolean, default: false },
+  /**
+   * Whether the page declares a scan, which the time row keeps the room of the select of the value
+   * the maps show for while no scan is on (the shell of an app sets it).
+   */
+  scans: { type: Boolean, default: false },
 })
 
 const host = useHost()
@@ -1062,9 +1067,10 @@ defineExpose({ activate, freeze, reset, result })
           />
           <output class="now" aria-live="off">{{ timeText }}</output>
           <!-- the value of the scan the maps show, beside their time: a select of the values of
-               the scan which are on, and their text alone for a scan of one value -->
+               the scan which are on; on a page which declares a scan its room is kept while none
+               is on, so switching a scan on narrows no slider under the pointer of a reader -->
           <label
-            v-if="scanShown !== null && runScan !== null && runScan.values.length > 1"
+            v-if="scanShown !== null && runScan !== null"
             class="scan-at"
             :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
           >
@@ -1072,6 +1078,7 @@ defineExpose({ activate, freeze, reset, result })
             <select
               name="scan-shown"
               :value="runScan.shown ?? runScan.values[0]"
+              :disabled="runScan.values.length < 2"
               @change="pickShown($event)"
             >
               <option v-for="(value, index) of runScan.values" :key="value" :value="value">
@@ -1079,12 +1086,10 @@ defineExpose({ activate, freeze, reset, result })
               </option>
             </select>
           </label>
-          <span
-            v-else-if="scanShown !== null"
-            class="scan-at"
-            :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
-            >{{ scanShown.text }}</span
-          >
+          <span v-else-if="props.scans" class="scan-at kept" aria-hidden="true">
+            <span class="scan-at-label">maps at</span>
+            <select name="scan-kept" tabindex="-1" disabled></select>
+          </span>
           <label class="speed">
             <span class="speed-label">speed</span>
             <select name="speed" :value="speed" @change="onSpeed($event)">

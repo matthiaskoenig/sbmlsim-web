@@ -225,7 +225,14 @@ function headsOf(given: Given): AppDeclaration['heads'] {
       page.panels.map((id) => {
         const { title, subtitle } = panelDeclaration(id).panel
         const kind = kindsOf[id]
-        return { id, title, subtitle, kind: kind ?? 'panel' }
+        const columns = columnsOf[id]
+        return {
+          id,
+          title,
+          subtitle,
+          kind: kind ?? 'panel',
+          ...(columns === undefined ? {} : { columns }),
+        }
       }),
     ]),
   )
@@ -236,6 +243,9 @@ let declared: Given | null = app()
 
 /** The subtitle of a panel by its id, for a panel which declares one. */
 let subtitlesOf: Record<string, string> = {}
+
+/** The columns of plots the heads name a live figure with, by its id, where they name them. */
+let columnsOf: Record<string, number> = {}
 
 /** The kind the heads name a part by its id, for a map panel or a live figure. */
 let kindsOf: Record<string, 'panel' | 'map' | 'figure'> = {}
@@ -369,6 +379,7 @@ beforeEach(() => {
   appGate = null
   subtitlesOf = {}
   kindsOf = {}
+  columnsOf = {}
   calls = []
   hang = null
   vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
@@ -3166,6 +3177,13 @@ describe('the map panels and live figures of a page', () => {
     expect(cell('panelB')?.classList.contains('wide')).toBe(false)
   })
 
+  it('gives a live figure whose head names several columns a row of its own at once', async () => {
+    kindsOf = { panelB: 'map', panelC: 'figure' }
+    columnsOf = { panelC: 3 }
+    const element = await shell({ page: 'pageB' })
+    expect(part(element, '[panel="panelC"]').parentElement?.classList.contains('wide')).toBe(true)
+  })
+
   it('draws no card of the settings on a page of a figure alone without shared knobs', async () => {
     kindsOf = { panelA: 'figure' }
     const element = await shell({ page: 'pageA' })
@@ -3372,7 +3390,9 @@ describe('the scan of a page', () => {
     expect(scanOf(element, 'panelB')).toBeNull()
     await pick(element, 'knobA')
     expect(element.shadowRoot.querySelector('.scan-hint')).toBeNull()
-    expect(chips(element).map((one) => one.textContent.trim())).toEqual(['0 mg', '0.5 mg', '1 mg'])
+    // the chips without the unit, which the select names; their titles with it
+    expect(chips(element).map((one) => one.textContent.trim())).toEqual(['0', '0.5', '1'])
+    expect(chips(element)[1]?.getAttribute('title')).toBe('knob A [mg] 0.5 mg')
     // the live region says what a scan leaves out
     expect(part(element, '.live').textContent).toContain('No bands and no frozen runs')
     await pick(element, '')

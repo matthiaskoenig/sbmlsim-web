@@ -272,8 +272,14 @@
   white-space: nowrap;
 }
 
+/* the select has one width whatever its values say, so its room is the room it keeps */
 .scan-at select {
-  max-width: 160px;
+  width: 7.5em;
+}
+
+/* the room of the select of a page which declares a scan, while none is on */
+.scan-at.kept {
+  visibility: hidden;
 }
 
 .narrow .now {

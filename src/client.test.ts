@@ -6,7 +6,6 @@ import {
   FAILURE_MESSAGES,
   PanelClient,
   PanelRequestError,
-  queuedTimeout,
   registerEndpoint,
 } from './client'
 import type { EndpointFetch, FailureKind } from './client'
@@ -833,53 +832,98 @@ describe('an endpoint inside the page', () => {
     expect(after).not.toHaveBeenCalled()
   })
 
-  it('gives a request the time of its own work and of the rounds of the pool before it', () => {
-    expect(queuedTimeout(8000, 0, 7)).toBe(8000)
-    expect(queuedTimeout(8000, 6, 7)).toBe(8000)
-    expect(queuedTimeout(8000, 7, 7)).toBe(16000)
-    expect(queuedTimeout(8000, 20, 7)).toBe(24000)
-    expect(queuedTimeout(8000, 3, 0)).toBe(32000)
-  })
-
-  it('does not fail the last figure of a page which waits in the queue of a slow pool', async () => {
-    noNetwork()
-    // a pool of one worker, three times slower than the timeout allows for the whole page: every
-    // request takes 30 ms of its own, and the tenth waits 270 ms for the nine before it
-    vi.stubGlobal('navigator', { hardwareConcurrency: 2 })
+  /**
+   * A pool of the page of one worker, as the one of sbmlsim-core: its jobs run one at a time in
+   * the order they came, each given `deadline` ms from when the worker takes it, and a job which
+   * runs past it is answered as the endpoint of sbmlsim-core answers it, a 500 which names it.
+   */
+  function pool(work: (url: string) => number, deadline: number): EndpointFetch {
     let queue = Promise.resolve()
-    const slow: EndpointFetch = () => {
-      const turn = queue.then(() => new Promise<void>((resolve) => setTimeout(resolve, 30)))
-      queue = turn
-      return turn.then(() => answer(declaration()))
+    return (url) => {
+      const turn = queue.then(
+        () =>
+          new Promise<Response>((resolve) => {
+            const ms = work(url)
+            if (ms > deadline) {
+              setTimeout(() => {
+                resolve(
+                  json(
+                    {
+                      detail:
+                        "The panel 'panelA' of the model 'modelA' did not run: worker deadline exceeded (100 ms)",
+                    },
+                    500,
+                  ),
+                )
+              }, deadline)
+            } else {
+              setTimeout(() => {
+                resolve(answer(declaration()))
+              }, ms)
+            }
+          }),
+      )
+      queue = turn.then(() => undefined)
+      return turn
     }
-    registerEndpoint('local:slow', slow)
-    try {
-      const client = new PanelClient('local:slow', 50)
-      const kinds = await Promise.all(
-        Array.from({ length: 10 }, () =>
-          client.panel('modelA', 'panelA').then(
-            () => 'answered',
-            (error: unknown) => (error instanceof PanelRequestError ? error.kind : 'other'),
-          ),
+  }
+
+  it('counts no wait in the queue of the pool of the page against a request', async () => {
+    noNetwork()
+    // ten requests of 30 ms each on one worker: the tenth waits 270 ms, past the timeout of 50 ms
+    // of the client, which counts only the time a worker runs a job, as the pool does
+    registerEndpoint(
+      'local:queue',
+      pool(() => 30, 100),
+    )
+    const client = new PanelClient('local:queue', 50)
+    const kinds = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        client.panel('modelA', 'panelA').then(
+          () => 'answered',
+          (error: unknown) => (error instanceof PanelRequestError ? error.kind : 'other'),
         ),
-      )
-      expect(kinds).toEqual(Array.from({ length: 10 }, () => 'answered'))
-      // a request alone still has its timeout and no more
-      const hung: EndpointFetch = () => new Promise<Response>(() => undefined)
-      registerEndpoint('local:hung', hung)
-      const started = Date.now()
-      expect(await kindOf(new PanelClient('local:hung', 50).panel('modelA', 'panelA'))).toBe(
-        'timeout',
-      )
-      expect(Date.now() - started).toBeLessThan(500)
-    } finally {
-      vi.unstubAllGlobals()
-    }
+      ),
+    )
+    expect(kinds).toEqual(Array.from({ length: 10 }, () => 'answered'))
   })
 
-  it('stops a function of the page which does not listen to its signal', async () => {
+  it('fails a request whose job runs past the deadline of the pool of the page as a timeout', async () => {
+    noNetwork()
+    registerEndpoint(
+      'local:late-job',
+      pool((url) => (url.includes('slow') ? 300 : 20), 100),
+    )
+    const client = new PanelClient('local:late-job', DEFAULT_TIMEOUT)
+    const [quick, slow, after] = await Promise.all([
+      kindOf(client.panel('modelA', 'quick')),
+      kindOf(client.panel('modelA', 'slow')),
+      kindOf(client.panel('modelA', 'after')),
+    ])
+    expect(quick).toBe('none')
+    expect(slow).toBe('timeout')
+    // the job after it runs once the worker is free
+    expect(after).toBe('none')
+    // another failure of the function of the page stays a failure of http
+    registerEndpoint('local:failing', () =>
+      Promise.resolve(json({ detail: 'The endpoint failed: no bundle' }, 500)),
+    )
+    expect(await kindOf(new PanelClient('local:failing').panel('modelA', 'panelA'))).toBe('http')
+  })
+
+  it('stops a function of the page which does not listen to its signal when its caller does', async () => {
     registerEndpoint('local:deaf', deaf)
-    expect(await kindOf(new PanelClient('local:deaf', 5).panel('modelA', 'panelA'))).toBe('timeout')
+    // the client sets no time limit of its own on a job of the page, whose pool limits it
+    const unbounded = kindOf(new PanelClient('local:deaf', 5).panel('modelA', 'panelA'))
+    const settled = await Promise.race([
+      unbounded.then(() => 'settled'),
+      new Promise((resolve) =>
+        setTimeout(() => {
+          resolve('pending')
+        }, 50),
+      ),
+    ])
+    expect(settled).toBe('pending')
     const controller = new AbortController()
     const call = kindOf(
       new PanelClient('local:deaf', DEFAULT_TIMEOUT).panel('modelA', 'panelA', controller.signal),

@@ -833,6 +833,12 @@ export interface PanelSummary {
    * (`figure`).
    */
   kind: PartKind
+  /**
+   * The columns of plots a live figure is laid out in, which a service may say in the head so a
+   * shell gives a figure of several columns a row of its own at its first paint; absent, the shell
+   * learns them from the figure once it read its declaration (`sbmlsim-layout`).
+   */
+  columns?: number
 }
 
 /** What a part of a page is, which decides the element a shell places for it. */

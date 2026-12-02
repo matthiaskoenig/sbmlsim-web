@@ -608,6 +608,17 @@ describe('a map of a scan of the page', () => {
     expect(shown?.value).toBe('0.5')
   })
 
+  it('keeps the room of the select of a scan while none is on, on a page which declares one', async () => {
+    const plain = await part(MAP_TAG, 'lobule')
+    expect(root(plain).querySelector('.scan-at')).toBeNull()
+    const element = await part(MAP_TAG, 'lobule')
+    ;(element as unknown as { scans: boolean }).scans = true
+    await settled()
+    const kept = root(element).querySelector('.scan-at.kept')
+    expect(kept?.getAttribute('aria-hidden')).toBe('true')
+    expect(kept?.querySelector('select')?.disabled).toBe(true)
+  })
+
   it('shows the value a reader picks beside the time at once, and says it to its page', async () => {
     const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
     const said: unknown[] = []

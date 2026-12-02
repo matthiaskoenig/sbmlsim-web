@@ -2274,6 +2274,19 @@ function bandLines(entry: Entry, room: number, type: Lettering): string[] {
 }
 
 /**
+ * Get the pixels a row of a band below the plot of a figure whose labels are never cut has: the
+ * width of the figure inside its padding, and not the width of the plot, so a label which fits
+ * the figure is written on one line and two short entries share a row; the rows are centred on
+ * the plot inside the figure (`wholeBandGroup`).
+ *
+ * @param width the width of the figure
+ * @returns the pixels
+ */
+function bandRoom(width: number): number {
+  return Math.max(0, width - 2 * PAD)
+}
+
+/**
  * Get how tall a band of a legend below the plot is: a row per row of entries and a line more
  * for every further line of an entry its row wraps.
  *
@@ -2446,43 +2459,42 @@ function belowLegendGroup(
  */
 function wholeBandGroup(
   rows: Entry[][],
-  x: number,
+  plot: { x0: number; x1: number },
+  width: number,
   y: number,
-  room: number,
   type: Lettering,
 ): string {
   if (rows.length === 0) {
     return ''
   }
+  const room = bandRoom(width)
+  const lines = rows.map((row) => row.map((entry) => bandLines(entry, room, type)))
+  /** The width an entry takes, its swatch and its widest line. */
+  const entryWidth = (own: string[]): number =>
+    SWATCH + LABEL_GAP * 2 + Math.max(...own.map((one) => type.measure(one, type.small)))
+  /** The width a row takes, its entries and the gaps between them. */
+  const rowWidth = (index: number): number =>
+    (lines[index] ?? []).reduce((sum, own) => sum + entryWidth(own) + COLUMN_GAP, 0) - COLUMN_GAP
+  /** The start of a block of a width centred on the plot, inside the figure. */
+  const startOf = (wide: number): number =>
+    Math.min(Math.max(PAD, (plot.x0 + plot.x1) / 2 - wide / 2), Math.max(PAD, width - PAD - wide))
+  // rows of one entry each are one block, centred by its widest entry and its swatches aligned
+  const single = rows.every((row) => row.length === 1)
+  const blockStart = single ? startOf(Math.max(...rows.map((_row, index) => rowWidth(index)))) : 0
   let at = y
   const written = rows
-    .map((row) => {
-      const lines = row.map((entry) => bandLines(entry, room, type))
-      // the row is centred by the widest line of each of its entries
-      const wide =
-        row.reduce(
-          (sum, _one, place) =>
-            sum +
-            SWATCH +
-            LABEL_GAP * 2 +
-            Math.max(...(lines[place] ?? ['']).map((one) => type.measure(one, type.small))) +
-            COLUMN_GAP,
-          0,
-        ) - COLUMN_GAP
-      let left = x + Math.max(0, (room - wide) / 2)
+    .map((row, index) => {
+      const own = lines[index] ?? []
+      let left = single ? blockStart : startOf(rowWidth(index))
       const drawn = row
         .map((entry, place) => {
-          const own = lines[place] ?? ['']
-          const one = legendEntry(entry, left, at, own, type)
-          left +=
-            SWATCH +
-            LABEL_GAP * 2 +
-            Math.max(...own.map((line) => type.measure(line, type.small))) +
-            COLUMN_GAP
+          const entryLines = own[place] ?? ['']
+          const one = legendEntry(entry, left, at, entryLines, type)
+          left += entryWidth(entryLines) + COLUMN_GAP
           return one
         })
         .join('')
-      at += type.row + (Math.max(1, ...lines.map((one) => one.length)) - 1) * type.legendLine
+      at += type.row + (Math.max(1, ...own.map((one) => one.length)) - 1) * type.legendLine
       return drawn
     })
     .join('')
@@ -3020,7 +3032,10 @@ function fitBox(
     const clear = yTickClear(ys, spec.logY, yCount, yLines.length, type)
     // the band holds the legend of any state, so it reserves the most rows any
     // of them packs into the width of this box
-    const band = Math.max(0, ...bands.map((one) => bandHeight(one, box.x1 - box.x0, type)))
+    const band = Math.max(
+      0,
+      ...bands.map((one) => bandHeight(one, type.whole ? bandRoom(width) : box.x1 - box.x0, type)),
+    )
     const next = {
       x0: Math.max(x0, type.left + (yLines.length - 1) * type.axisLine, reach.from, clear),
       x1: Math.min(x1, reach.to),
@@ -3064,7 +3079,10 @@ function fitBox(
   // a solve which asks for less than `MIN_PLOT` of width is clamped wider, so
   // its tick labels run past the room; the layout says so (`wide`) and is no
   // candidate where another one can be drawn
-  const band = Math.max(0, ...bands.map((one) => bandHeight(one, wide - left, type)))
+  const band = Math.max(
+    0,
+    ...bands.map((one) => bandHeight(one, type.whole ? bandRoom(width) : wide - left, type)),
+  )
   const room = type.bottom + (xLines.length - 1) * type.axisLine
   const solved: PlotBox = {
     x0: left,
@@ -3410,7 +3428,9 @@ function layoutFor(spec: PlotSpec): Layout {
     colours,
     entries,
     hasColourbar,
-    belowRows: below ? legendRows(entries, box.x1 - box.x0, type) : [],
+    belowRows: below
+      ? legendRows(entries, type.whole ? bandRoom(width) : box.x1 - box.x0, type)
+      : [],
     belowHeight: below ? fitted.under : 0,
     fits: under === null ? [beside] : [beside, under],
     candidates,
@@ -3721,13 +3741,15 @@ export function plotSvg(spec: PlotSpec): string {
         type,
       )
     : legendGroup(sideEntries, columnX, box.y0 + type.row / 2, legendLabels, wrap, type)
-  const under = (type.whole ? wholeBandGroup : belowLegendGroup)(
-    belowRows,
-    box.x0,
-    height - PAD - belowHeight + type.row / 2,
-    box.x1 - box.x0,
-    type,
-  )
+  const under = type.whole
+    ? wholeBandGroup(belowRows, box, width, height - PAD - belowHeight + type.row / 2, type)
+    : belowLegendGroup(
+        belowRows,
+        box.x0,
+        height - PAD - belowHeight + type.row / 2,
+        box.x1 - box.x0,
+        type,
+      )
 
   const title = tag('title', {}, escape(figureTitle(spec)))
   const background = tag('rect', {

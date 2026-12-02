@@ -1209,7 +1209,9 @@ const compareLine = ref(false)
 function fitSettings(): void {
   const card = settingsCard.value
   const group = compareGroup.value
-  const first = card?.firstElementChild ?? null
+  // the first control of the line the group joins, after the line of the examples of a dashboard
+  const first =
+    [...(card?.children ?? [])].find((one) => !one.classList.contains('settings-examples')) ?? null
   if (card === null || group === null || first === null) {
     return
   }
@@ -2174,7 +2176,13 @@ function isWide(id: string): boolean {
   if (kind === 'panel') {
     return false
   }
-  return current.value?.size === 'small' || (figureColumns.value[id] ?? 1) > 1
+  if (current.value?.size === 'small') {
+    return true
+  }
+  // the head says the columns at the first paint where the service gives them, else the figure
+  // once it read its declaration
+  const columns = heads.value.get(id)?.columns ?? figureColumns.value[id] ?? 1
+  return columns > 1
 }
 
 /**
@@ -2607,6 +2615,7 @@ onBeforeUnmount(() => {
               :heading-level="panelLevel"
               :size="current.size === 'small' ? 'small' : 'regular'"
               :compact.prop="compactCards"
+              :scans.prop="pageScans.length > 0"
               :variant="variantOfPanels"
               :values.attr="valuesOf(one)"
               :scan.attr="kindOf(heads.get(one)) === 'figure' ? undefined : scanAttribute"
@@ -3325,6 +3334,12 @@ onBeforeUnmount(() => {
 
 .grid > .cell.live-figure > .reserve {
   display: none;
+}
+
+/* the foot of a live figure keeps the room of the line of its run before its first answer, as
+   the foot row of a subgrid card does, so no card grows when its answer arrives */
+.grid > .cell.live-figure > ::part(foot) {
+  min-height: calc(var(--_font-size-small) * 1.45);
 }
 
 /*

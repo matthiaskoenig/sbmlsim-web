@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
 
 import type { PanelAxis } from './contract'
-import { scanAttribute, scanLabel, scanOf, scanShares, scanState, scanText } from './scan'
+import {
+  scanAttribute,
+  scanChipText,
+  scanLabel,
+  scanOf,
+  scanShares,
+  scanState,
+  scanText,
+} from './scan'
 
 /** A range knob of a unit with named stops, the creatinine clearance of the HCTZ demo. */
 const CLEARANCE: PanelAxis = {
@@ -146,5 +154,25 @@ describe('the scan a part runs', () => {
       // a value shown which is left out shows the first value which is run
       shown: 110,
     })
+  })
+})
+
+describe('the text of a chip of a scan', () => {
+  it('is the number of a value without its unit, and the label of a named one', () => {
+    const flow: PanelAxis = {
+      id: 'flow',
+      label: 'perfusate flow',
+      target: 'Q',
+      unit: 'ml/min',
+      kind: 'range',
+      min: 0.25,
+      max: 2,
+      steps: 8,
+      choices: [{ label: 'reference', value: 1 }],
+      default: 1,
+    }
+    expect(scanChipText(flow, 0.5)).toBe('0.5')
+    expect(scanChipText(flow, 1)).toBe('reference')
+    expect(scanLabel(flow, 0.5)).toBe('0.5 ml/min')
   })
 })
