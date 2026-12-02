@@ -51,7 +51,7 @@ import type { FailureKind } from './client'
 import type { PanelAxis, PopulationDeclaration, PopulationResponse } from './contract'
 import KnobControl from './KnobControl.ce.vue'
 import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
-import { NARROW } from './map'
+import { NARROW, fontsOf } from './map'
 import {
   DEFAULT_HEADING,
   drawnOverflow,
@@ -67,6 +67,7 @@ import {
   POPULATION_TOKENS,
   ROW_HEIGHT,
   drawnAxes,
+  plotRooms,
   WAITING,
   drawsPopulations,
   failedValues,
@@ -76,7 +77,13 @@ import {
   populationSpec,
   runQueue,
 } from './population'
-import type { FailedValue, PlotAxes, PopulationColors, PopulationSlot } from './population'
+import type {
+  FailedValue,
+  PlotAxes,
+  PlotRooms,
+  PopulationColors,
+  PopulationSlot,
+} from './population'
 import { adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
 import ResetButton from './ResetButton.ce.vue'
@@ -162,6 +169,12 @@ let handle: FigureHandle | null = null
  * keeps until its data arrive, so a release clears the marks of the figure and not its frame.
  */
 let previous: Record<string, PlotAxes> = {}
+/**
+ * The rooms of the tick labels of every plot so far, by the size of the font of the ticks they
+ * were measured at and the id of the plot (`plotRooms`), which only grow, so a plot which once
+ * drew a wider label keeps its margin for the life of the panel.
+ */
+let rooms: Record<number, Record<string, PlotRooms>> = {}
 /** The controller of the state of the knobs whose requests are on their way. */
 let flight: AbortController | null = null
 
@@ -276,6 +289,7 @@ const spec = computed<Record<string, unknown> | null>(() => {
       width: Math.max(MIN_WIDTH, drawnWidth.value - overflow.value),
       running: pending.value,
       previous,
+      rooms: rooms[fontsOf(Math.max(MIN_WIDTH, drawnWidth.value - overflow.value)).tick] ?? {},
       ...(colors === undefined ? {} : { colors }),
     },
     plot,
@@ -449,6 +463,10 @@ function draw(): void {
     return
   }
   previous = { ...previous, ...drawnAxes(drawn) }
+  const size = (drawn.fonts as { tick?: unknown } | undefined)?.tick
+  if (typeof size === 'number') {
+    rooms = { ...rooms, [size]: { ...rooms[size], ...plotRooms(drawn) } }
+  }
   nameMarks(box)
   const wider = drawnOverflow(box, drawnWidth.value)
   if (wider > 0 && drawnWidth.value - overflow.value - wider >= MIN_WIDTH) {
@@ -592,6 +610,7 @@ async function load(): Promise<void> {
     failedReason.value = null
     slots.value = declared.scan.values.map(() => null)
     previous = {}
+    rooms = {}
     keptLines.value = []
     declaration.value = declared
   } catch (error) {
@@ -801,12 +820,16 @@ defineExpose({ activate, freeze, reset, result })
       </div>
     </div>
     <div part="foot" class="foot">
+      <!-- the lines of the state before, kept while the next state runs, are no alert and are
+           hidden from a screen reader, which hears a failure when it is new; a line of their own
+           key, so a new failure is a new alert -->
       <p
         v-for="(line, index) in failureLines"
-        :key="index"
+        :key="`${failuresKept ? 'kept' : 'now'}-${String(index)}`"
         class="error"
         :class="{ kept: failuresKept }"
-        role="alert"
+        :role="failuresKept ? undefined : 'alert'"
+        :aria-hidden="failuresKept ? 'true' : undefined"
       >
         {{ line }}
       </p>

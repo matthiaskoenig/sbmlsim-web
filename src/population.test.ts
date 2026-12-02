@@ -8,17 +8,19 @@ import { boxStats, histogram } from 'sbmlsim-core/summary'
 import { PanelRequestError } from './client'
 import type { PanelAxis, PopulationDeclaration, PopulationResponse } from './contract'
 import fixture from './fixtures/populationpanel.json'
-import { NARROW } from './map'
+import { NARROW, fontsOf } from './map'
 import {
   COUNT_LABEL,
   MARK_GLYPH,
-  RESERVED_TICK,
+  ROOM_TEXT,
   TWO_COLUMNS,
   WAITING,
   countTicks,
   drawnAxes,
   enclosingTicks,
   histogramRange,
+  labelWidth,
+  plotRooms,
   failedValues,
   markId,
   valueTicks,
@@ -85,16 +87,9 @@ function plotsOf(spec: object): Record<string, unknown>[] {
   return (spec as { plots: Record<string, unknown>[] }).plots
 }
 
-/**
- * The visible ticks of an axis: every tick but one whose label is drawn in the colour of the
- * canvas, the reserved one (`RESERVED_TICK`) and the tick of the margin of an empty axis.
- */
+/** The ticks of an axis, every one of which is labelled. */
 function visibleTicks(axis: unknown): number[] {
-  const { ticks = [], tick_label_color: colors } = (axis ?? {}) as {
-    ticks?: number[]
-    tick_label_color?: string[]
-  }
-  return ticks.filter((_, index) => colors?.[index] !== LIGHT_COLORS.canvas)
+  return ((axis ?? {}) as { ticks?: number[] }).ticks ?? []
 }
 
 /** The lines of the axes of every plot of a spec as the renderer draws them. */
@@ -559,39 +554,135 @@ describe('the drawing of a population', () => {
     expect(y.ticks).not.toContain(0.95)
     const visible = visibleTicks(y)
     expect(visible.length).toBeGreaterThanOrEqual(3)
-    // every tick, a reserved one included, is at a visible tick, whose mark is its own
-    expect(y.ticks.every((tick) => visible.includes(tick))).toBe(true)
+    // every tick is labelled, so every mark has its label
+    expect((y as { tick_labels?: string[] }).tick_labels).toHaveLength(y.ticks.length)
     expect(y.tick_marks_visible).toBeUndefined()
-    // a filled axis whose ends are ticks keeps a reserved label at both ends
-    const filled = plotsOf(populationSpec(state(ANSWERS), summaries()))[0]?.y as {
-      ticks: number[]
-      min: number
-      max: number
-      tick_labels: string[]
-    }
-    expect(filled.tick_labels.slice(0, 2)).toEqual([RESERVED_TICK, RESERVED_TICK])
-    expect(filled.ticks.slice(0, 2)).toEqual([filled.min, filled.max])
   })
 
-  it('draws the reserved labels of kept axes in the canvas of the scheme of now', () => {
-    const done = populationSpec(state(ANSWERS), summaries())
-    // the scheme of the page turns dark while the next state runs
-    const next = populationSpec(
-      { ...state([]), running: true, previous: drawnAxes(done), colors: DARK_COLORS },
-      summaries(),
-    )
-    plotsOf(next).forEach((one, index) => {
-      for (const part of ['x', 'y'] as const) {
-        const axis = one[part] as { tick_labels?: string[]; tick_label_color?: string[] }
-        const before = plotsOf(done)[index]?.[part] as { ticks?: number[] }
-        expect((axis as { ticks?: number[] }).ticks).toEqual(before.ticks)
-        axis.tick_labels?.forEach((label, tick) => {
-          expect(axis.tick_label_color?.[tick]).toBe(
-            label === RESERVED_TICK ? DARK_COLORS.canvas : '#3b424d',
-          )
-        })
+  it('draws no invisible text: every label of the figure is one a reader sees', () => {
+    for (const colors of [LIGHT_COLORS, DARK_COLORS]) {
+      const done = populationSpec({ ...state(ANSWERS), colors }, summaries())
+      const empty = populationSpec({ ...state([]), running: true, colors }, summaries())
+      const next = populationSpec(
+        { ...state([]), running: true, colors, previous: drawnAxes(done), rooms: plotRooms(done) },
+        summaries(),
+      )
+      for (const spec of [done, empty, next]) {
+        const svg = plot.render(spec)
+        const texts = [...svg.matchAll(/<text[^>]*fill="([^"]+)"[^>]*>([^<]*)</g)]
+        expect(texts.length).toBeGreaterThan(0)
+        // no text in the colour of the canvas, which no reader sees and a copy of the figure gives
+        expect(texts.filter((one) => one[1] === colors.canvas).map((one) => one[2])).toEqual([])
+        expect(texts.some((one) => one[2] === ROOM_TEXT)).toBe(false)
+        for (const one of plotsOf(spec)) {
+          for (const part of ['x', 'y'] as const) {
+            expect(one[part]).not.toHaveProperty('tick_label_color')
+          }
+        }
       }
-    })
+    }
+  })
+
+  it('keeps the area of plots of labels of six characters, of a declared range and grown', () => {
+    // a scalar of a thousandth, whose ticks are labelled `0.0005`, six characters
+    const small = ANSWERS.map((answer) => ({
+      ...answer,
+      scalars: {
+        ...answer.scalars,
+        R15: (answer.scalars.R15 ?? []).map((one) => (one === null ? null : one * 0.003 - 0.0005)),
+      },
+    }))
+    const labelsOf = (spec: object): string[] =>
+      ((plotsOf(spec)[0]?.y ?? {}) as { tick_labels?: string[] }).tick_labels ?? []
+    for (const width of [390, 768, 1440]) {
+      const done = populationSpec(state(small, width), summaries())
+      expect(Math.max(...labelsOf(done).map((one) => one.length))).toBeGreaterThanOrEqual(6)
+      // a range the plot declares: its labels are the room from the first frame on
+      const declared = {
+        ...DECLARATION,
+        plots: DECLARATION.plots.map((one) =>
+          one.kind === 'box' && one.scalar === 'R15'
+            ? { ...one, y_min: -0.0025, y_max: 0.0025 }
+            : one,
+        ),
+      }
+      const frames = [
+        populationSpec({ declaration: declared, slots: [], width, running: true }, summaries()),
+        populationSpec(
+          {
+            declaration: declared,
+            slots: state([small[0] ?? null, null, null]).slots,
+            width,
+            running: true,
+          },
+          summaries(),
+        ),
+        populationSpec({ declaration: declared, slots: state(small).slots, width }, summaries()),
+      ]
+      // the room holds a label of the declared limits, seven characters
+      expect(plotRooms(frames[0] ?? {})['box-R15']?.y).toBeCloseTo(
+        labelWidth(plot, '-0.0025', fontsOf(width).tick),
+        9,
+      )
+      for (const frame of frames) {
+        expect(axisLines(frame)).toEqual(axisLines(frames[2] ?? {}))
+      }
+      // no range declared: the room grows to the widest label drawn and never shrinks, so every
+      // state after the first keeps the area from idle through running to done
+      const rooms = plotRooms(done)
+      const later = [
+        populationSpec(
+          { ...state([], width), running: true, previous: drawnAxes(done), rooms },
+          summaries(),
+        ),
+        populationSpec(
+          {
+            ...state([small[1] ?? null, null, null], width),
+            running: true,
+            previous: drawnAxes(done),
+            rooms,
+          },
+          summaries(),
+        ),
+        populationSpec({ ...state(small, width), rooms }, summaries()),
+        // a state of short labels keeps the room of the long ones
+        populationSpec({ ...state(ANSWERS, width), rooms }, summaries()),
+      ]
+      for (const frame of later) {
+        expect(axisLines(frame)).toEqual(axisLines(done))
+      }
+      expect(plotRooms(later[3] ?? {}).R15 ?? plotRooms(later[3] ?? {})['box-R15']).toEqual(
+        rooms['box-R15'],
+      )
+    }
+  })
+
+  it('keeps the area of a plot of one declared limit which is no tick', () => {
+    const limited = {
+      ...DECLARATION,
+      plots: DECLARATION.plots.map((one) => (one.kind === 'box' ? { ...one, y_max: 0.95 } : one)),
+    }
+    for (const width of [390, 768, 1440]) {
+      const empty = populationSpec(
+        { declaration: limited, slots: [], width, running: true },
+        summaries(),
+      )
+      const running = populationSpec(
+        {
+          declaration: limited,
+          slots: state([ANSWERS[0] ?? null, null, null]).slots,
+          width,
+          running: true,
+        },
+        summaries(),
+      )
+      const done = populationSpec(
+        { declaration: limited, slots: state(ANSWERS).slots, width },
+        summaries(),
+      )
+      expect(axisLines(empty)).toEqual(axisLines(done))
+      expect(axisLines(running)).toEqual(axisLines(done))
+    }
   })
 
   it('marks a failed value of a dense scan with a glyph, and of a sparse one with its word', () => {
@@ -645,10 +736,10 @@ describe('the drawing of a population', () => {
     expect(fixedTicks.length).toBeGreaterThanOrEqual(3)
     expect(fixedTicks.at(-1)).toBeGreaterThanOrEqual(high)
     expect(plotsOf(fixed)[0]?.y).toMatchObject({ min: 0 })
-    // every axis of values carries the reserved label at both of its ends, invisibly
-    const reserved = plotsOf(spec)[0]?.y as { tick_labels: string[]; ticks: number[] }
-    expect(reserved.tick_labels.slice(0, 2)).toEqual([RESERVED_TICK, RESERVED_TICK])
-    expect(reserved.ticks.slice(0, 2)).toEqual([y.min, y.max])
+    // every axis of values keeps the room of a label of five characters at least
+    expect(
+      (plotsOf(spec)[0]?.y as { tick_label_room: number }).tick_label_room,
+    ).toBeGreaterThanOrEqual(labelWidth(plot, ROOM_TEXT, 11) - 1e-9)
     expect(visibleTicks(plotsOf(populationSpec(state([]), summaries()))[0]?.y)).toEqual([])
     expect(plot.render(spec)).toContain('<svg')
   })

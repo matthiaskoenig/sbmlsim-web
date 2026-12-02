@@ -49,7 +49,7 @@ export const POPULATION_CONCURRENCY = 4
 /** Why a page whose renderer carries no summaries of a sample draws no population. */
 export const NO_SUMMARIES =
   'The renderer of this page draws no population panel: it was registered without boxStats and ' +
-  'histogram of sbmlsim-core 0.65 or later.'
+  'histogram of sbmlsim-core 0.66 or later.'
 
 /** The colours of a population, `#rrggbb`, which the renderer takes. */
 export interface PopulationColors {
@@ -130,20 +130,34 @@ const MARK_ROOM = 6
 
 /**
  * The px of a plot which are no room of its data, about: the label and the tick labels of its
- * value axis (`RESERVED_TICK`) and the room at its right.
+ * value axis (`tick_label_room`) and the room at its right.
  */
 const PLOT_FRAME = 80
 
 /**
- * The text of an invisible tick label every axis of values and of counts carries, which the
- * renderer sizes the margin of the axis by: a label of five characters, as wide as the labels of
- * the ticks of a population (`0.025`, `12.5`, `256`), so the area of a plot is the same with any
- * ticks, none included, and the plots do not move when the boxes of a state arrive or are cleared.
+ * The least room of the tick labels of an axis whose labels vary (`tick_label_room` of
+ * `figure/1`): the width of a label of five characters, as wide as most labels of the ticks of a
+ * population (`0.025`, `12.5`, `256`), so the area of a plot is the same with any of them, none
+ * included, and the plots do not move when the boxes of a state arrive or are cleared.
  */
-export const RESERVED_TICK = '0.000'
+export const ROOM_TEXT = '0.000'
 
-/** The colour of the labels of the ticks of the renderer, which `part.css` restyles. */
-const TICK_TEXT = '#3b424d'
+/** The width of a character of a tick label in font sizes, about, where nothing measures it. */
+const LABEL_EM = 0.6
+
+/** The widths of the tick labels the renderer measured, by the size of the font and the text. */
+const measured = new Map<string, number>()
+
+/** The most widths `measured` keeps before it forgets them all. */
+const MEASURED_LIMIT = 4096
+
+/** The rooms of the tick labels of the axes of a plot, in px. */
+export interface PlotRooms {
+  /** The room of the axis x, none for an axis whose labels are fixed (the scan of a box plot). */
+  x?: number
+  /** The room of the axis y. */
+  y: number
+}
 
 /**
  * The width of the dashed line of the mark of a failed value of the scan, in px: a line of 1 px at
@@ -288,6 +302,11 @@ export interface PopulationState {
    * without data of a running state keeps, so a release clears its marks and not its frame.
    */
   previous?: Readonly<Record<string, PlotAxes>>
+  /**
+   * The rooms of the tick labels of every plot so far, by the id of the plot (`plotRooms`), which
+   * the rooms of this spec are at least, so a plot whose labels grew keeps its wider margin.
+   */
+  rooms?: Readonly<Record<string, PlotRooms>>
 }
 
 /** The axes of a plot of a spec. */
@@ -646,7 +665,7 @@ function valueAxis(
 }
 
 /**
- * Get the label of a tick as the renderer writes one.
+ * Get the label of a tick as the axes of this module write it.
  *
  * @param tick the value
  * @returns the number without the digits of its floating point
@@ -656,89 +675,138 @@ function tickText(tick: number): string {
 }
 
 /**
- * Get an axis of values or of counts which carries the invisible label `RESERVED_TICK`, which the
- * renderer sizes the margins of the plot by: its left margin by the widest label and its top and
- * bottom by the labels at its ends, so the area of a plot is the same for any ticks, none
- * included. An axis of no visible tick has a reserved label at both ends and no tick marks; any
- * other at each end which is a visible tick, else at its first tick, so no mark is drawn without
- * a label. The visible ticks each get their label, and a reserved one is drawn before the visible
- * tick at its place, which covers it.
+ * Get the width of a tick label as the renderer lays it out, in px: the margin its axis takes for
+ * the label alone, measured with `geometry` of the renderer of the page, so a label is measured
+ * as it is drawn, at the font of the ticks of the figure; an estimate of its characters where the
+ * renderer has no geometry.
  *
- * @param axis the axis, with its range (`min`, `max`) and its visible ticks
- * @param canvas the colour of the surface the figure is drawn on
- * @returns the axis of the spec
+ * @param plot the renderer of the page
+ * @param text the label
+ * @param size the size of the font of the ticks, in px
+ * @returns the width
  */
-function reservedAxis(axis: Record<string, unknown>, canvas: string): Record<string, unknown> {
-  const ticks = Array.isArray(axis.ticks) ? (axis.ticks as number[]) : []
-  const min = typeof axis.min === 'number' ? axis.min : (ticks[0] ?? 0)
-  const max = typeof axis.max === 'number' ? axis.max : (ticks[ticks.length - 1] ?? 1)
-  if (ticks.length === 0) {
-    // no visible tick: the reserved labels at both ends and no tick mark, which would read as a
-    // tick without a label
-    return {
-      ...axis,
-      min,
-      max,
-      ticks: [min, max],
-      tick_labels: [RESERVED_TICK, RESERVED_TICK],
-      tick_label_color: [canvas, canvas],
-      tick_marks_visible: false,
+export function labelWidth(plot: Renderer['plot'], text: string, size: number): number {
+  const key = `${String(size)}|${text}`
+  const known = measured.get(key)
+  if (known !== undefined) {
+    return known
+  }
+  let width = text.length * LABEL_EM * size
+  if (typeof plot.geometry === 'function') {
+    const left = (y: Record<string, unknown>): number => {
+      const drawn = plot.geometry?.({
+        contract: 'figure/1',
+        width: 400,
+        height: 200,
+        fonts: { tick: size },
+        grid: { rows: 1, columns: 1, wspace: 0.3, hspace: 0.4 },
+        plots: [{ id: 'm', row: 0, column: 0, x: { min: 0, max: 1, ticks: [] }, y, elements: [] }],
+      })
+      return drawn?.plots[0]?.rect.x ?? 0
+    }
+    try {
+      width =
+        left({ min: 0, max: 1, ticks: [0.5], tick_labels: [text] }) -
+        left({ min: 0, max: 1, ticks: [] })
+    } catch {
+      // the estimate
     }
   }
-  // a reserved label only at an end which is a visible tick, whose mark is drawn anyway; at a
-  // declared limit which is no tick (`0.95`) it would draw a mark without a label; the first tick
-  // carries one in any case, for the left margin
-  const ends = [min, max].filter((end) => ticks.some((tick) => sameTick(tick, end)))
-  const reserved = ends.length > 0 ? ends : [ticks[0] ?? min]
+  if (measured.size >= MEASURED_LIMIT) {
+    measured.clear()
+  }
+  measured.set(key, width)
+  return width
+}
+
+/**
+ * Get the room of the tick labels of an axis: the widest of `ROOM_TEXT`, the labels it shows, the
+ * labels of the limits a plot declares and the room the axis had before, which grows and never
+ * shrinks.
+ *
+ * @param plot the renderer of the page
+ * @param size the size of the font of the ticks, in px
+ * @param labels the labels the axis shows and can show
+ * @param before the room the axis had before, 0 for none
+ * @returns the room, in px
+ */
+function labelRoom(plot: Renderer['plot'], size: number, labels: string[], before: number): number {
+  return Math.max(before, ...[ROOM_TEXT, ...labels].map((text) => labelWidth(plot, text, size)))
+}
+
+/**
+ * Get the labels an axis of these ticks can show: the labels of the ticks and, of a settled state,
+ * of the midpoints between them, the labels of the next finer step, which a running state of
+ * fewer answers ticks at in its narrower range (`0.0005` between `0` and `0.001`), so its labels
+ * fit into the room the settled state left. A running state adds its own labels alone, so its
+ * room does not grow by labels nobody draws.
+ *
+ * @param ticks the ticks
+ * @param settled whether the state settled
+ * @returns the labels
+ */
+function tickLabels(ticks: number[], settled: boolean): string[] {
+  return [
+    ...ticks.map(tickText),
+    ...(settled
+      ? ticks.slice(1).map((tick, index) => tickText((tick + (ticks[index] ?? tick)) / 2))
+      : []),
+  ]
+}
+
+/**
+ * Get an axis with its labels and the room of its tick labels: every visible tick with its label,
+ * and no tick marks on an axis of no tick, which would read as ticks without labels.
+ *
+ * @param axis the axis with its visible ticks
+ * @param room the room of its tick labels, in px
+ * @returns the axis of the spec
+ */
+function roomedAxis(axis: Record<string, unknown>, room: number): Record<string, unknown> {
+  const ticks = Array.isArray(axis.ticks) ? (axis.ticks as number[]) : []
   return {
     ...axis,
-    min,
-    max,
-    ticks: [...reserved, ...ticks],
-    tick_labels: [...reserved.map(() => RESERVED_TICK), ...ticks.map(tickText)],
-    tick_label_color: recoloured(
-      [...reserved.map(() => RESERVED_TICK), ...ticks.map(tickText)],
-      canvas,
-    ),
+    ticks,
+    ...(ticks.length === 0 ? { tick_marks_visible: false } : { tick_labels: ticks.map(tickText) }),
+    tick_label_room: room,
   }
 }
 
 /**
- * Get whether two ticks are one, within the digits of a tick.
+ * Get the labels of the ticks of an axis of a spec.
  *
- * @param one a tick
- * @param other another tick
- * @returns whether they are the same value
+ * @param axis the axis
+ * @returns its labels, none for an axis without
  */
-function sameTick(one: number, other: number): boolean {
-  return Math.abs(one - other) <= 1e-9 * Math.max(1, Math.abs(one), Math.abs(other))
+function labelsOf(axis: Record<string, unknown> | undefined): string[] {
+  return Array.isArray(axis?.tick_labels) ? (axis.tick_labels as string[]) : []
 }
 
 /**
- * Get the colours of the labels of the ticks of an axis: the canvas for a reserved label, which
- * is not seen, the text of the ticks for every other.
+ * Get the rooms of the tick labels of the plots of a spec, which the next spec of a panel keeps
+ * as the least rooms of its plots (`PopulationState.rooms`), so a room grows and never shrinks.
  *
- * @param labels the labels of the ticks
- * @param canvas the colour of the surface the figure is drawn on
- * @returns the colour of every label
+ * @param spec the spec of a population
+ * @returns the rooms of every plot by its id
  */
-function recoloured(labels: string[], canvas: string): string[] {
-  return labels.map((label) => (label === RESERVED_TICK ? canvas : TICK_TEXT))
-}
-
-/**
- * Get an axis of the state before in the colours of now: a scheme of the page which changed while
- * the state runs draws its reserved labels in the colour of the new canvas, so none is seen.
- *
- * @param axis the axis the state before drew
- * @param canvas the colour of the surface the figure is drawn on now
- * @returns the axis
- */
-function keptAxis(axis: Record<string, unknown>, canvas: string): Record<string, unknown> {
-  const labels = axis.tick_labels
-  return Array.isArray(labels)
-    ? { ...axis, tick_label_color: recoloured(labels as string[], canvas) }
-    : axis
+export function plotRooms(spec: object): Record<string, PlotRooms> {
+  const plots = (spec as { plots?: unknown }).plots
+  if (!Array.isArray(plots)) {
+    return {}
+  }
+  const rooms: Record<string, PlotRooms> = {}
+  for (const one of plots as Record<string, unknown>[]) {
+    const room = (axis: unknown): number | undefined => {
+      const value = (axis as { tick_label_room?: unknown } | undefined)?.tick_label_room
+      return typeof value === 'number' ? value : undefined
+    }
+    const y = room(one.y)
+    const x = room(one.x)
+    if (typeof one.id === 'string' && y !== undefined) {
+      rooms[one.id] = { y, ...(x === undefined ? {} : { x }) }
+    }
+  }
+  return rooms
 }
 
 /**
@@ -811,6 +879,7 @@ function waitingText(id: string): Record<string, unknown> {
  * @param histogram the histogram of a sample
  * @param colors the colours
  * @param plotWidth the width of one plot, in px, which the ticks of the draws of a histogram read
+ * @param renderer the renderer of the page, which measures the tick labels (`labelWidth`)
  * @returns the elements and the axes of the plot, without its place in the grid; the label of
  *   its axis of values or of draws names it, and it carries no title which would repeat it
  */
@@ -821,9 +890,12 @@ function plotOf(
   histogram: NonNullable<Renderer['histogram']>,
   colors: PopulationColors,
   plotWidth: number,
+  renderer: Renderer,
 ): Record<string, unknown> {
   const { declaration } = state
   const answers = declaration.scan.values.map((_, index) => answerOf(state.slots[index]))
+  // the size of the font of the ticks, which the rooms of the tick labels are measured at
+  const tick = fontsOf(state.width).tick
   if (plot.kind === 'box') {
     const scalar = declaration.scalars.find((one) => one.id === plot.scalar)
     const label = plot.y_label !== '' ? plot.y_label : (scalar?.label ?? plot.scalar)
@@ -831,7 +903,6 @@ function plotOf(
     const { axis, width, position, fraction, slot } = scanAxis(declaration)
     // a slot narrower than the word of a mark takes its glyph, so the words of neighbouring
     // failed values never cover each other or a box
-    const tick = fontsOf(state.width).tick
     const slotPx = slot * Math.max(0, plotWidth - PLOT_FRAME)
     const positions: number[] = []
     const stats: BoxStats[] = []
@@ -875,13 +946,26 @@ function plotOf(
     const id = `box-${plot.scalar}`
     // a running plot without boxes keeps the axis of values of the state before
     const kept = positions.length === 0 && state.running === true ? state.previous?.[id] : undefined
+    const values = kept?.y ?? valueAxis(plot, label, unit, stats)
+    // the room of the labels of the values: of its ticks, of a declared limit and of the room the
+    // plot had, so the boxes of a state never move the plot
+    const yRoom = labelRoom(
+      renderer.plot,
+      tick,
+      [
+        ...labelsOf(values),
+        ...tickLabels(
+          Array.isArray(values.ticks) ? (values.ticks as number[]) : [],
+          state.running !== true,
+        ),
+        ...[plot.y_min, plot.y_max].flatMap((one) => (one === null ? [] : [tickText(one)])),
+      ],
+      state.rooms?.[id]?.y ?? 0,
+    )
     return {
       id,
       x: axis,
-      y:
-        kept === undefined
-          ? reservedAxis(valueAxis(plot, label, unit, stats), colors.canvas)
-          : keptAxis(kept.y, colors.canvas),
+      y: roomedAxis(values, yRoom),
       legend: false,
       elements: [
         ...(positions.length === 0
@@ -912,37 +996,33 @@ function plotOf(
   // a running plot without bins keeps the axes of the state before; the axes of no bins have no
   // visible ticks, an empty frame of no range rather than 0 to 1, with the margins of ticks
   const kept = bins === null && state.running === true ? state.previous?.[id] : undefined
+  const draws: Record<string, unknown> =
+    kept?.x ??
+    (bins === null
+      ? { label, min: 0, max: 1, ticks: [] }
+      : {
+          // the range of the bins, which the axis keeps as the frame of the next state while
+          // its bins are on their way, when it has no data the renderer could range it by;
+          // half a bin beyond the first and the last edge, so no bin sits on the axis line
+          label,
+          ...histogramRange(bins.edges),
+          ticks: valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
+        })
+  const patients: Record<string, unknown> = kept?.y ?? {
+    label: state.countLabel ?? COUNT_LABEL,
+    ...(counts === null
+      ? { min: 0, max: 1, ticks: [] }
+      : { min: 0, max: counts[counts.length - 1], ticks: counts }),
+  }
+  const shown = (axis: Record<string, unknown>): string[] =>
+    tickLabels(Array.isArray(axis.ticks) ? (axis.ticks as number[]) : [], state.running !== true)
   return {
     id,
-    x:
-      (kept === undefined ? undefined : keptAxis(kept.x, colors.canvas)) ??
-      (bins === null
-        ? {
-            label,
-            min: 0,
-            max: 1,
-            ticks: [0],
-            tick_labels: ['0'],
-            tick_label_color: [colors.canvas],
-            tick_marks_visible: false,
-          }
-        : {
-            // the range of the bins, which the axis keeps as the frame of the next state while
-            // its bins are on their way, when it has no data the renderer could range it by
-            label,
-            // half a bin beyond the first and the last edge, so no bin sits on the axis line
-            ...histogramRange(bins.edges),
-            ticks: valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
-          }),
-    y:
-      (kept === undefined ? undefined : keptAxis(kept.y, colors.canvas)) ??
-      reservedAxis(
-        {
-          label: state.countLabel ?? COUNT_LABEL,
-          ...(counts === null ? {} : { min: 0, max: counts[counts.length - 1], ticks: counts }),
-        },
-        colors.canvas,
-      ),
+    x: roomedAxis(draws, labelRoom(renderer.plot, tick, shown(draws), state.rooms?.[id]?.x ?? 0)),
+    y: roomedAxis(
+      patients,
+      labelRoom(renderer.plot, tick, shown(patients), state.rooms?.[id]?.y ?? 0),
+    ),
     legend: false,
     elements:
       bins === null
@@ -992,7 +1072,7 @@ export function populationSpec(state: PopulationState, renderer: Renderer): obje
   const rows = Math.max(1, Math.ceil(count / columns))
   const fonts = fontsOf(width)
   const plots = declaration.plots.map((plot, index) => ({
-    ...plotOf(state, plot, boxStats, histogram, colors, width / columns),
+    ...plotOf(state, plot, boxStats, histogram, colors, width / columns, renderer),
     row: Math.floor(index / columns),
     column: index % columns,
   }))

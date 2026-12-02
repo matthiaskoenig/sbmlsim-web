@@ -24,11 +24,13 @@ interface Gate {
   holding: Set<number>
   /** The values of the scan whose runs are refused, with the reason. */
   refusing: Map<number, string>
+  /** Changes the scalars of every answer, none for the answers as they are. */
+  scaling: ((value: number) => number) | null
 }
 
 /** Put a gate in front of the runs of a page. */
 async function gate(page: Page): Promise<Gate> {
-  const one: Gate = { held: [], holding: new Set(), refusing: new Map() }
+  const one: Gate = { held: [], holding: new Set(), refusing: new Map(), scaling: null }
   await page.route(SIMULATE, async (route) => {
     const { scan } = route.request().postDataJSON() as { scan: number }
     if (one.holding.has(scan)) {
@@ -45,6 +47,20 @@ async function answer(one: Gate, scan: number, route: Route): Promise<void> {
   const reason = one.refusing.get(scan)
   if (reason !== undefined) {
     await route.fulfill({ status: 422, json: { detail: reason } })
+  } else if (one.scaling !== null) {
+    // the answer of the endpoint with the scalar `R15` scaled, e.g. into labels of six characters
+    const response = await route.fetch()
+    if (!response.ok()) {
+      // a busy service: the answer as it is, which the client sends again
+      await route.fulfill({ response })
+      return
+    }
+    const body = (await response.json()) as { scalars: Record<string, (number | null)[]> }
+    const scale = one.scaling
+    body.scalars.R15 = (body.scalars.R15 ?? []).map((value) =>
+      value === null ? null : scale(value),
+    )
+    await route.fulfill({ response, json: body })
   } else {
     await route.continue()
   }
@@ -154,6 +170,36 @@ for (const width of WIDTHS) {
     await expect.poll(() => progress(page)).toMatch(/^2 of 3 values 1 value refused/)
     await expect(population(page).locator('[part=foot] .error.kept')).toHaveCount(0)
     expect(await layout(page)).toEqual(failed)
+  })
+}
+
+for (const width of WIDTHS) {
+  test(`keeps the area of plots of labels of six characters over the next state, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    const one = await gate(page)
+    one.scaling = (value) => value * 0.003 - 0.0005
+    await page.goto(PAGE)
+    await expect.poll(() => progress(page)).toMatch(/^3 of 3 values/)
+    const labels = await population(page)
+      .locator('.drawn svg [data-axis="y"] .charton-tick-label text')
+      .allTextContents()
+    expect(labels.some((label) => label.replace('\u2212', '-').length >= 6)).toBe(true)
+    const done = await layout(page)
+    for (const value of VALUES) {
+      one.holding.add(value)
+    }
+    await population(page).locator('#knob-bw').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => one.held.length).toBe(VALUES.length)
+    expect(await layout(page)).toEqual(done)
+    await release(one, [0.5])
+    await expect.poll(() => progress(page)).toContain('1 of 3 values')
+    expect(await layout(page)).toEqual(done)
+    await release(one, VALUES)
+    await expect.poll(() => progress(page)).toMatch(/^3 of 3 values/)
+    expect(await layout(page)).toEqual(done)
   })
 }
 

@@ -19,7 +19,6 @@ import { FAILURE_MESSAGES, registerEndpoint } from './client'
 import { CONTRACTS } from './contract'
 import type { PopulationDeclaration, PopulationRequest, PopulationResponse } from './contract'
 import { POPULATION_TAG } from './index'
-import { RESERVED_TICK } from './population'
 import type { SbmlsimPartHTMLElement } from './index'
 import { registerRenderer, resetRenderer } from './renderer'
 import type { FigureHandle, Plot } from './renderer'
@@ -506,20 +505,25 @@ describe('the population panel', () => {
     await tick()
     const spec = drawn.at(-1)
     const plots = (spec?.plots ?? []) as {
-      x: { ticks?: number[] }
-      y: { ticks?: number[]; tick_labels?: string[]; min?: number }
+      x: { ticks?: number[]; tick_label_room?: number; tick_marks_visible?: boolean }
+      y: { ticks?: number[]; tick_label_room?: number; tick_marks_visible?: boolean }
       elements: { kind: string; text?: string }[]
     }[]
     expect(plots.length).toBe(declaration.plots.length)
     declaration.plots.forEach((plotted, index) => {
       const one = plots[index]
       // no visible tick of a range of no data, and the soft word of the waiting
+      // the room of the tick labels instead of any of them
       if (plotted.kind === 'box' && plotted.y_min === null && plotted.y_max === null) {
-        expect(one?.y.tick_labels).toEqual([RESERVED_TICK, RESERVED_TICK])
+        expect(one?.y.ticks).toEqual([])
+        expect(one?.y.tick_marks_visible).toBe(false)
+        expect(one?.y.tick_label_room).toBeGreaterThan(0)
       }
       if (plotted.kind === 'histogram') {
-        expect(one?.x.ticks).toEqual([0])
-        expect(one?.y.tick_labels).toEqual([RESERVED_TICK, RESERVED_TICK])
+        expect(one?.x.ticks).toEqual([])
+        expect(one?.y.ticks).toEqual([])
+        expect(one?.x.tick_label_room).toBeGreaterThan(0)
+        expect(one?.y.tick_label_room).toBeGreaterThan(0)
       }
       expect(one?.elements).toEqual([expect.objectContaining({ kind: 'text', text: 'simulating' })])
     })
@@ -583,6 +587,11 @@ describe('the population panel', () => {
     await tick()
     expect(line()?.textContent.trim()).toBe(text)
     expect(line()?.classList.contains('kept')).toBe(true)
+    // a kept line is no alert, and hidden from a screen reader, which hears no failure of a state
+    // before as one of now
+    expect(line()?.getAttribute('role')).toBeNull()
+    expect(line()?.getAttribute('aria-hidden')).toBe('true')
+    expect(root(element).querySelector('[role=alert]')).toBeNull()
     // it settles with its own refusal, which is no longer the kept line
     holding = false
     for (const release of held.splice(0)) {
@@ -591,5 +600,26 @@ describe('the population panel', () => {
     await until(() => !progress(element).includes('simulating'), 'the next state')
     expect(line()?.textContent.trim()).toBe(text)
     expect(line()?.classList.contains('kept')).toBe(false)
+    // the refusal of the new state is an alert of its own
+    expect(line()?.getAttribute('role')).toBe('alert')
+    expect(line()?.hasAttribute('aria-hidden')).toBe(false)
+  }, 60_000)
+
+  it('draws no invisible text in the figure', async () => {
+    const element = await population()
+    const values = declaration.scan.values
+    await until(
+      () =>
+        progress(element).includes(`${String(values.length)} of ${String(values.length)} values`),
+      'the answers',
+    )
+    const texts = [...root(element).querySelectorAll('.drawn svg text')]
+    expect(texts.length).toBeGreaterThan(0)
+    for (const one of texts) {
+      // every text is drawn in a colour of its own, never in the canvas, and none is a placeholder
+      expect(one.getAttribute('fill')).not.toBe('#ffffff')
+      expect(one.getAttribute('opacity') ?? '1').not.toBe('0')
+      expect(one.textContent).not.toBe('0.000')
+    }
   }, 60_000)
 })
