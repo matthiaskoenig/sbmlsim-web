@@ -100,6 +100,13 @@ const ROW_ROOM = 38
 const TIME_ROOM = 42
 const ZONE_ROOM = 46
 
+/** The least width of the figure of a compact panel whose card of a zone is beside the maps. */
+const BESIDE_WIDTH = 720
+/** The room between the maps and the card of a zone beside them, in px. */
+const BESIDE_GAP = 24
+/** The share of the width of the maps beside the card of a zone. */
+const MAPS_SHARE = 0.6
+
 /** The least width a spec is drawn at, in px. */
 const MIN_WIDTH = 160
 
@@ -139,6 +146,12 @@ const props = defineProps({
   headingLevel: { type: Number, default: DEFAULT_HEADING },
   /** Whether the panel starts itself. */
   auto: { type: Boolean, default: false },
+  /**
+   * Whether the panel is drawn as one card of a wall of readouts, without the line of its run,
+   * which the page says for every card at once (the shell of an app on a page of small panels).
+   * It still shows its errors.
+   */
+  compact: { type: Boolean, default: false },
 })
 
 const host = useHost()
@@ -288,6 +301,24 @@ const zoneOverflow = ref(0)
 /** Whether the panel is laid out for a phone. */
 const narrow = computed<boolean>(() => drawnWidth.value < NARROW)
 
+/**
+ * Whether the card of a zone is beside the maps and not below them: in a compact panel, a card of
+ * a wall of readouts which takes a whole row of it, from `BESIDE_WIDTH` on. The maps take
+ * `MAPS_SHARE` of the width and the card of a zone the rest, so the row is about as high as the
+ * maps and not as high as the maps and the card one below the other.
+ */
+const beside = computed<boolean>(() => props.compact && drawnWidth.value >= BESIDE_WIDTH)
+
+/** The width the maps are drawn in, in px: the width of the figure, or their share beside. */
+const mapsWidth = computed<number>(() =>
+  beside.value ? Math.floor((drawnWidth.value - BESIDE_GAP) * MAPS_SHARE) : drawnWidth.value,
+)
+
+/** The width the curves of a zone are drawn in, in px: the rest of a row beside the maps. */
+const zoneWidth = computed<number>(() =>
+  beside.value ? drawnWidth.value - BESIDE_GAP - mapsWidth.value : drawnWidth.value,
+)
+
 /** The spec of the maps. */
 const mapsSpec = computed<Record<string, unknown> | null>(() => {
   const declared = declaration.value
@@ -301,7 +332,7 @@ const mapsSpec = computed<Record<string, unknown> | null>(() => {
       scales.value.length > 0 ? scales.value : declared.readouts.map((one) => scaleOf(one, null)),
     row: row.value,
     selected: selected.value,
-    width: Math.max(MIN_WIDTH, drawnWidth.value - mapsOverflow.value),
+    width: Math.max(MIN_WIDTH, mapsWidth.value - mapsOverflow.value),
     units: units.value,
     ...markColours(),
   })
@@ -332,7 +363,7 @@ const zonesSpec = computed<Record<string, unknown> | null>(() =>
         run: run.value,
         time: time.value,
         xUnit: xUnit.value,
-        width: Math.max(MIN_WIDTH, drawnWidth.value - zoneOverflow.value),
+        width: Math.max(MIN_WIDTH, zoneWidth.value - zoneOverflow.value),
         labels: declaration.value === null ? {} : zoneLabels(declaration.value, delivered.value),
         colors: zoneColours(),
         ...zoneScan(),
@@ -411,10 +442,12 @@ const reserved = computed<number>(() => {
   if (declaration.value !== null) {
     return 0
   }
-  const columns = drawnWidth.value < 2 * MAP_ROOM ? 1 : 2
-  const map = Math.max(40, drawnWidth.value / columns - BAR_ROOM)
+  const columns = mapsWidth.value < 2 * MAP_ROOM ? 1 : 2
+  const map = Math.max(40, mapsWidth.value / columns - BAR_ROOM)
   const rows = 2 / columns
-  return Math.round(rows * (map * HEXAGON + ROW_ROOM) + TIME_ROOM + zoneHeight.value + ZONE_ROOM)
+  const maps = rows * (map * HEXAGON + ROW_ROOM) + TIME_ROOM
+  const zone = zoneHeight.value + ZONE_ROOM
+  return Math.round(beside.value ? Math.max(maps, zone) : maps + zone)
 })
 
 /** The items of the line of the run. */
@@ -546,8 +579,8 @@ function draw(
  */
 function drawMaps(): void {
   mapsHandle = draw(mapsBox.value, mapsHandle, mapsSpec.value)
-  const wider = drawnOverflow(mapsBox.value, drawnWidth.value)
-  if (wider > 0 && drawnWidth.value - mapsOverflow.value - wider >= MIN_WIDTH) {
+  const wider = drawnOverflow(mapsBox.value, mapsWidth.value)
+  if (wider > 0 && mapsWidth.value - mapsOverflow.value - wider >= MIN_WIDTH) {
     mapsOverflow.value += wider
   }
 }
@@ -555,8 +588,8 @@ function drawMaps(): void {
 /** Draw the curves of the zone, narrower where a legend widened them, as the maps. */
 function drawZone(): void {
   zoneHandle = draw(zoneBox.value, zoneHandle, zonesSpec.value)
-  const wider = drawnOverflow(zoneBox.value, drawnWidth.value)
-  if (wider > 0 && drawnWidth.value - zoneOverflow.value - wider >= MIN_WIDTH) {
+  const wider = drawnOverflow(zoneBox.value, zoneWidth.value)
+  if (wider > 0 && zoneWidth.value - zoneOverflow.value - wider >= MIN_WIDTH) {
     zoneOverflow.value += wider
   }
 }
@@ -937,7 +970,7 @@ defineExpose({ activate, freeze, reset, result })
         ref="frame"
         part="figure"
         class="figure"
-        :class="{ narrow }"
+        :class="{ narrow, beside }"
         :style="{ minHeight: `${String(reserved)}px` }"
         :aria-busy="pending ? 'true' : 'false'"
       >
@@ -1019,7 +1052,7 @@ defineExpose({ activate, freeze, reset, result })
     </div>
     <div part="foot" class="foot">
       <p v-if="failureText !== ''" class="error" role="alert">{{ failureText }}</p>
-      <p v-else-if="runLine.length > 0" class="provenance separated">
+      <p v-else-if="runLine.length > 0 && !props.compact" class="provenance separated">
         <span class="separated-parts"
           ><template v-for="(one, index) in runLine" :key="index"
             ><template v-if="index > 0">{{ ' ' }}</template

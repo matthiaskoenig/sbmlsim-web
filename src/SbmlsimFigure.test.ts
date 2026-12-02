@@ -816,6 +816,22 @@ describe('the regions of knobs of the figure', () => {
     expect(root(element).querySelectorAll('.k-value')).toHaveLength(1)
   })
 
+  it('says beside its region and in its control that the page scans a knob', async () => {
+    const element = await circuit(900)
+    const value = (): string =>
+      root(element).querySelector('[data-k="pump"] .k-value')?.textContent ?? ''
+    ;(element as unknown as { scanned: string }).scanned = 'flow'
+    await settled()
+    expect(value()).toBe('scanned')
+    click(element, '#pump circle')
+    await settled()
+    const slider = root(element).querySelector<HTMLInputElement>('.knob-pop input[type="range"]')
+    expect(slider?.disabled).toBe(true)
+    ;(element as unknown as { scanned: string }).scanned = ''
+    await settled()
+    expect(value()).toBe('1 ml/min')
+  })
+
   it('gives a control of a group a box over its parts which takes its clicks in any browser', async () => {
     const proto = SVGGraphicsElement.prototype as unknown as {
       getBBox?: () => DOMRect

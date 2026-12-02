@@ -202,8 +202,11 @@ export interface PanelDataDeclaration {
   y: string
   /** The column of the error of the values, `null` for a series without one. */
   yerr: string | null
-  /** The rows of the dataset the series is, `null` for every row of it. */
-  sel: Record<string, string> | null
+  /**
+   * The rows of the dataset the series is, by the value of a column of each, `null` for every row
+   * of it; the value `null` of a column selects the rows without a value there.
+   */
+  sel: Record<string, string | null> | null
   /**
    * The state of the knobs the series was measured under, the value of every
    * knob it names, `null` for a series which was measured under none of them.

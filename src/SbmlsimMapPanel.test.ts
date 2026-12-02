@@ -351,6 +351,25 @@ describe('the map panel', () => {
     expect(drawn.filter((one) => one === MISSING)).toHaveLength(1)
   })
 
+  it('draws the card of a zone beside the maps and no line of the run when it is compact', async () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return new DOMRect(0, 0, this.classList.contains('figure') ? 1000 : 0, 0)
+    })
+    const element = await part(MAP_TAG, 'lobule', undefined, { compact: '' })
+    const figure = root(element).querySelector('.figure')
+    expect(figure?.classList.contains('beside')).toBe(true)
+    // the maps take their share of the row and the card of a zone the rest
+    const svg = root(element).querySelector('.maps svg')
+    expect(Number(svg?.getAttribute('width'))).toBe(Math.floor((1000 - 24) * 0.6))
+    expect(root(element).querySelector('.provenance')).toBeNull()
+    vi.restoreAllMocks()
+    const plain = await part(MAP_TAG, 'lobule')
+    expect(root(plain).querySelector('.figure')?.classList.contains('beside')).toBe(false)
+    expect(root(plain).querySelector('.provenance')).not.toBeNull()
+  })
+
   it('keeps the room of its figure before its declaration is read', async () => {
     holdingDeclaration = true
     const element = await part(MAP_TAG, 'lobule')

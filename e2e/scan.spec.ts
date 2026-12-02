@@ -16,7 +16,7 @@ function shell(page: Page): Locator {
   return page.locator('sbmlsim-app')
 }
 
-/** The box of the card of the settings, which a scan must not move or grow. */
+/** The box of the card of the settings, which a scan must not move. */
 async function cardBox(page: Page): Promise<{ y: number; height: number }> {
   const box = await shell(page).locator('[part="settings"]').boundingBox()
   return { y: box?.y ?? 0, height: box?.height ?? 0 }
@@ -45,7 +45,7 @@ async function smallestText(scan: Locator): Promise<number> {
 
 for (const [device, width] of Object.entries(WIDTHS)) {
   test.describe(`the scan of a page on a ${device}`, () => {
-    test('draws every curve once per value of the renal function, and the card holds still', async ({
+    test('draws every curve once per value of the renal function, and the card holds its place', async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 1000 })
@@ -62,8 +62,11 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       // the legend of the page names the stages with their values
       const chips = shell(page).locator('.scan-legend:not(.hidden) .scan-chip')
       await expect(chips).toHaveText(['impaired', 'mildly impaired', 'normal'])
-      // nothing of the card moves or grows when the scan is switched on
-      expect(await cardBox(page)).toEqual(before)
+      // the card stays where it is, and grows by the legend only where it takes a line of its
+      // own, which a scan which is off does not keep room for (no empty line in the card)
+      const on = await cardBox(page)
+      expect(on.y).toBe(before.y)
+      expect(on.height).toBeGreaterThanOrEqual(before.height)
       // the control of the renal function takes no movement while it is scanned
       await expect(shell(page).getByRole('combobox', { name: 'renal function' })).toBeDisabled()
       // another knob stays live: the dose runs the scan again, a grid of the values
@@ -82,7 +85,8 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await chips.nth(1).click()
       await expect(scanLines(plasma)).toHaveCount(4)
       await expect(scanLines(urine)).toHaveCount(2)
-      expect(await cardBox(page)).toEqual(before)
+      // a value switched off moves nothing of the card
+      expect(await cardBox(page)).toEqual(on)
       expect(await scrollsSideways(page)).toBe(false)
       expect(
         await smallestText(shell(page).locator('[part="settings-scan"]')),
@@ -91,6 +95,9 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await select.selectOption('')
       await expect(scanLines(plasma)).toHaveCount(0)
       await expect(plasma.locator('path.curve')).toHaveCount(2)
+      // and the card is as it was, without a chip
+      expect(await cardBox(page)).toEqual(before)
+      await expect(shell(page).locator('.scan-chip:visible')).toHaveCount(0)
     })
 
     test('shows a map at one value of the scan and its zone at every value', async ({ page }) => {
@@ -123,7 +130,7 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       expect(await scrollsSideways(page)).toBe(false)
     })
 
-    test('draws a scan of twelve values as a colour bar, the card holding still', async ({
+    test('draws a scan of twelve values as a colour bar, the card holding its place', async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 1000 })
@@ -142,7 +149,12 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       ])
       const zones = shell(page).locator('sbmlsim-panel[panel="zones"]')
       await expect(scanLines(zones)).toHaveCount(36)
-      expect(await cardBox(page)).toEqual(before)
+      expect((await cardBox(page)).y).toBe(before.y)
+      // a scan of another knob lays its legend into the same cell: the card does not change
+      const bar12 = await cardBox(page)
+      await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
+      await expect(shell(page).locator('.scan-legend:not(.hidden) .scan-chip')).toHaveCount(3)
+      expect(await cardBox(page)).toEqual(bar12)
       expect(await scrollsSideways(page)).toBe(false)
       expect(
         await smallestText(shell(page).locator('[part="settings-scan"]')),

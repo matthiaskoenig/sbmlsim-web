@@ -41,6 +41,7 @@ import {
   knobLabel,
   nearestValue,
   sameValue,
+  readoutChars,
   shortNumber,
   stopsOf,
 } from './knob'
@@ -86,6 +87,16 @@ function controlId(): string {
 
 /** The named stops of a range knob, none for a choice knob or a range knob without. */
 const stops = computed<PanelChoice[]>(() => stopsOf(props.axis))
+
+/**
+ * The width of the readout of the value of a range knob, in characters of its monospaced font:
+ * the longest value it can show, and `scanned` while the page scans the knob, so the slider
+ * keeps its width wherever its value moves.
+ */
+const readoutWidth = computed<string>(
+  () =>
+    `${String(Math.max(readoutChars(props.axis, KNOB_DIGITS), props.scanned ? SCANNED.length : 0))}ch`,
+)
 
 /**
  * What the slider of a knob with stops says to a screen reader: its value and
@@ -234,9 +245,13 @@ function key(event: KeyboardEvent): void {
             @change="slide('change', $event)"
             @keydown="key($event)"
           />
-          <output class="knob-value" :for="controlId()" aria-live="off">{{
-            props.scanned ? SCANNED : shortNumber(props.value, KNOB_DIGITS)
-          }}</output>
+          <output
+            class="knob-value"
+            :for="controlId()"
+            aria-live="off"
+            :style="{ width: readoutWidth }"
+            >{{ props.scanned ? SCANNED : shortNumber(props.value, KNOB_DIGITS) }}</output
+          >
         </div>
       </template>
       <select
@@ -283,11 +298,17 @@ input.scanned {
   visibility: hidden;
 }
 
+/* the readout of the value is as wide as the longest value it can show (`readoutWidth`), in
+   figures of one width, so the slider beside it never narrows as the value moves */
 .knob-value {
+  flex: none;
+  box-sizing: content-box;
   min-width: 4ch;
   color: var(--_fg);
   font-family: var(--_font-mono);
   font-size: var(--_font-size-small);
+  font-variant-numeric: tabular-nums;
   text-align: right;
+  white-space: nowrap;
 }
 </style>

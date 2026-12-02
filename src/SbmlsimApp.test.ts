@@ -1711,6 +1711,72 @@ describe('a page of small panels', () => {
     expect(part(element, '.grid').classList.contains('small')).toBe(false)
     expect(part(element, 'sbmlsim-panel').getAttribute('size')).toBe('regular')
   })
+
+  it('draws its cards compact, the settings card saying the run of every card', async () => {
+    declared = app({
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA', 'panelB'],
+          scenarios: [],
+          size: 'small',
+          figure: false,
+          shown: [],
+        },
+        {
+          id: 'pageB',
+          title: 'Page B',
+          panels: ['panelB'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
+    })
+    const element = await shell()
+    const cards = [...element.shadowRoot.querySelectorAll('sbmlsim-panel')]
+    expect(cards).toHaveLength(2)
+    for (const one of cards) {
+      const root = (one as unknown as AppElement).shadowRoot
+      expect(root.querySelector('.panel.compact')).not.toBeNull()
+      expect(root.querySelector('.options')).toBeNull()
+      expect(root.querySelector('.provenance')).toBeNull()
+    }
+    // the switch of the axes and the Reset are the card's of the settings
+    expect(part(element, '[part=settings-log]')).toBeTruthy()
+    expect(part(element, '[part=settings-reset]')).toBeTruthy()
+    ;(tabs(element)[1] as HTMLElement).click()
+    await settled()
+    const regular = (part(element, 'sbmlsim-panel') as unknown as AppElement).shadowRoot
+    expect(regular.querySelector('.panel.compact')).toBeNull()
+    expect(regular.querySelector('.options')).not.toBeNull()
+  })
+
+  it('gives a map panel and a live figure a row of their own', async () => {
+    kindsOf = { panelB: 'map', panelC: 'figure' }
+    declared = app({
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelA', 'panelB', 'panelC'],
+          scenarios: [],
+          size: 'small',
+          figure: false,
+          shown: [],
+        },
+      ],
+    })
+    const element = await shell()
+    const cells = [...element.shadowRoot.querySelectorAll('.cell')]
+    expect(cells.map((one) => one.classList.contains('wide'))).toEqual([false, true, true])
+    const map = part(element, 'sbmlsim-map-panel') as HTMLElement & { compact: boolean }
+    const live = part(element, 'sbmlsim-live-figure') as HTMLElement & { compact: boolean }
+    expect(map.compact).toBe(true)
+    expect(live.compact).toBe(true)
+  })
 })
 
 describe('the draws of the uncertainty of a page', () => {
@@ -3128,6 +3194,74 @@ describe('the map panels and live figures of a page', () => {
       expect(JSON.parse(one.getAttribute('values') ?? '{}')).toEqual({ knobA: 0.5 })
     }
   })
+
+  /** An app of one page with a figure whose pump opens knob A, of a size and scenarios. */
+  function pumped(size: 'regular' | 'small', scenarios: AppDeclaration['pages'][0]['scenarios']) {
+    return app({
+      pages: [
+        {
+          id: 'pageA',
+          title: 'Page A',
+          panels: ['panelB', 'panelC'],
+          scenarios,
+          figure: true,
+          shown: ['panelB', 'panelC'],
+          size,
+          scan: [{ knob: 'knobA', values: [0.5, 1] }],
+        },
+      ],
+      figure: {
+        svg: '<svg viewBox="0 0 10 10"><g data-k="pump"><rect></rect></g></svg>',
+        title: 'Circuit',
+        credit: '',
+        panels: {},
+        knobs: { pump: ['knobA'] },
+        values: { pump: 'knobA' },
+      },
+    })
+  }
+
+  it('leaves a knob a region of the figure opens out of the card of the knobs', async () => {
+    declared = pumped('regular', [])
+    const element = await shell()
+    // the only shared knob is the pump's: no card of the knobs, one control on the page
+    expect(element.shadowRoot.querySelector('.knobs')).toBeNull()
+    const figure = part(element, 'sbmlsim-figure') as HTMLElement & { knobs: PanelAxis[] }
+    expect(figure.knobs.map((one) => one.id)).toEqual(['knobA'])
+    // the scan of the knob stays in the card of the settings
+    expect(part(element, '[part=settings-scan]')).toBeTruthy()
+    expect(part(element, '.stage').classList.contains('bare')).toBe(true)
+  })
+
+  it('keeps the examples of a page in the card of the knobs, without their knob', async () => {
+    declared = pumped('regular', [{ id: 'low', label: 'Low', values: { knobA: 0.5 } }])
+    const element = await shell()
+    const card = part(element, '.knobs')
+    expect(card.querySelector('.scenario')).not.toBeNull()
+    expect(card.querySelector('input[type="range"]')).toBeNull()
+    expect(part(element, '.stage').classList.contains('bare')).toBe(false)
+  })
+
+  it('tells the figure the knob the page scans', async () => {
+    declared = pumped('regular', [])
+    const element = await shell()
+    const figure = part(element, 'sbmlsim-figure') as HTMLElement & { scanned: string }
+    expect(figure.scanned).toBe('')
+    const select = part(element, 'select[name="scan"]') as HTMLSelectElement
+    select.value = 'knobA'
+    select.dispatchEvent(new Event('change'))
+    await settled()
+    expect(figure.scanned).toBe('knobA')
+  })
+
+  it('lays out a page of small panels with a figure as a dashboard', async () => {
+    declared = pumped('small', [])
+    const element = await shell()
+    expect(part(element, '.stage').classList.contains('dashboard')).toBe(true)
+    declared = pumped('regular', [])
+    const regular = await shell()
+    expect(part(regular, '.stage').classList.contains('dashboard')).toBe(false)
+  })
 })
 
 describe('the footer of the page below the app', () => {
@@ -3200,7 +3334,7 @@ describe('the scan of a page', () => {
     ]
   }
 
-  it('offers the scan of the page, off, with its legend idle', async () => {
+  it('offers the scan of the page, off, and shows no legend while it is off', async () => {
     declared = scanning()
     const element = await shell({ page: 'pageB' })
     const select = part(element, 'select[name="scan"]') as HTMLSelectElement
@@ -3209,9 +3343,18 @@ describe('the scan of a page', () => {
       'knob A [mg]',
     ])
     expect(select.value).toBe('')
-    expect(chips(element).map((one) => one.textContent.trim())).toEqual(['0 mg', '0.5 mg', '1 mg'])
-    expect(part(element, '.scan-legend').classList.contains('idle')).toBe(true)
+    // no chip of a value no panel draws and no room kept for them, nor for the note of a scan
+    const values = part(element, '.scan-values') as HTMLElement
+    const note = part(element, '.scan-note') as HTMLElement
+    expect(values.style.display).toBe('none')
+    expect(note.style.display).toBe('none')
     expect(scanOf(element, 'panelB')).toBeNull()
+    await pick(element, 'knobA')
+    expect(values.style.display).toBe('')
+    expect(note.style.display).toBe('')
+    expect(chips(element).map((one) => one.textContent.trim())).toEqual(['0 mg', '0.5 mg', '1 mg'])
+    await pick(element, '')
+    expect(values.style.display).toBe('none')
     // a page without a scan draws no control of one
     tabs(element)[0]?.click()
     await settled()

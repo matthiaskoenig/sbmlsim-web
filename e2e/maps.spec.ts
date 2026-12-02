@@ -117,8 +117,9 @@ for (const [device, width] of Object.entries(WIDTHS)) {
       await knob.focus()
       await knob.press('End')
       await expect.poll(() => curve.getAttribute('d')).not.toBe(before)
-      // the study data, which no simulation draws, stays
-      await expect(live.locator('[data-element="e6"]')).toHaveCount(1)
+      // the study data, which no simulation draws, stays: one group of the curve, whatever group
+      // of its error bars the renderer draws beside it (`sbmlsim-errors`)
+      await expect(live.locator('[data-element="e6"]:not(.sbmlsim-errors)')).toHaveCount(1)
       expect(await smallestText(live.locator('.drawn > svg'))).toBeGreaterThanOrEqual(
         LEAST_TEXT - 0.01,
       )

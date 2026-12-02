@@ -20,8 +20,14 @@ const SELECTIONS = ['Carm_gli', 'Carm_gli_m1', 'Carm_gli_m2']
 /** The least height of the plot under a legend below it, on a wide page and on a phone. */
 const LEAST = { desktop: 160, phone: 140 }
 
-/** Stage the example as a whole-body page whose drawing opens the cards of `ORGANS`. */
-async function stage(page: Page): Promise<void> {
+/**
+ * Stage the example as a whole-body page whose drawing opens the cards of `ORGANS`.
+ *
+ * @param page the page
+ * @param size the size of the cards of the page: `small`, a dashboard whose cards are compact,
+ *   or `regular`, whose cards carry the line of their run
+ */
+async function stage(page: Page, size: 'small' | 'regular' = 'small'): Promise<void> {
   await page.route('**/examples/glimepiride/bundle/bundle.json', async (route) => {
     const response = await route.fetch()
     const bundle = (await response.json()) as {
@@ -84,7 +90,7 @@ async function stage(page: Page): Promise<void> {
         first.panels.push(organ)
       }
       first.figure = true
-      first.size = 'small'
+      first.size = size
       first.shown = []
       answer.app.figure = {
         svg:
@@ -219,7 +225,9 @@ for (const width of [1440, 390]) {
     page,
   }) => {
     await page.setViewportSize({ width, height: 900 })
-    await stage(page)
+    // the cards of a page of the size regular carry the line of their run; the compact cards of
+    // a dashboard leave it to the card of the settings
+    await stage(page, 'regular')
     await page.goto(PAGE)
     const figure = page.locator('sbmlsim-app sbmlsim-figure')
     for (const organ of Object.keys(ORGANS)) {

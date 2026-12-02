@@ -20,13 +20,17 @@ export default defineConfig({
   },
   webServer: {
     command:
-      `node scripts/stage-demo.mjs && cd "${REPO}" && uv run python -m sbmlsim.serve ` +
+      // the dashboard of the end to end tests is a module of this repository
+      // (`e2e/models/dashboard.py`), which python finds on its path
+      `node scripts/stage-demo.mjs && cd "${REPO}" && ` +
+      `PYTHONPATH="${process.cwd()}/e2e/models" uv run python -m sbmlsim.serve ` +
       `--model hctz=examples.panels.hctz:PROJECT ` +
       // the declaration of the HCTZ panels in two variants, a device of the
       // demo which serves one SBML file twice
       `--model hctz_variants=examples.panels.hctz_variants:PROJECT_VARIANTS ` +
       // the map panel, the drawing of knobs and the live figure of a toy lobule
-      `--model lobule=examples.panels.lobule:PROJECT ` +
+      `--model lobule=examples.panels.lobule:PROJECT ` + // a page of a drawing, a map panel and twelve small panels, built of the toy lobule
+      `--model dashboard=dashboard:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +
       `--static "${process.cwd()}/.site"`,
     url: `http://127.0.0.1:${PORT}/healthz`,

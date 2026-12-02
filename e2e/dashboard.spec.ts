@@ -1,0 +1,232 @@
+import { expect, test } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+
+// The dashboard of a model: a page of small panels which draws the figure of its model, here a
+// drawing of a perfusion whose pump and oxygenator open the knobs of the flow and of the oxygen of
+// the inflow, a map panel of the zones of a lobule and twelve small panels which share a third
+// knob, the oxygen uptake, which no region opens (`e2e/models/dashboard.py`, served by the
+// endpoint of the tests, `demo/dashboard.html`).
+
+/** The page of the dashboard. */
+const PAGE = '/demo/dashboard.html'
+/** The size of a desktop the dashboard is one view of every readout on. */
+const DESKTOP = { width: 1440, height: 1000 }
+/** The highest the page of the dashboard is on a desktop: two screens, at most one scroll. */
+const MOST_HEIGHT = 2 * DESKTOP.height
+/** The widths every view is checked at: three phones and a desktop. */
+const WIDTHS = [320, 360, 390, 1440]
+/** The small panels of the dashboard. */
+const SMALL_PANELS = 12
+/** The room the cards of the settings keep between two of their lines, in px, and a pixel. */
+const LINE_GAP = 8 + 1
+
+/** The shell of the app. */
+function shell(page: Page): Locator {
+  return page.locator('sbmlsim-app')
+}
+
+/** Open the dashboard at a width and wait for every readout to be drawn. */
+async function open(page: Page, width: number, scheme: 'light' | 'dark' = 'light'): Promise<void> {
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.setViewportSize({ width, height: DESKTOP.height })
+  await page.goto(scheme === 'dark' ? `${PAGE}?theme=dark` : PAGE)
+  await expect(shell(page).locator('sbmlsim-panel path.curve')).toHaveCount(SMALL_PANELS)
+  await expect(
+    shell(page).locator('sbmlsim-map-panel [data-element="o2-map"] [data-index]'),
+  ).toHaveCount(20)
+}
+
+/** Whether the page scrolls sideways. */
+async function scrollsSideways(page: Page): Promise<boolean> {
+  return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
+}
+
+/** The boxes of the cards of the page: the cards of the knobs and the settings, and each panel. */
+async function cards(page: Page): Promise<{ name: string; box: DOMRect }[]> {
+  return shell(page).evaluate((element) =>
+    [...(element.shadowRoot?.querySelectorAll('.knobs, .figure, .settings, .cell') ?? [])].map(
+      (one) => ({ name: one.className, box: one.getBoundingClientRect().toJSON() as DOMRect }),
+    ),
+  )
+}
+
+test.describe('the dashboard on a desktop', () => {
+  test('is one view of every readout, at most one scroll high', async ({ page }) => {
+    await open(page, DESKTOP.width)
+    const height = await page.evaluate(() => document.documentElement.scrollHeight)
+    expect(height).toBeLessThanOrEqual(MOST_HEIGHT)
+    const layout = await shell(page).evaluate((element) => {
+      const root = element.shadowRoot
+      const grid = root?.querySelector('.grid')
+      const box = (selector: string): DOMRect | undefined =>
+        root?.querySelector(selector)?.getBoundingClientRect()
+      const cells = [...(root?.querySelectorAll('.cell') ?? [])].map((one) => ({
+        wide: one.classList.contains('wide'),
+        box: one.getBoundingClientRect().toJSON() as DOMRect,
+      }))
+      return {
+        columns:
+          grid === null || grid === undefined
+            ? 0
+            : getComputedStyle(grid).gridTemplateColumns.split(' ').length,
+        align: grid === null || grid === undefined ? '' : getComputedStyle(grid).alignItems,
+        figure: box('.figure')?.toJSON() as DOMRect,
+        knobs: box('.knobs')?.toJSON() as DOMRect,
+        settings: box('.settings')?.toJSON() as DOMRect,
+        grid: box('.grid')?.toJSON() as DOMRect,
+        cells,
+      }
+    })
+    // the small panels in four columns of the reading width, aligned at their tops
+    expect(layout.columns).toBeGreaterThanOrEqual(4)
+    expect(layout.align).toBe('start')
+    // the drawing and the cards share a band above the grid: the drawing first, the cards beside
+    expect(layout.figure.right).toBeLessThanOrEqual(layout.knobs.left)
+    expect(Math.abs(layout.figure.top - layout.knobs.top)).toBeLessThanOrEqual(1)
+    expect(layout.settings.top).toBeGreaterThan(layout.knobs.bottom)
+    expect(layout.grid.top).toBeGreaterThanOrEqual(
+      Math.max(layout.figure.bottom, layout.settings.bottom),
+    )
+    expect(layout.grid.width).toBeGreaterThan(layout.figure.width * 1.9)
+    // the map panel takes a row of its own, and no small card is higher than another of its row
+    const wide = layout.cells.filter((one) => one.wide)
+    expect(wide).toHaveLength(1)
+    expect(wide[0]?.box.width).toBeCloseTo(layout.grid.width, 0)
+    const small = layout.cells.filter((one) => !one.wide)
+    expect(small).toHaveLength(SMALL_PANELS)
+    const heights = new Set(small.map((one) => Math.round(one.box.height)))
+    expect(heights.size).toBe(1)
+    expect(await scrollsSideways(page)).toBe(false)
+  })
+
+  test('draws compact cards, whose switch, Reset and run the settings card says', async ({
+    page,
+  }) => {
+    await open(page, DESKTOP.width)
+    const panels = shell(page).locator('sbmlsim-panel')
+    await expect(panels.locator('.panel.compact')).toHaveCount(SMALL_PANELS)
+    await expect(panels.locator('.options')).toHaveCount(0)
+    await expect(panels.locator('.provenance')).toHaveCount(0)
+    await expect(shell(page).locator('sbmlsim-map-panel .provenance')).toHaveCount(0)
+    await expect(shell(page).locator('[part="settings-run"]')).toBeVisible()
+    // the card of a zone of the map is beside its maps
+    const map = shell(page).locator('sbmlsim-map-panel')
+    const maps = await map.locator('.maps').boundingBox()
+    const zone = await map.locator('.zone').boundingBox()
+    expect((maps?.x ?? 0) + (maps?.width ?? 0)).toBeLessThanOrEqual(zone?.x ?? 0)
+  })
+})
+
+test.describe('the knobs of the dashboard', () => {
+  test('have one control each: a knob a region opens is in the drawing and not in the card', async ({
+    page,
+  }) => {
+    await open(page, DESKTOP.width)
+    const card = shell(page).locator('.knobs')
+    await expect(card.locator('.knob:not(.scenario) .knob-label')).toHaveText([
+      'oxygen uptake [µmol/min]',
+    ])
+    // the examples stay in the card
+    await expect(card.getByRole('combobox', { name: 'Example' })).toBeVisible()
+    // the pump opens the control of the flow, which is on the page once
+    const figure = shell(page).locator('sbmlsim-figure')
+    await figure.getByRole('button', { name: 'Settings: perfusate flow' }).click()
+    await expect(shell(page).getByRole('slider', { name: /^perfusate flow/ })).toHaveCount(1)
+    await expect(shell(page).getByRole('slider', { name: /^inflow oxygen/ })).toHaveCount(0)
+  })
+
+  test('says in the drawing that the page scans a knob a region opens', async ({ page }) => {
+    await open(page, DESKTOP.width)
+    const figure = shell(page).locator('sbmlsim-figure')
+    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
+    await expect(figure.locator('[data-k="pump"] .k-value')).toHaveText('scanned')
+    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('')
+    await expect(figure.locator('[data-k="pump"] .k-value')).toHaveText('1 ml/min')
+  })
+
+  test('keep the track of a slider still while its value moves across its range', async ({
+    page,
+  }) => {
+    await open(page, 390)
+    const slider = shell(page)
+      .locator('.knobs')
+      .getByRole('slider', { name: /^oxygen uptake/ })
+    const readout = shell(page).locator('.knobs output[for="knob-uptake"]')
+    const width = async (): Promise<number> => (await slider.boundingBox())?.width ?? 0
+    const first = await width()
+    expect(first).toBeGreaterThan(0)
+    const texts = new Set<string>([(await readout.textContent()) ?? ''])
+    // an example sets the uptake off the ladder of the slider, the longest text of the readout
+    await shell(page).getByRole('combobox', { name: 'Example' }).selectOption({
+      label: 'measured uptake',
+    })
+    await expect(readout).toHaveText('12.35')
+    expect(await width()).toBe(first)
+    await slider.focus()
+    for (const key of ['Home', 'ArrowRight', 'ArrowRight', 'PageUp', 'PageUp', 'End']) {
+      await slider.press(key)
+      texts.add((await readout.textContent()) ?? '')
+      expect(await width()).toBe(first)
+    }
+    // the value moved through texts of different lengths
+    expect(new Set([...texts].map((one) => one.trim().length)).size).toBeGreaterThan(1)
+  })
+})
+
+test.describe('the scan of the dashboard', () => {
+  test('shows no chips while it is off', async ({ page }) => {
+    await open(page, DESKTOP.width)
+    const chips = shell(page).locator('.scan-chip:visible')
+    await expect(chips).toHaveCount(0)
+    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
+    await expect(chips).toHaveText(['0.5 ml/min', '1 ml/min', '2 ml/min'])
+    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('')
+    await expect(chips).toHaveCount(0)
+  })
+})
+
+for (const width of WIDTHS) {
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`lays the dashboard out at ${String(width)} px in a ${scheme} scheme`, async ({
+      page,
+    }) => {
+      await open(page, width, scheme)
+      expect(await scrollsSideways(page)).toBe(false)
+      // no card overlaps another
+      const boxes = await cards(page)
+      for (const [index, one] of boxes.entries()) {
+        for (const other of boxes.slice(index + 1)) {
+          const apart =
+            one.box.right <= other.box.left + 0.5 ||
+            other.box.right <= one.box.left + 0.5 ||
+            one.box.bottom <= other.box.top + 0.5 ||
+            other.box.bottom <= one.box.top + 0.5
+          expect(apart, `${one.name} and ${other.name}`).toBe(true)
+        }
+      }
+      // the card of the settings holds no empty line: its lines follow each other a gap apart
+      const gaps = await shell(page).evaluate((element) => {
+        const card = element.shadowRoot?.querySelector('.settings')
+        const lines = [...(card?.querySelectorAll(':scope > *, :scope > .scan > *') ?? [])].filter(
+          (one) => {
+            const box = one.getBoundingClientRect()
+            return (
+              box.height > 0 &&
+              getComputedStyle(one).visibility !== 'hidden' &&
+              !one.matches('.scan')
+            )
+          },
+        )
+        const boxes = lines.map((one) => one.getBoundingClientRect())
+        const tops = [...new Set(boxes.map((one) => Math.round(one.top)))].sort((a, b) => a - b)
+        return tops.slice(1).map((top, index) => {
+          const above = boxes.filter((one) => Math.round(one.top) === tops[index])
+          return top - Math.max(...above.map((one) => one.bottom))
+        })
+      })
+      for (const gap of gaps) {
+        expect(gap).toBeLessThanOrEqual(LINE_GAP)
+      }
+    })
+  }
+}

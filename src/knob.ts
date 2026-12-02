@@ -212,6 +212,45 @@ function declaredPoints(axis: PanelAxis): number[] {
 }
 
 /**
+ * Get the characters the readout of the value of a range knob reserves: the longest text it can
+ * show, so the readout keeps one width and the slider beside it never narrows as the value moves.
+ *
+ * The readout writes a value to `digits` significant digits (`shortNumber`) without a unit, which
+ * the label of the knob names. The values it shows are the rungs of the ladder of the slider and
+ * the declared values, and a value a page or an example sets, which may be any value within the
+ * bounds: every decade of those values is counted at its longest, all of its digits significant
+ * (`1.111` for a value between 1 and 10 at four digits), with the sign of a negative value.
+ *
+ * @param axis the knob, of the kind `range`
+ * @param digits the significant digits of the readout
+ * @returns the characters, at least 1
+ */
+export function readoutChars(axis: PanelAxis, digits: number): number {
+  const low = axis.min ?? 0
+  const high = axis.max ?? 0
+  const values = declaredPoints(axis)
+  if (high > low) {
+    const step = rangeStep(axis)
+    for (let rung = 0; low + rung * step < high; rung += 1) {
+      values.push(tidy(low + rung * step))
+    }
+  }
+  let longest = 1
+  for (const value of values) {
+    if (!Number.isFinite(value)) {
+      continue
+    }
+    longest = Math.max(longest, shortNumber(value, digits).length)
+    if (value !== 0) {
+      const decade = Math.floor(Math.log10(Math.abs(value)))
+      const full = Number(`1.${'1'.repeat(Math.max(0, digits - 1))}e${String(decade)}`)
+      longest = Math.max(longest, shortNumber(Math.sign(value) * full, digits).length)
+    }
+  }
+  return longest
+}
+
+/**
  * Get the value of a range knob nearest a value of its slider.
  *
  * The slider moves freely, so a drag is put onto the knob here: onto the value

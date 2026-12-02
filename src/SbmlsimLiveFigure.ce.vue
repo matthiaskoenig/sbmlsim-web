@@ -86,6 +86,12 @@ const props = defineProps({
   headingLevel: { type: Number, default: DEFAULT_HEADING },
   /** Whether the figure starts itself. */
   auto: { type: Boolean, default: false },
+  /**
+   * Whether the figure is drawn as one card of a wall of readouts, without the line of its run,
+   * which the page says for every card at once (the shell of an app on a page of small panels).
+   * It still shows its errors.
+   */
+  compact: { type: Boolean, default: false },
 })
 
 const host = useHost()
@@ -468,7 +474,10 @@ defineExpose({ activate, freeze, reset, result })
     <div part="foot" class="foot">
       <p v-if="failureText !== ''" class="error" role="alert">{{ failureText }}</p>
       <p v-else-if="failedText !== ''" class="error" role="status">{{ failedText }}</p>
-      <p v-if="failureText === '' && runLine.length > 0" class="provenance separated">
+      <p
+        v-if="failureText === '' && runLine.length > 0 && !props.compact"
+        class="provenance separated"
+      >
         <span class="separated-parts"
           ><template v-for="(one, index) in runLine" :key="index"
             ><template v-if="index > 0">{{ ' ' }}</template

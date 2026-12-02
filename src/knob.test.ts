@@ -9,6 +9,8 @@ import {
   knobValueText,
   nearestValue,
   rangeStep,
+  readoutChars,
+  shortNumber,
   snapValue,
   stopsOf,
   validValue,
@@ -214,5 +216,29 @@ describe('the description of a shared control', () => {
     expect(drivesText(['liver', 'kidney', 'heart', 'lung'], 10)).toBe(
       'Sets liver, kidney, heart and 1 other plot',
     )
+  })
+})
+
+describe('the width of the readout of a range knob', () => {
+  it('holds every value of the bounds at its longest, whatever value is shown', () => {
+    // a warm ischemia time of 0 to 60 min, which an example sets to 21.17 min
+    const wit = clearance({ min: 0, max: 60, default: 31, choices: [] })
+    const chars = readoutChars(wit, 4)
+    for (const value of [0, 3, 21, 21.17, 31, 59.99, 60, 0.5, 0.1234]) {
+      expect(shortNumber(value, 4).length).toBeLessThanOrEqual(chars)
+    }
+  })
+
+  it('counts the sign of a negative range and the digits of a small one', () => {
+    const negative = clearance({ min: -40, max: 40, default: 0, choices: [] })
+    expect(readoutChars(negative, 4)).toBeGreaterThanOrEqual('-11.11'.length)
+    const small = clearance({ min: 0.6e-5, max: 2.4e-5, default: 1.2e-5, choices: [] })
+    expect(readoutChars(small, 4)).toBe(shortNumber(1.111e-6, 4).length)
+  })
+
+  it('reserves the longest text of four significant digits and no more', () => {
+    // the ladder is whole numbers, but an example may set 123.4 ml, the longest of the bounds
+    const volume = clearance({ min: 100, max: 1000, default: 480, choices: [] })
+    expect(readoutChars(volume, 4)).toBe('123.4'.length)
   })
 })

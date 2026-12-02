@@ -11,11 +11,13 @@
  * dimension of sbmlsim, with the first and the last value under it. A page which shows a map or a
  * live figure, which draw one state at a time, gets a select of the value they show.
  *
- * Nothing of the card moves when a reader switches a scan on, off or to another knob: the values
- * of every scan of the page are laid out in one cell, each over the others and every one but the
- * one shown hidden, so the cell is as tall as the scan of the most lines, and the legend of a scan
- * which is off is drawn with it, idle, so a reader sees what a scan would draw before switching it
- * on. It holds no state: its owner says what is on and it says what a reader picked.
+ * Nothing of the card moves when a reader switches a scan to another knob: the values of every
+ * scan of the page are laid out in one cell, each over the others and every one but the one shown
+ * hidden, so the cell is as tall as the scan of the most lines. While no scan is on, the select is
+ * all there is: chips of values no panel draws would read as the values of a scan which is on,
+ * and a room kept for them would be an empty line in the card, so the legend, the select of the
+ * value the maps show and the note come with the scan. It holds no state: its owner says what is
+ * on and it says what a reader picked.
  */
 
 import { computed } from 'vue'
@@ -56,7 +58,7 @@ const emit = defineEmits<{
   show: [value: number]
 }>()
 
-/** The scan whose values are drawn: the one which is on, else the first one, idle. */
+/** The scan whose values are laid out: the one which is on, else the first one, not shown. */
 const drawn = computed<ScanChoice | null>(
   () => props.scans.find((one) => one.knob.id === props.active) ?? props.scans[0] ?? null,
 )
@@ -163,12 +165,12 @@ function toggle(scan: ScanChoice, value: number): void {
     </label>
     <!-- the values of every scan in one cell, each over the others, so the cell keeps the height
          of the scan of the most lines and nothing moves when the scan changes -->
-    <div class="scan-values">
+    <div v-show="scanning" class="scan-values">
       <div
         v-for="one of props.scans"
         :key="one.knob.id"
         class="scan-legend"
-        :class="{ idle: !scanning, hidden: one !== drawn }"
+        :class="{ hidden: one !== drawn }"
         :aria-hidden="one !== drawn ? 'true' : undefined"
       >
         <template v-if="one.values.length <= SCAN_LEGEND_LIMIT">
@@ -211,7 +213,7 @@ function toggle(scan: ScanChoice, value: number): void {
         </div>
       </div>
     </div>
-    <label v-if="props.maps" class="scan-pick scan-shown" :class="{ idle: !scanning }">
+    <label v-if="props.maps" v-show="scanning" class="scan-pick scan-shown">
       <span class="scan-label">maps at</span>
       <select
         name="scan-shown"
@@ -226,11 +228,7 @@ function toggle(scan: ScanChoice, value: number): void {
         </option>
       </select>
     </label>
-    <span
-      class="scan-note"
-      :class="{ hidden: !scanning }"
-      :aria-hidden="scanning ? undefined : 'true'"
-    >
+    <span v-show="scanning" class="scan-note">
       {{ NOTE }}
     </span>
   </div>
@@ -294,11 +292,6 @@ function toggle(scan: ScanChoice, value: number): void {
 
 .scan-legend.hidden {
   visibility: hidden;
-}
-
-.scan-legend.idle,
-.scan-shown.idle {
-  opacity: 0.6;
 }
 
 .scan-chip {
@@ -369,9 +362,5 @@ function toggle(scan: ScanChoice, value: number): void {
   justify-content: space-between;
   gap: 8px;
   font-variant-numeric: tabular-nums;
-}
-
-.scan-note.hidden {
-  visibility: hidden;
 }
 </style>

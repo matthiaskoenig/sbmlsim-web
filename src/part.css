@@ -81,6 +81,31 @@
   min-width: 0;
 }
 
+/* a compact map panel of a whole row: the maps and their slider in the first column and the card
+   of a zone beside them, `MAPS_SHARE` and `BESIDE_GAP` of the script */
+.figure.beside {
+  display: grid;
+  grid-template-areas:
+    'maps zone'
+    'time zone';
+  grid-template-rows: auto 1fr;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: 10px 24px;
+  align-items: start;
+}
+
+.figure.beside > .maps {
+  grid-area: maps;
+}
+
+.figure.beside > .time {
+  grid-area: time;
+}
+
+.figure.beside > .zone {
+  grid-area: zone;
+}
+
 /* the page of a live figure, white in either scheme */
 .paper {
   box-sizing: border-box;

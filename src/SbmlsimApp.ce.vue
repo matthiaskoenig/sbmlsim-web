@@ -782,7 +782,7 @@ const scenarios = computed<Scenario[]>(() => current.value?.scenarios ?? [])
  * `--_columns-<fit>`, which the container query of the width of the card reads,
  * and the classes `start-<fit>` of the knobs which start a line at that width.
  */
-const levels = computed(() => cardLevels(sharedKnobs.value.length))
+const levels = computed(() => cardLevels(cardKnobs.value.length))
 
 /**
  * The columns of the grid of the card at every level, as custom properties: the
@@ -1489,6 +1489,40 @@ const settingsShown = computed<boolean>(
 /** The knobs the regions of the figure open, the shared knobs of the page. */
 const figureKnobs = computed<PanelAxis[]>(() => sharedKnobs.value.map((one) => one.knob))
 
+/** The ids of the knobs a region of the figure of the page opens, none without the figure. */
+const openedByFigure = computed<Set<string>>(
+  () => new Set(Object.values(figure.value?.knobs ?? {}).flat()),
+)
+
+/**
+ * The shared knobs of the page the card of the knobs shows: every one but those a region of the
+ * figure opens, which the drawing shows beside the part they belong to, so a page with a figure
+ * has one control of a knob and not two. The figure still takes every shared knob, and a knob
+ * no region opens stays in the card.
+ */
+const cardKnobs = computed<SharedKnob[]>(() =>
+  sharedKnobs.value.filter((one) => !openedByFigure.value.has(one.knob.id)),
+)
+
+/** Whether the card of the knobs is drawn: it has a knob or the examples of the page. */
+const knobsCard = computed<boolean>(
+  () => cardKnobs.value.length > 0 || (sharedKnobs.value.length > 0 && scenarios.value.length > 0),
+)
+
+/**
+ * Whether the page is a dashboard: a page of small panels which draws the figure of its model.
+ * The drawing and the cards of the settings share a band above the panels, which take the whole
+ * width of the shell, see the style of `.stage.dashboard`.
+ */
+const dashboard = computed<boolean>(() => figure.value !== null && current.value?.size === 'small')
+
+/**
+ * Whether the cards of the page are drawn compact, a plot and nothing else: on a page of small
+ * panels, whose card of the settings carries the switch of the axes, the Reset and the line of
+ * the run of every panel, which each small card would repeat.
+ */
+const compactCards = computed<boolean>(() => current.value?.size === 'small')
+
 /** The values of the shared knobs of the page, by their ids. */
 const sharedValues = computed<Record<string, number>>(() =>
   Object.fromEntries(
@@ -2123,46 +2157,6 @@ onBeforeUnmount(() => {
           </span>
         </div>
       </div>
-      <div
-        v-if="sharedKnobs.length > 0"
-        v-show="!information"
-        class="knobs"
-        role="group"
-        aria-label="Simulation settings of the page"
-        @keydown="keepControlKeys($event)"
-      >
-        <!-- the grid of the controls in the card, whose width picks its level -->
-        <div class="knobs-grid control-row" :style="levelStyle">
-          <!-- the examples of the page set the controls below, so they are above them,
-               in a row of their own -->
-          <ScenarioControl
-            v-if="scenarios.length > 0"
-            :label="SCENARIO_LABEL"
-            :scenarios="scenarios"
-            :shown="scenarioShown"
-            :disabled="switching"
-            @pick="pickScenario($event)"
-          />
-          <KnobControl
-            v-for="(one, position) of sharedKnobs"
-            :key="one.knob.id"
-            :class="startsOf(position)"
-            :axis="one.knob"
-            :value="ownValue(shared, one.knob.id) ?? one.knob.default"
-            :described-by="drivesId(one.knob)"
-            :disabled="switching"
-            :scanned="one.knob.id === activeScan?.knob"
-            :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
-            @input="moveShared(one.knob, $event)"
-            @change="moveShared(one.knob, $event)"
-          />
-          <!-- hidden, so a screen reader hears the text once, as the description of its
-               control, and not again after the controls; aria-describedby reads it -->
-          <p v-for="one of sharedKnobs" :id="drivesId(one.knob)" :key="one.knob.id" hidden>
-            {{ drivesOf(one) }}
-          </p>
-        </div>
-      </div>
       <!-- a region and no main: the page which embeds the shell has its own landmark;
            `values` is written as the attribute a page writes, and left off a panel
            which shares no knob -->
@@ -2225,7 +2219,50 @@ onBeforeUnmount(() => {
           <slot name="licenses"></slot>
         </div>
       </section>
-      <div v-show="!information" class="stage" :class="{ figured: figure !== null }">
+      <div
+        v-show="!information"
+        class="stage"
+        :class="{ figured: figure !== null, dashboard: dashboard, bare: !knobsCard }"
+      >
+        <div
+          v-if="knobsCard"
+          class="knobs"
+          role="group"
+          aria-label="Simulation settings of the page"
+          @keydown="keepControlKeys($event)"
+        >
+          <!-- the grid of the controls in the card, whose width picks its level -->
+          <div class="knobs-grid control-row" :style="levelStyle">
+            <!-- the examples of the page set the controls below, so they are above them,
+                 in a row of their own -->
+            <ScenarioControl
+              v-if="scenarios.length > 0"
+              :label="SCENARIO_LABEL"
+              :scenarios="scenarios"
+              :shown="scenarioShown"
+              :disabled="switching"
+              @pick="pickScenario($event)"
+            />
+            <KnobControl
+              v-for="(one, position) of cardKnobs"
+              :key="one.knob.id"
+              :class="startsOf(position)"
+              :axis="one.knob"
+              :value="ownValue(shared, one.knob.id) ?? one.knob.default"
+              :described-by="drivesId(one.knob)"
+              :disabled="switching"
+              :scanned="one.knob.id === activeScan?.knob"
+              :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
+              @input="moveShared(one.knob, $event)"
+              @change="moveShared(one.knob, $event)"
+            />
+            <!-- hidden, so a screen reader hears the text once, as the description of its
+                 control, and not again after the controls; aria-describedby reads it -->
+            <p v-for="one of cardKnobs" :id="drivesId(one.knob)" :key="one.knob.id" hidden>
+              {{ drivesOf(one) }}
+            </p>
+          </div>
+        </div>
         <component
           :is="figureTag"
           v-if="figure !== null"
@@ -2235,206 +2272,211 @@ onBeforeUnmount(() => {
           :labels.prop="labels"
           :knobs.prop="figureKnobs"
           :settings.prop="sharedValues"
+          :scanned.prop="activeScan?.knob ?? ''"
           @sbmlsim-figure-select="pick"
           @sbmlsim-figure-knob="moveFromFigure"
         ></component>
-        <div class="main">
-          <div
-            v-if="settingsShown"
-            ref="settingsCard"
-            class="settings"
-            :class="{ 'compare-line': compareLine }"
-            part="settings"
-            role="group"
-            aria-label="Settings of every plot"
+        <div
+          v-if="settingsShown"
+          ref="settingsCard"
+          class="settings"
+          :class="{ 'compare-line': compareLine }"
+          part="settings"
+          role="group"
+          aria-label="Settings of every plot"
+        >
+          <label v-if="!figuresOnly" class="setting" part="settings-log">
+            <input
+              type="checkbox"
+              :checked="logState === 'all'"
+              :indeterminate.prop="logState === 'mixed'"
+              @change="onLogAll($event)"
+            />
+            <span>logarithmic y</span>
+          </label>
+          <label
+            v-if="!figuresOnly"
+            v-show="drawsKnown || drawsHeld"
+            class="setting draws-setting"
+            part="settings-draws"
+            :class="{
+              unread: drawsShown === '' && !drawsHeld,
+              idle: drawsIdle,
+              absent: drawsHeld && !drawsIdle && !drawsKnown,
+            }"
           >
-            <label v-if="!figuresOnly" class="setting" part="settings-log">
-              <input
-                type="checkbox"
-                :checked="logState === 'all'"
-                :indeterminate.prop="logState === 'mixed'"
-                @change="onLogAll($event)"
-              />
-              <span>logarithmic y</span>
-            </label>
-            <label
+            <span>draws</span>
+            <input
+              ref="drawsField"
+              type="number"
+              name="draws"
+              min="0"
+              :max="drawsMax"
+              step="1"
+              inputmode="numeric"
+              class="draws"
+              part="settings-draws-input"
+              title="The draws of the uncertainty of every plot, 0 is no band; empty goes back to the attribute"
+              :value="drawsShown"
+              :disabled="switching || drawsIdle || activeScan !== null"
+              @change="onDrawsAll($event)"
+            />
+          </label>
+          <span class="setting-reset" part="settings-reset">
+            <ResetButton :disabled="switching" :idle="pageIdle" @reset="resetPage()" />
+          </span>
+          <div
+            v-if="!figuresOnly || figure !== null"
+            ref="compareGroup"
+            class="compare"
+            part="settings-compare"
+          >
+            <button
+              v-if="figure !== null"
+              type="button"
+              class="action"
+              part="settings-clear"
+              :disabled="switching"
+              :aria-disabled="picked ? undefined : 'true'"
+              :title="CLEAR_TITLE"
+              @click="picked && clearSelection()"
+            >
+              Clear selection
+            </button>
+            <button
               v-if="!figuresOnly"
-              v-show="drawsKnown || drawsHeld"
-              class="setting draws-setting"
-              part="settings-draws"
-              :class="{
-                unread: drawsShown === '' && !drawsHeld,
-                idle: drawsIdle,
-                absent: drawsHeld && !drawsIdle && !drawsKnown,
-              }"
+              type="button"
+              class="action"
+              part="settings-freeze"
+              :disabled="switching"
+              :aria-disabled="canFreeze ? undefined : 'true'"
+              :title="FREEZE_TITLE"
+              @click="canFreeze && freezeRun()"
             >
-              <span>draws</span>
-              <input
-                ref="drawsField"
-                type="number"
-                name="draws"
-                min="0"
-                :max="drawsMax"
-                step="1"
-                inputmode="numeric"
-                class="draws"
-                part="settings-draws-input"
-                title="The draws of the uncertainty of every plot, 0 is no band; empty goes back to the attribute"
-                :value="drawsShown"
-                :disabled="switching || drawsIdle || activeScan !== null"
-                @change="onDrawsAll($event)"
-              />
-            </label>
-            <span class="setting-reset" part="settings-reset">
-              <ResetButton :disabled="switching" :idle="pageIdle" @reset="resetPage()" />
-            </span>
-            <div
-              v-if="!figuresOnly || figure !== null"
-              ref="compareGroup"
-              class="compare"
-              part="settings-compare"
-            >
-              <button
-                v-if="figure !== null"
-                type="button"
-                class="action"
-                part="settings-clear"
-                :disabled="switching"
-                :aria-disabled="picked ? undefined : 'true'"
-                :title="CLEAR_TITLE"
-                @click="picked && clearSelection()"
-              >
-                Clear selection
-              </button>
-              <button
-                v-if="!figuresOnly"
-                type="button"
-                class="action"
-                part="settings-freeze"
-                :disabled="switching"
-                :aria-disabled="canFreeze ? undefined : 'true'"
-                :title="FREEZE_TITLE"
-                @click="canFreeze && freezeRun()"
-              >
-                {{ FREEZE_LABEL }}
-              </button>
-              <span v-if="frozenRuns.length > 0" class="frozen" part="settings-frozen">
-                <span v-for="run in frozenRuns" :key="run.id" class="chip" :title="run.state">
-                  <svg class="chip-dash" viewBox="0 0 20 2" aria-hidden="true">
-                    <line
-                      x1="0"
-                      y1="1"
-                      x2="20"
-                      y2="1"
-                      :stroke-dasharray="frozenDash(run.rank)"
-                      stroke="currentColor"
-                      stroke-width="1.8"
-                    />
-                  </svg>
-                  <span class="chip-text">{{ run.state === '' ? run.label : run.state }}</span>
-                  <button
-                    type="button"
-                    class="chip-drop"
-                    :aria-label="`Drop ${run.label}`"
-                    :title="`Drop ${run.label}`"
-                    @click="dropRun(run.id)"
-                  >
-                    &#10005;
-                  </button>
-                </span>
-                <button type="button" class="chip-all" :title="THAW_TITLE" @click="thawRuns()">
-                  Drop all
+              {{ FREEZE_LABEL }}
+            </button>
+            <span v-if="frozenRuns.length > 0" class="frozen" part="settings-frozen">
+              <span v-for="run in frozenRuns" :key="run.id" class="chip" :title="run.state">
+                <svg class="chip-dash" viewBox="0 0 20 2" aria-hidden="true">
+                  <line
+                    x1="0"
+                    y1="1"
+                    x2="20"
+                    y2="1"
+                    :stroke-dasharray="frozenDash(run.rank)"
+                    stroke="currentColor"
+                    stroke-width="1.8"
+                  />
+                </svg>
+                <span class="chip-text">{{ run.state === '' ? run.label : run.state }}</span>
+                <button
+                  type="button"
+                  class="chip-drop"
+                  :aria-label="`Drop ${run.label}`"
+                  :title="`Drop ${run.label}`"
+                  @click="dropRun(run.id)"
+                >
+                  &#10005;
                 </button>
               </span>
-            </div>
-            <!-- the scan of the page, a line of its own above the line of the run -->
-            <ScanControl
-              v-if="pageScans.length > 0"
-              :scans="pageScans"
-              :active="activeScan?.knob ?? ''"
-              :on="scanOn"
-              :shown="activeScan?.shown ?? null"
-              :maps="mapsPlaced"
-              :disabled="switching"
-              @pick="pickScan($event)"
-              @toggle="toggleScanValue($event)"
-              @show="showScanValue($event)"
-            />
-            <!-- a page which shows no panel, a figure before a click on it, runs nothing: the line
-                 of its run says instead what the controls of the card wait for, so they are not
-                 disabled without a word, and the card keeps its height when the first panel
-                 replaces the hint with its run -->
-            <p
-              v-show="placed.length > 0"
-              class="run separated"
-              part="settings-run"
-              :class="{ held: simulatedHeld }"
-            >
-              <span class="separated-parts"
-                ><template v-for="(one, index) in separatedParts(runLine)" :key="index"
-                  ><template v-if="index > 0">{{ ' ' }}</template
-                  ><span class="separated-part">{{ one }}</span></template
-                ></span
-              >
-            </p>
-            <p v-if="figure !== null && placed.length === 0" class="run" part="settings-hint">
-              {{ PICK_HINT }}
-            </p>
+              <button type="button" class="chip-all" :title="THAW_TITLE" @click="thawRuns()">
+                Drop all
+              </button>
+            </span>
           </div>
-          <section
-            ref="grid"
-            :key="current.id"
-            class="grid"
-            :class="{
-              switching: switching,
-              failed: switchFailure !== null,
-              small: current.size === 'small',
-            }"
-            :aria-busy="switchCaption !== '' ? 'true' : 'false'"
-            :aria-label="current.title"
-            @sbmlsim-result="collect"
-            @sbmlsim-scale="collectScale"
-            @sbmlsim-resettable="collectPristine"
-            @sbmlsim-error="dropFailed"
+          <!-- the scan of the page, a line of its own above the line of the run -->
+          <ScanControl
+            v-if="pageScans.length > 0"
+            :scans="pageScans"
+            :active="activeScan?.knob ?? ''"
+            :on="scanOn"
+            :shown="activeScan?.shown ?? null"
+            :maps="mapsPlaced"
+            :disabled="switching"
+            @pick="pickScan($event)"
+            @toggle="toggleScanValue($event)"
+            @show="showScanValue($event)"
+          />
+          <!-- a page which shows no panel, a figure before a click on it, runs nothing: the line
+               of its run says instead what the controls of the card wait for, so they are not
+               disabled without a word, and the card keeps its height when the first panel
+               replaces the hint with its run -->
+          <p
+            v-show="placed.length > 0"
+            class="run separated"
+            part="settings-run"
+            :class="{ held: simulatedHeld }"
           >
-            <div v-for="one in placed" :key="one" class="cell">
-              <component
-                :is="tagOf(one)"
-                auto
-                :endpoint="props.endpoint"
-                :model="props.model"
-                :panel="one"
-                :theme="props.theme"
-                :timeout="props.timeout"
-                :draws="drawsOfPanels"
-                :log.attr="logOfPanels"
-                :heading-level="panelLevel"
-                :size="current.size === 'small' ? 'small' : 'regular'"
-                :variant="variantOfPanels"
-                :values.attr="valuesOf(one)"
-                :scan.attr="kindOf(heads.get(one)) === 'figure' ? undefined : scanAttribute"
-                :head.attr="headOf(one)"
-                :inert="switching"
-                :aria-hidden.attr="switching ? 'true' : undefined"
-              ></component>
-              <div class="reserve" aria-hidden="true">
-                <div
-                  v-if="
-                    (heads.get(one)?.title ?? '') !== '' || (heads.get(one)?.subtitle ?? '') !== ''
-                  "
-                  class="reserve-head"
-                >
-                  <div v-if="(heads.get(one)?.title ?? '') !== ''" class="reserve-title">
-                    {{ heads.get(one)?.title }}
-                  </div>
-                  <div v-if="(heads.get(one)?.subtitle ?? '') !== ''" class="reserve-subtitle">
-                    {{ heads.get(one)?.subtitle }}
-                  </div>
+            <span class="separated-parts"
+              ><template v-for="(one, index) in separatedParts(runLine)" :key="index"
+                ><template v-if="index > 0">{{ ' ' }}</template
+                ><span class="separated-part">{{ one }}</span></template
+              ></span
+            >
+          </p>
+          <p v-if="figure !== null && placed.length === 0" class="run" part="settings-hint">
+            {{ PICK_HINT }}
+          </p>
+        </div>
+        <section
+          ref="grid"
+          :key="current.id"
+          class="grid"
+          :class="{
+            switching: switching,
+            failed: switchFailure !== null,
+            small: current.size === 'small',
+          }"
+          :aria-busy="switchCaption !== '' ? 'true' : 'false'"
+          :aria-label="current.title"
+          @sbmlsim-result="collect"
+          @sbmlsim-scale="collectScale"
+          @sbmlsim-resettable="collectPristine"
+          @sbmlsim-error="dropFailed"
+        >
+          <div
+            v-for="one in placed"
+            :key="one"
+            class="cell"
+            :class="{ wide: kindOf(heads.get(one)) !== 'panel' }"
+          >
+            <component
+              :is="tagOf(one)"
+              auto
+              :endpoint="props.endpoint"
+              :model="props.model"
+              :panel="one"
+              :theme="props.theme"
+              :timeout="props.timeout"
+              :draws="drawsOfPanels"
+              :log.attr="logOfPanels"
+              :heading-level="panelLevel"
+              :size="current.size === 'small' ? 'small' : 'regular'"
+              :compact.prop="compactCards"
+              :variant="variantOfPanels"
+              :values.attr="valuesOf(one)"
+              :scan.attr="kindOf(heads.get(one)) === 'figure' ? undefined : scanAttribute"
+              :head.attr="headOf(one)"
+              :inert="switching"
+              :aria-hidden.attr="switching ? 'true' : undefined"
+            ></component>
+            <div class="reserve" aria-hidden="true">
+              <div
+                v-if="
+                  (heads.get(one)?.title ?? '') !== '' || (heads.get(one)?.subtitle ?? '') !== ''
+                "
+                class="reserve-head"
+              >
+                <div v-if="(heads.get(one)?.title ?? '') !== ''" class="reserve-title">
+                  {{ heads.get(one)?.title }}
+                </div>
+                <div v-if="(heads.get(one)?.subtitle ?? '') !== ''" class="reserve-subtitle">
+                  {{ heads.get(one)?.subtitle }}
                 </div>
               </div>
             </div>
-          </section>
-        </div>
+          </div>
+        </section>
       </div>
       <p class="live" aria-live="polite">{{ announced }}</p>
       <footer v-show="!information" class="footer" part="footer">
@@ -3055,9 +3097,26 @@ onBeforeUnmount(() => {
   --_card-pad: 12px;
 
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  /* the cards are compact, a head and a plot: the card of the settings says the line of the
+     run of every panel, so the foot row keeps no room for one, and it holds an error alone */
+  grid-auto-rows: auto;
+  /* a card is as high as what it draws and never stretched to a higher one beside it */
+  align-items: start;
+  /* a wide card takes a row of its own, and the small cards after it fill the row before it
+     instead of leaving it half empty */
+  grid-auto-flow: row dense;
+}
+
+/* a map panel or a live figure on a page of small panels takes the whole row: in the column of
+   a small card its maps would be a stack of thumbnails far higher than every card beside it */
+.grid.small > .cell.wide {
+  grid-column: 1 / -1;
 }
 
 /*
+ * The stage of a page: the card of the knobs, the figure of the model on a page which draws it,
+ * the card of the settings and the grid of the panels, one column of cards 16px apart.
+ *
  * The figure of a model is above the grid, centred and at most 900px wide. A model drawing is
  * dense and wide: its labels are unreadable in a thumbnail and a reader cannot aim at an organ
  * he cannot read, so the figure takes the side column only where the column is at least 560px
@@ -3068,18 +3127,11 @@ onBeforeUnmount(() => {
  * it (`<sbmlsim-figure>`); on a phone the figure is a preview which a tap enlarges.
  * No viewport unit: the app is embedded in a frame whose height is set from its content.
  */
-.stage.figured {
+.stage {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
   align-items: start;
-}
-
-.main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
 }
 
 /* the settings every plot of the page shares, a card of one line which wraps; the run line
@@ -3352,17 +3404,90 @@ onBeforeUnmount(() => {
 /* from a column of 560px, where the grid beside it keeps the room of one card of 480px:
    560 + 16 + 480 in the content of a shell of 16px padding. Half of the shell above it, which
    is the floor of 560px until the shell is 1120px wide and leaves the grid 480px at every
-   width above it, up to the reading width of the shell */
+   width above it, up to the reading width of the shell. The card of the knobs spans both
+   columns above them; a page without one starts the figure and the settings at the top */
 @container (min-width: 1088px) {
   .stage.figured {
+    grid-template-areas:
+      'knobs knobs'
+      'figure settings'
+      'figure grid';
+    grid-template-rows: auto auto 1fr;
     grid-template-columns: max(560px, 50%) minmax(0, 1fr);
   }
 
-  .figure {
+  .stage.figured.bare {
+    grid-template-areas:
+      'figure settings'
+      'figure grid';
+    grid-template-rows: auto 1fr;
+  }
+
+  .stage.figured > .knobs {
+    grid-area: knobs;
+  }
+
+  .stage.figured > .figure {
     position: sticky;
     top: 16px;
+    grid-area: figure;
     max-width: none;
     margin: 0;
+  }
+
+  .stage.figured > .settings {
+    grid-area: settings;
+  }
+
+  .stage.figured > .grid {
+    grid-area: grid;
+  }
+}
+
+/*
+ * A dashboard, a page of small panels which draws the figure of its model, is one view of every
+ * readout under the settings: the drawing and the cards of the knobs and of the settings share a
+ * band above the panels, the drawing in the first half of the shell and the cards in the second,
+ * and the panels take the whole width of the shell below it, four columns of small cards in the
+ * reading width. The band is as high as the higher of its halves; the cards stay at its top. The
+ * drawing is not sticky here: the panels are read below it in about two screens, and a sticky
+ * band would cover a third of them. The band takes a drawing of 400px and cards of 400px beside
+ * it, 816 + 32 px of the shell; below that the page is the column of every page with a figure.
+ */
+@container (min-width: 848px) {
+  .stage.figured.dashboard {
+    grid-template-areas:
+      'figure knobs'
+      'figure settings'
+      'grid grid';
+    grid-template-rows: auto 1fr auto;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .stage.figured.dashboard.bare {
+    grid-template-areas:
+      'figure settings'
+      'grid grid';
+    grid-template-rows: auto auto;
+  }
+
+  .stage.figured.dashboard > .knobs {
+    grid-area: knobs;
+  }
+
+  .stage.figured.dashboard > .figure {
+    position: static;
+    grid-area: figure;
+    max-width: none;
+    margin: 0;
+  }
+
+  .stage.figured.dashboard > .settings {
+    grid-area: settings;
+  }
+
+  .stage.figured.dashboard > .grid {
+    grid-area: grid;
   }
 }
 
