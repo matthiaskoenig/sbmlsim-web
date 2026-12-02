@@ -612,11 +612,15 @@ describe('a map of a scan of the page', () => {
     const plain = await part(MAP_TAG, 'lobule')
     expect(root(plain).querySelector('.scan-at')).toBeNull()
     const element = await part(MAP_TAG, 'lobule')
-    ;(element as unknown as { scans: boolean }).scans = true
+    ;(element as unknown as { scanTexts: string[] }).scanTexts = ['0.5 ml/min', '2 ml/min']
     await settled()
     const kept = root(element).querySelector('.scan-at.kept')
     expect(kept?.getAttribute('aria-hidden')).toBe('true')
     expect(kept?.querySelector('select')?.disabled).toBe(true)
+    // as wide as the longest text of a value of a scan of the page, laid out unseen under it
+    expect(
+      [...(kept?.querySelectorAll('.scan-at-sizer') ?? [])].map((one) => one.textContent),
+    ).toEqual(['0.5 ml/min', '2 ml/min'])
   })
 
   it('shows the value a reader picks beside the time at once, and says it to its page', async () => {

@@ -201,6 +201,15 @@ function isLocal(endpoint: string): boolean {
  * after it. A trailing slash is no part of the name, as it is no part of any
  * endpoint (`local:x/` is `local:x`).
  *
+ * The client sets no time limit on a request once the function has it: the
+ * endpoint of sbmlsim-core limits each job by the deadline of its pool, which
+ * counts from when a worker takes the job, and answers a job which ran past it
+ * with a 500 whose `detail` says `worker deadline exceeded`, which the client
+ * reads as a `timeout`. A function of a host which is no such pool has no limit
+ * but the signal of its request (a newer state of the knobs, an element which
+ * is removed): it bounds its own jobs, and answers one which ran too long as
+ * that pool does, so a reader is told it did not answer in time.
+ *
  * @param endpoint the endpoint, which starts with `local:`, e.g. `local:glimepiride`
  * @param fetcher the function which answers its routes
  * @throws TypeError for an endpoint which does not start with `local:`, which

@@ -273,8 +273,29 @@
 }
 
 /* the select has one width whatever its values say, so its room is the room it keeps */
-.scan-at select {
-  width: 7.5em;
+/* the select is as wide as the longest text of a value of a scan of the page, the widest of the
+   texts laid out under it unseen, so its room is the room it keeps for any scan */
+.scan-at-box {
+  display: inline-grid;
+}
+
+.scan-at-box > * {
+  grid-area: 1 / 1;
+}
+
+.scan-at-box select {
+  width: 100%;
+  min-width: 0;
+}
+
+.scan-at-sizer {
+  box-sizing: border-box;
+  height: 0;
+  overflow: hidden;
+  padding: 0 28px 0 8px;
+  font-size: var(--_font-size);
+  white-space: nowrap;
+  visibility: hidden;
 }
 
 /* the room of the select of a page which declares a scan, while none is on */

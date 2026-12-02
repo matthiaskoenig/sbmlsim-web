@@ -652,6 +652,9 @@ const pageScans = computed<ScanChoice[]>(() =>
   }),
 )
 
+/** The texts of every value of every scan of the page, which a map panel keeps the room of. */
+const scanTexts = computed<string[]>(() => pageScans.value.flatMap((one) => one.labels))
+
 /** The scan a page declares it opens with, empty for none. */
 const declaredScan = computed<string>(() => {
   const on = (current.value?.scan ?? []).find((one) => one.on === true)?.knob ?? ''
@@ -2615,7 +2618,7 @@ onBeforeUnmount(() => {
               :heading-level="panelLevel"
               :size="current.size === 'small' ? 'small' : 'regular'"
               :compact.prop="compactCards"
-              :scans.prop="pageScans.length > 0"
+              :scan-texts.camel.prop="scanTexts"
               :variant="variantOfPanels"
               :values.attr="valuesOf(one)"
               :scan.attr="kindOf(heads.get(one)) === 'figure' ? undefined : scanAttribute"

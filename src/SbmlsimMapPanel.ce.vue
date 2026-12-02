@@ -157,10 +157,12 @@ const props = defineProps({
    */
   compact: { type: Boolean, default: false },
   /**
-   * Whether the page declares a scan, which the time row keeps the room of the select of the value
-   * the maps show for while no scan is on (the shell of an app sets it).
+   * The texts of every value of every scan the page declares, none for a page without a scan: the
+   * time row keeps the room of the select of the value the maps show while no scan is on, as wide
+   * as the longest of them, which is as wide as the select is for any scan (the shell of an app
+   * sets it).
    */
-  scans: { type: Boolean, default: false },
+  scanTexts: { type: Array as PropType<string[]>, default: () => [] },
 })
 
 const host = useHost()
@@ -266,6 +268,14 @@ const scanShown = computed<{ label: string; text: string } | null>(() => {
   const index = Math.max(0, scan.values.indexOf(scan.shown ?? Number.NaN))
   return { label: knobLabel(knob), text: scan.labels[index] ?? '' }
 })
+
+/**
+ * The texts the select of the value the maps show is as wide as: every value of every scan of the
+ * page and of the scan it runs, so the select and the room kept for it are one width.
+ */
+const sizerTexts = computed<string[]>(() => [
+  ...new Set([...props.scanTexts, ...(runScan.value?.labels ?? [])]),
+])
 
 /** The rows of the run which are frames of the slider. */
 const frames = computed<number[]>(() => framesOf(run.value?.x ?? []))
@@ -1075,20 +1085,30 @@ defineExpose({ activate, freeze, reset, result })
             :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
           >
             <span class="scan-at-label">maps at</span>
-            <select
-              name="scan-shown"
-              :value="runScan.shown ?? runScan.values[0]"
-              :disabled="runScan.values.length < 2"
-              @change="pickShown($event)"
-            >
-              <option v-for="(value, index) of runScan.values" :key="value" :value="value">
-                {{ runScan.labels[index] }}
-              </option>
-            </select>
+            <span class="scan-at-box">
+              <select
+                name="scan-shown"
+                :value="runScan.shown ?? runScan.values[0]"
+                :disabled="runScan.values.length < 2"
+                @change="pickShown($event)"
+              >
+                <option v-for="(value, index) of runScan.values" :key="value" :value="value">
+                  {{ runScan.labels[index] }}
+                </option>
+              </select>
+              <span v-for="(text, index) of sizerTexts" :key="index" class="scan-at-sizer">{{
+                text
+              }}</span>
+            </span>
           </label>
-          <span v-else-if="props.scans" class="scan-at kept" aria-hidden="true">
+          <span v-else-if="props.scanTexts.length > 0" class="scan-at kept" aria-hidden="true">
             <span class="scan-at-label">maps at</span>
-            <select name="scan-kept" tabindex="-1" disabled></select>
+            <span class="scan-at-box">
+              <select name="scan-kept" tabindex="-1" disabled></select>
+              <span v-for="(text, index) of sizerTexts" :key="index" class="scan-at-sizer">{{
+                text
+              }}</span>
+            </span>
           </span>
           <label class="speed">
             <span class="speed-label">speed</span>
