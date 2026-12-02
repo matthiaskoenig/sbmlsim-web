@@ -206,6 +206,7 @@ const app: AppDeclaration = {
   },
   variant: 'default',
   figure: null,
+  information_figure: null,
 }
 
 const figure: AppFigure = {

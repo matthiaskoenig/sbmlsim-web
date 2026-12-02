@@ -214,10 +214,10 @@ A map panel and a live figure are drawn by the renderer of sbmlsim-core, `plot.w
 
 ```html
 <script type="module">
-  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.59.0/plot.mjs'
-  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.59.0/figure.mjs'
+  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.61.0/plot.mjs'
+  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.61.0/figure.mjs'
   sbmlsimWeb.registerRenderer(
-    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.59.0/runtime/plot.wasm')).then(
+    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.61.0/runtime/plot.wasm')).then(
       (plot) => ({ plot, attachFigure }),
     ),
   )

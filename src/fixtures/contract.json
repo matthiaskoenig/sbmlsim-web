@@ -132,6 +132,7 @@
       "CC BY-SA 4.0"
     ],
     "figure": null,
+    "information_figure": null,
     "shared": {
       "renal": [
         {
@@ -673,7 +674,7 @@
   },
   "run": {
     "contract": "panel/1",
-    "spec_hash": "450b30c9654bba0b01551cfc16f913839070a5ceca2f8c99eef68e4a49c8abb9",
+    "spec_hash": "29f24d1588aef9977bb099ced42345db1da1f29c5bc71903c891c596e7c85257",
     "x": [
       0,
       28.8,
