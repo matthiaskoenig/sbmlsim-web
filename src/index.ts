@@ -93,6 +93,25 @@ export type {
   PanelUncertainty,
   PanelsResponse,
   PartKind,
+  DrawHistogram,
+  LogNormalDraw,
+  MultivariateNormalDraw,
+  NormalDraw,
+  PanelPopulation,
+  PanelScalar,
+  PanelScanAxis,
+  PopulationDeclaration,
+  PopulationDraw,
+  PopulationLimits,
+  PopulationLookup,
+  PopulationMeasured,
+  PopulationParameter,
+  PopulationPlot,
+  PopulationRequest,
+  PopulationResponse,
+  PopulationStatus,
+  PopulationTable,
+  ScalarBoxPlot,
   Provenance,
   Scenario,
   SharedKnob,
@@ -128,7 +147,21 @@ export {
 } from './map'
 export type { MapRun, MapState, ZoneState } from './map'
 export { PICK_EVENT, registerRenderer } from './renderer'
-export type { FigureHandle, Plot, Renderer } from './renderer'
+export type { BoxStats, FigureHandle, Plot, Renderer } from './renderer'
+export {
+  DARK_COLORS,
+  LIGHT_COLORS,
+  NO_SUMMARIES,
+  POPULATION_CONCURRENCY,
+  POPULATION_TOKENS,
+  drawsPopulations,
+  populationProgress,
+  populationRequest,
+  populationSpec,
+  requestValues,
+  runQueue,
+} from './population'
+export type { PopulationColors, PopulationProgress, PopulationState } from './population'
 export type { DrawnBand, DrawnFigure } from './interpolate'
 export { canvasMeasure, fontOf } from './measure'
 export type { FigureFont } from './measure'

@@ -740,5 +740,341 @@
       "failed": []
     },
     "uncertainty": null
+  },
+  "population": {
+    "contract": "populationpanel/1",
+    "panel": {
+      "id": "risk",
+      "title": "Retention of the dye after a resection",
+      "subtitle": "How does the resected fraction of the liver change the retention?"
+    },
+    "axes": [
+      {
+        "id": "bw",
+        "label": "body weight",
+        "target": "BW",
+        "unit": "kg",
+        "kind": "range",
+        "min": 30,
+        "max": 140,
+        "steps": 5,
+        "choices": [],
+        "default": 75
+      },
+      {
+        "id": "age",
+        "label": "age",
+        "target": null,
+        "unit": "yr",
+        "kind": "range",
+        "min": 18,
+        "max": 84,
+        "steps": 5,
+        "choices": [],
+        "default": 50
+      },
+      {
+        "id": "liver_volume",
+        "label": "liver volume",
+        "target": null,
+        "unit": "ml",
+        "kind": "range",
+        "min": 500,
+        "max": 3000,
+        "steps": 5,
+        "choices": [],
+        "default": 1500,
+        "optional": true
+      },
+      {
+        "id": "resection",
+        "label": "resection",
+        "target": "resection_rate",
+        "unit": null,
+        "kind": "range",
+        "min": 0.1,
+        "max": 0.9,
+        "steps": 5,
+        "choices": [],
+        "default": 0.5
+      }
+    ],
+    "simulation": {
+      "variant": null,
+      "start": 0,
+      "end": 15,
+      "points": 200,
+      "x_unit": null,
+      "preinit": {},
+      "derived": {},
+      "dosing": [],
+      "uncertainty": null,
+      "changes": [],
+      "output": "times",
+      "times": [
+        0,
+        0.1,
+        0.2,
+        0.30000000000000004,
+        0.4,
+        0.5,
+        0.6000000000000001,
+        0.7000000000000001,
+        0.8,
+        0.9,
+        1,
+        1.1,
+        1.2000000000000002,
+        1.3,
+        1.4000000000000001,
+        1.5,
+        1.6,
+        1.7000000000000002,
+        1.8,
+        1.9000000000000001,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
+      ],
+      "steady_state": null,
+      "time_shift": 0
+    },
+    "population": {
+      "n": 16,
+      "seed": 36,
+      "draws": [
+        {
+          "kind": "lognormal",
+          "name": "FUPTAKE",
+          "s": 0.25,
+          "scale": 1
+        },
+        {
+          "kind": "lognormal",
+          "name": "PVKG",
+          "s": 0.1,
+          "scale": 40
+        },
+        {
+          "kind": "multivariate_normal",
+          "names": [
+            "LIVVOLKG",
+            "LIVBFKG"
+          ],
+          "by": {
+            "knob": "age",
+            "edges": [
+              50
+            ],
+            "tables": [
+              {
+                "mean": [
+                  20,
+                  20
+                ],
+                "covariance": [
+                  [
+                    16,
+                    6
+                  ],
+                  [
+                    6,
+                    25
+                  ]
+                ]
+              },
+              {
+                "mean": [
+                  18,
+                  17
+                ],
+                "covariance": [
+                  [
+                    14,
+                    5
+                  ],
+                  [
+                    5,
+                    20
+                  ]
+                ]
+              }
+            ]
+          },
+          "table": null
+        }
+      ],
+      "measured": [
+        {
+          "name": "LIVVOLKG",
+          "value": "liver_volume / bw",
+          "cv": 0.05
+        }
+      ],
+      "targets": {
+        "f_uptake": "FUPTAKE",
+        "FVli": "LIVVOLKG/1000",
+        "f_bloodflow": "LIVBFKG/(COBW*60*FQh)",
+        "plasma": "PVKG*bw/1000"
+      }
+    },
+    "scan": {
+      "knob": "resection",
+      "values": [
+        0.1,
+        0.5,
+        0.9
+      ]
+    },
+    "scalars": [
+      {
+        "id": "R15",
+        "formula": "at(C, 15) / loglinear_intercept(C, 2, 15)",
+        "unit": null,
+        "label": "R15"
+      },
+      {
+        "id": "pdr",
+        "formula": "-loglinear_slope(C, 2, 15)",
+        "unit": null,
+        "label": "PDR"
+      },
+      {
+        "id": "p",
+        "formula": "1/(1 + exp(-4*(R15 - 0.3)))",
+        "unit": null,
+        "label": "risk"
+      },
+      {
+        "id": "cmax",
+        "formula": "max(C)",
+        "unit": "ng/ml",
+        "label": "peak"
+      }
+    ],
+    "plots": [
+      {
+        "kind": "box",
+        "scalar": "R15",
+        "y_label": "",
+        "y_min": null,
+        "y_max": null
+      },
+      {
+        "kind": "box",
+        "scalar": "p",
+        "y_label": "",
+        "y_min": 0,
+        "y_max": 1
+      },
+      {
+        "kind": "histogram",
+        "draw": "FUPTAKE",
+        "bins": 20,
+        "x_label": ""
+      },
+      {
+        "kind": "histogram",
+        "draw": "LIVVOLKG",
+        "bins": 20,
+        "x_label": ""
+      },
+      {
+        "kind": "histogram",
+        "draw": "LIVBFKG",
+        "bins": 20,
+        "x_label": ""
+      }
+    ],
+    "limits": {
+      "draws": 256,
+      "scalars": 8,
+      "scan_values": 16,
+      "simulations": 4096,
+      "coordinates": 3,
+      "bins": 100,
+      "knobs": 16
+    }
+  },
+  "populationRun": {
+    "contract": "populationresult/1",
+    "spec_hash": "9eba6f0957ae788e626c55eea6d8ebe1a994cea57b9f79a5e271ae100528ddff",
+    "scan": 0.1,
+    "scalars": {
+      "R15": [
+        0.0560094,
+        0.322363,
+        0.058941
+      ],
+      "pdr": [
+        0.192149,
+        0.0754718,
+        0.188748
+      ],
+      "p": [
+        0.273694,
+        0.522348,
+        0.276031
+      ],
+      "cmax": [
+        13489.2,
+        10540.2,
+        13513.5
+      ]
+    },
+    "draws": {
+      "FUPTAKE": [
+        1.47947,
+        1.12089,
+        0.839829
+      ],
+      "PVKG": [
+        37.0667,
+        47.4375,
+        37
+      ],
+      "LIVVOLKG": [
+        20.3053,
+        17.559,
+        23.3789
+      ],
+      "LIVBFKG": [
+        19.7572,
+        15.1588,
+        29.6407
+      ]
+    },
+    "units": {
+      "R15": null,
+      "pdr": "1/min",
+      "p": null,
+      "cmax": "ng/ml"
+    },
+    "provenance": {
+      "model": "population",
+      "panel": "risk",
+      "model_sha256": "50d4830ba837df15615a7f05e09ee64503e6666fe32d9dc2f68b28d5494aecdb",
+      "variant": "population",
+      "engine": "core",
+      "sbmlsim": "0.0.0",
+      "seconds": 0,
+      "created": "2026-01-01T00:00:00+00:00"
+    },
+    "status": {
+      "ok": true,
+      "patients": 16,
+      "failed": []
+    }
   }
 }

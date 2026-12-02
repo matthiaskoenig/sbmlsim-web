@@ -47,6 +47,9 @@ import type {
   PanelDataResponse,
   PanelDataSeries,
   PanelDeclaration,
+  PopulationDeclaration,
+  PopulationRequest,
+  PopulationResponse,
   SimulateRequest,
   SimulateResponse,
 } from './contract'
@@ -947,6 +950,97 @@ function asLiveAnswer(body: unknown): LiveSimulateResponse {
   return body as unknown as LiveSimulateResponse
 }
 
+/**
+ * Read the declaration of a population panel out of a body of `populationpanel/1`.
+ *
+ * @param body the parsed body
+ * @returns the declaration
+ * @throws PanelRequestError of the kind `body` for a body without the texts of its panel, its
+ *   knobs, its simulation, a population of patients and draws, a scan of values, its scalars, its
+ *   plots or its limits
+ */
+function asPopulation(body: unknown): PopulationDeclaration {
+  if (
+    !isObject(body) ||
+    !isObject(body.panel) ||
+    typeof body.panel.id !== 'string' ||
+    typeof body.panel.title !== 'string' ||
+    typeof body.panel.subtitle !== 'string' ||
+    !Array.isArray(body.axes) ||
+    !allIdentified(body.axes) ||
+    !isObject(body.simulation) ||
+    !isObject(body.population) ||
+    typeof body.population.n !== 'number' ||
+    !Array.isArray(body.population.draws) ||
+    !isObject(body.scan) ||
+    typeof body.scan.knob !== 'string' ||
+    !Array.isArray(body.scan.values) ||
+    body.scan.values.length === 0 ||
+    !body.scan.values.every((one) => typeof one === 'number' && Number.isFinite(one)) ||
+    !Array.isArray(body.scalars) ||
+    !allIdentified(body.scalars) ||
+    !Array.isArray(body.plots) ||
+    !body.plots.every(
+      (one) =>
+        isObject(one) &&
+        ((one.kind === 'box' && typeof one.scalar === 'string') ||
+          (one.kind === 'histogram' && typeof one.draw === 'string')),
+    ) ||
+    !isObject(body.limits)
+  ) {
+    throw new PanelRequestError('body')
+  }
+  return body as unknown as PopulationDeclaration
+}
+
+/**
+ * Whether a value is the values of the patients of a run by an id, each an array of numbers and
+ * `null`s.
+ *
+ * @param value the parsed value
+ * @returns whether it is
+ */
+function isPatientValues(value: unknown): boolean {
+  return (
+    isObject(value) &&
+    Object.values(value).every(
+      (one) =>
+        Array.isArray(one) &&
+        one.every((patient) => patient === null || typeof patient === 'number'),
+    )
+  )
+}
+
+/**
+ * Read the answer of a run of a population panel out of a body of `populationresult/1`.
+ *
+ * @param body the parsed body
+ * @returns the answer
+ * @throws PanelRequestError of the kind `body` for a body without its value of the scan, the
+ *   scalars and draws of its patients, their units, a status with the failed patients or a
+ *   provenance
+ */
+function asPopulationAnswer(body: unknown): PopulationResponse {
+  if (
+    !isObject(body) ||
+    typeof body.spec_hash !== 'string' ||
+    typeof body.scan !== 'number' ||
+    !isPatientValues(body.scalars) ||
+    !isPatientValues(body.draws) ||
+    !isObject(body.units) ||
+    !isObject(body.status) ||
+    typeof body.status.patients !== 'number' ||
+    !Array.isArray(body.status.failed) ||
+    !body.status.failed.every((one) => Number.isInteger(one)) ||
+    !isObject(body.provenance) ||
+    typeof body.provenance.engine !== 'string' ||
+    typeof body.provenance.seconds !== 'number'
+  ) {
+    throw new PanelRequestError('body')
+  }
+  return body as unknown as PopulationResponse
+}
+
 function asSeries(body: unknown): PanelDataSeries[] {
   if (!isObject(body) || !Array.isArray(body.series)) {
     throw new PanelRequestError('body')
@@ -1210,14 +1304,65 @@ export class PanelClient {
   }
 
   /**
-   * Get the path of a map panel or a live figure.
+   * Read the declaration of a population panel.
    *
    * @param model the id of the model
-   * @param kind `maps` or `figures`
+   * @param id the id of the population panel
+   * @param signal stops the request
+   * @param variant the variant whose declaration it is, the default one for ''
+   * @returns the declaration, `populationpanel/1`
+   * @throws PanelRequestError for every failure
+   */
+  async population(
+    model: string,
+    id: string,
+    signal?: AbortSignal,
+    variant = '',
+  ): Promise<PopulationDeclaration> {
+    const body = await this.read(
+      `${this.partPath(model, 'populations', id)}${variantQuery(variant)}`,
+      CONTRACTS.population,
+      signal,
+    )
+    return asPopulation(body)
+  }
+
+  /**
+   * Run the patients of a population panel at one value of its scan: a page sends one request per
+   * value of the scan, at most `POPULATION_CONCURRENCY` of `./population` at once.
+   *
+   * @param model the id of the model
+   * @param id the id of the population panel
+   * @param body the values of the knobs, `null` for an optional knob which is unknown, the value
+   *   of the scan and the variant
+   * @param signal stops the request
+   * @returns the scalars and the draws of every patient, `populationresult/1`
+   * @throws PanelRequestError for every failure
+   */
+  async simulatePopulation(
+    model: string,
+    id: string,
+    body: PopulationRequest,
+    signal?: AbortSignal,
+  ): Promise<PopulationResponse> {
+    const answer = await this.read(
+      `${this.partPath(model, 'populations', id)}/simulate`,
+      CONTRACTS.populationResult,
+      signal,
+      body,
+    )
+    return asPopulationAnswer(answer)
+  }
+
+  /**
+   * Get the path of a map panel, a live figure or a population panel.
+   *
+   * @param model the id of the model
+   * @param kind `maps`, `figures` or `populations`
    * @param id the id of the part
    * @returns the path from `/api/` on
    */
-  private partPath(model: string, kind: 'maps' | 'figures', id: string): string {
+  private partPath(model: string, kind: 'maps' | 'figures' | 'populations', id: string): string {
     return `/api/models/${encodeURIComponent(model)}/${kind}/${encodeURIComponent(id)}`
   }
 
@@ -1239,7 +1384,7 @@ export class PanelClient {
     path: string,
     contract: string,
     signal: AbortSignal | undefined,
-    body?: SimulateRequest,
+    body?: SimulateRequest | PopulationRequest,
   ): Promise<unknown> {
     return this.fetchJson(
       join(this.endpoint, path),
@@ -1268,7 +1413,7 @@ export class PanelClient {
     url: string,
     contract: string,
     signal: AbortSignal | undefined,
-    body?: SimulateRequest,
+    body?: SimulateRequest | PopulationRequest,
     local: string | null = null,
   ): Promise<unknown> {
     for (let attempt = 1; ; attempt += 1) {
@@ -1313,7 +1458,7 @@ export class PanelClient {
     url: string,
     contract: string,
     signal: AbortSignal | undefined,
-    body?: SimulateRequest,
+    body?: SimulateRequest | PopulationRequest,
     local: string | null = null,
   ): Promise<unknown> {
     const controller = new AbortController()

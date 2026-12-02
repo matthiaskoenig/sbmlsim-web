@@ -1,12 +1,16 @@
 # Contracts
 
-The elements read three versioned JSON contracts and nothing else. `src/contract.ts` of the library is the only place which knows the shape of a payload, and the service of sbmlsim writes them ([The contracts](https://matthiaskoenig.github.io/sbmlsim/serve/#the-contracts) of its documentation).
+The elements read seven versioned JSON contracts and nothing else. `src/contract.ts` of the library is the only place which knows the shape of a payload, and the service of sbmlsim writes them ([The contracts](https://matthiaskoenig.github.io/sbmlsim/serve/#the-contracts) of its documentation).
 
-| contract      | payloads                                                                                     |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `panel/2`     | the declaration of a panel (`PanelDeclaration`) and the answer of a run (`SimulateResponse`) |
-| `paneldata/1` | the study data drawn under its curves (`PanelDataResponse`)                                  |
-| `app/1`       | the pages of the panels of a model (`AppDeclaration`)                                        |
+| contract             | payloads                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `panel/2`            | the declaration of a panel (`PanelDeclaration`) and the answer of a run (`SimulateResponse`)          |
+| `paneldata/1`        | the study data drawn under its curves (`PanelDataResponse`)                                           |
+| `app/1`              | the pages of the panels of a model (`AppDeclaration`)                                                 |
+| `mappanel/1`         | the declaration of a map panel (`MapDeclaration`)                                                     |
+| `livefigure/2`       | the declaration of a live figure (`LiveDeclaration`) and the answer of a run (`LiveSimulateResponse`) |
+| `populationpanel/1`  | the declaration of a population panel (`PopulationDeclaration`)                                       |
+| `populationresult/1` | the answer of a run of its patients at one value of its scan (`PopulationResponse`)                   |
 
 ## What a reader may rely on
 
@@ -80,7 +84,7 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 
 Since sbmlsim 0.62 a page may carry `scan`, the knobs a reader may scan on it, each the `knob` (a knob of `shared` of the page), its `values` (in the unit of the knob and in the order their curves are coloured; the service resolves the stops of the knob or a count of points over its range into them) and `on` (true for the scan the page opens with, absent otherwise); a page without a scan carries no `scan`.
 
-`shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app. Since sbmlsim 0.60 a head carries the `kind` of its part, `panel`, `map` or `figure`, which decides the element the shell places (a head without one is a panel), and the figure of the app carries `knobs` (the ids of the knobs a region opens, by the key of the region) and `values` (the knob whose value is printed beside a region).
+`shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app. Since sbmlsim 0.60 a head carries the `kind` of its part, `panel`, `map`, `figure` or `population`, which decides the element the shell places (a head without one is a panel), and the figure of the app carries `knobs` (the ids of the knobs a region opens, by the key of the region) and `values` (the knob whose value is printed beside a region).
 
 ## `mappanel/1`
 

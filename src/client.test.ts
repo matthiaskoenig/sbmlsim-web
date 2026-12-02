@@ -18,10 +18,13 @@ import type {
   LiveDeclaration,
   MapDeclaration,
   PanelDeclaration,
+  PopulationDeclaration,
+  PopulationResponse,
   SimulateResponse,
 } from './contract'
 import liveFixture from './fixtures/livefigure.json'
 import mapFixture from './fixtures/mappanel.json'
+import populationFixture from './fixtures/populationpanel.json'
 
 // Every id below is a neutral one: a model, a panel, a knob, a curve and a
 // series are data of a payload and never of this library.
@@ -1140,6 +1143,96 @@ describe('the map panels and live figures of an endpoint', () => {
     expect(await kindOf(client.live('modelA', 'flow_figure'))).toBe('body')
     serve(() => Promise.resolve(json({ contract: 'livefigure/2', spec_hash: 'x' })))
     expect(await kindOf(client.simulateLive('modelA', 'flow_figure', {}))).toBe('body')
+  })
+})
+
+describe('the population panels of an endpoint', () => {
+  const DECLARATION = populationFixture.declaration as unknown as PopulationDeclaration
+  const [ANSWER] = populationFixture.answers as unknown as PopulationResponse[]
+
+  it('reads a population panel and runs it off the routes of its ids', async () => {
+    const seen: { url: string; method: string; body: unknown }[] = []
+    serve((url, init) => {
+      seen.push({
+        url,
+        method: init?.method ?? 'GET',
+        body: typeof init?.body === 'string' ? JSON.parse(init.body) : null,
+      })
+      return Promise.resolve(json(url.endsWith('/simulate') ? ANSWER : DECLARATION))
+    })
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    const declared = await client.population('modelA', 'risk', undefined, 'male')
+    expect(declared.scan).toEqual({ knob: 'resection', values: [0.1, 0.5, 0.9] })
+    expect(declared.axes.filter((one) => one.optional === true).map((one) => one.id)).toEqual([
+      'liver_volume',
+    ])
+    const body = { values: { bw: 75, age: 50, liver_volume: null }, scan: 0.1 }
+    const answer = await client.simulatePopulation('modelA', 'risk', body)
+    expect(answer.status).toEqual({ ok: true, patients: 16, failed: [] })
+    expect(answer.scalars.R15).toHaveLength(16)
+    // an optional knob which is unknown goes over the wire as null and is not left out
+    expect(seen).toEqual([
+      {
+        url: `${ENDPOINT}/api/models/modelA/populations/risk?variant=male`,
+        method: 'GET',
+        body: null,
+      },
+      { url: `${ENDPOINT}/api/models/modelA/populations/risk/simulate`, method: 'POST', body },
+    ])
+  })
+
+  it('refuses another version of either contract, naming both', async () => {
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    serve(() => Promise.resolve(json({ ...DECLARATION, contract: 'populationpanel/2' })))
+    expect(await kindOf(client.population('modelA', 'risk'))).toBe('contract')
+    // an answer of a run is of the contract of the result and not of the declaration
+    serve(() => Promise.resolve(json({ ...ANSWER, contract: 'populationpanel/1' })))
+    try {
+      await client.simulatePopulation('modelA', 'risk', { scan: 0.1 })
+      throw new Error('the request did not fail')
+    } catch (error) {
+      expect(error).toBeInstanceOf(PanelRequestError)
+      expect((error as PanelRequestError).kind).toBe('contract')
+      expect(String((error as PanelRequestError).cause)).toMatch(
+        /populationpanel\/1.*populationresult\/1/,
+      )
+    }
+  })
+
+  it('refuses a declaration or an answer which is not the one of its route', async () => {
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    for (const broken of [
+      { ...DECLARATION, scan: { knob: 'resection', values: [] } },
+      { ...DECLARATION, plots: [{ kind: 'violin', scalar: 'R15' }] },
+      { ...DECLARATION, population: { ...DECLARATION.population, draws: null } },
+    ]) {
+      serve(() => Promise.resolve(json(broken)))
+      expect(await kindOf(client.population('modelA', 'risk')), JSON.stringify(broken)).toBe('body')
+    }
+    for (const broken of [
+      { ...ANSWER, scalars: { R15: ['NaN'] } },
+      { ...ANSWER, status: { ok: false, patients: 16 } },
+      { ...ANSWER, scan: null },
+    ]) {
+      serve(() => Promise.resolve(json(broken)))
+      expect(
+        await kindOf(client.simulatePopulation('modelA', 'risk', { scan: 0.1 })),
+        JSON.stringify(broken),
+      ).toBe('body')
+    }
+  })
+
+  it('keeps the reason the endpoint refuses a run with', async () => {
+    const reason = "The knob 'bw' of the population panel 'risk' is not optional."
+    serve(() => Promise.resolve(json({ detail: reason }, 422)))
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    try {
+      await client.simulatePopulation('modelA', 'risk', { values: { bw: null }, scan: 0.1 })
+      throw new Error('the request did not fail')
+    } catch (error) {
+      expect((error as PanelRequestError).kind).toBe('http')
+      expect((error as PanelRequestError).reason).toBe(reason)
+    }
   })
 })
 

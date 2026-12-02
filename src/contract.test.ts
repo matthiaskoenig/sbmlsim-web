@@ -4,13 +4,16 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelClient } from './client'
 
-import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
+import { CONTRACTS, ContractError, checkContract, isBinding, kindOf } from './contract'
 import type {
   AppDeclaration,
   AppFigure,
   LinearConversion,
   PanelDataResponse,
   PanelDeclaration,
+  PopulationDeclaration,
+  PopulationRequest,
+  PopulationResponse,
   SimulateRequest,
   SimulateResponse,
 } from './contract'
@@ -210,6 +213,134 @@ const app: AppDeclaration = {
   information_figure: null,
 }
 
+const population: PopulationDeclaration = {
+  contract: 'populationpanel/1',
+  panel: { id: 'populationA', title: 'Population A', subtitle: 'what population A answers' },
+  axes: [
+    {
+      id: 'knobA',
+      label: 'knob A',
+      target: 'targetA',
+      unit: 'kg',
+      kind: 'range',
+      min: 30,
+      max: 140,
+      steps: 5,
+      choices: [],
+      default: 75,
+    },
+    {
+      id: 'knobB',
+      label: 'knob B',
+      target: null,
+      unit: 'ml',
+      kind: 'range',
+      min: 500,
+      max: 3000,
+      steps: 5,
+      choices: [],
+      default: 1500,
+      optional: true,
+    },
+  ],
+  simulation: {
+    variant: null,
+    start: 0,
+    end: 15,
+    points: 200,
+    x_unit: null,
+    preinit: {},
+    derived: {},
+    dosing: [],
+    uncertainty: null,
+    changes: [],
+    output: 'times',
+    times: [0, 2, 15],
+    steady_state: null,
+    time_shift: 0,
+  },
+  population: {
+    n: 16,
+    seed: 36,
+    draws: [
+      { kind: 'lognormal', name: 'drawA', s: 0.25, scale: 1 },
+      { kind: 'normal', name: 'drawB', mean: 'knobA / 2', sd: 1 },
+      {
+        kind: 'multivariate_normal',
+        names: ['drawC', 'drawD'],
+        by: {
+          knob: 'knobA',
+          edges: [50],
+          tables: [
+            {
+              mean: [20, 20],
+              covariance: [
+                [16, 6],
+                [6, 25],
+              ],
+            },
+            {
+              mean: [18, 17],
+              covariance: [
+                [14, 5],
+                [5, 20],
+              ],
+            },
+          ],
+        },
+        table: null,
+      },
+    ],
+    measured: [{ name: 'drawC', value: 'knobB / knobA', cv: 0.05 }],
+    targets: { targetB: 'drawA', targetC: 'drawC / 1000' },
+  },
+  scan: { knob: 'knobA', values: [40, 75, 110] },
+  scalars: [
+    { id: 'scalarA', formula: 'max(curveA)', unit: 'ng/ml', label: 'scalar A' },
+    { id: 'scalarB', formula: '1 / scalarA', unit: null, label: null },
+  ],
+  plots: [
+    { kind: 'box', scalar: 'scalarA', y_label: '', y_min: null, y_max: null },
+    { kind: 'histogram', draw: 'drawA', bins: 20, x_label: '' },
+  ],
+  limits: {
+    draws: 256,
+    scalars: 8,
+    scan_values: 16,
+    simulations: 4096,
+    coordinates: 3,
+    bins: 100,
+    knobs: 16,
+  },
+}
+
+const populationRequest: PopulationRequest = {
+  values: { knobB: null },
+  scan: 40,
+  variant: 'default',
+}
+
+const populationAnswer: PopulationResponse = {
+  contract: 'populationresult/1',
+  spec_hash: 'c'.repeat(64),
+  scan: 40,
+  // the second patient failed; the third integrated and its second scalar is undefined
+  scalars: { scalarA: [1.5, null, 0], scalarB: [0.5, null, null] },
+  draws: { drawA: [1.1, null, 0.9] },
+  units: { scalarA: 'ng/ml', scalarB: null },
+  provenance: {
+    model: 'modelA',
+    panel: 'populationA',
+    model_sha256: 'b'.repeat(64),
+    variant: 'default',
+    engine: 'core',
+    sbmlsim: '0.0.0',
+    seconds: 0.01,
+    created: '2026-12-02T00:00:00+00:00',
+  },
+  status: { ok: false, patients: 3, failed: [1] },
+}
+
 const figure: AppFigure = {
   svg: '<svg/>',
   title: 'The model',
@@ -227,7 +358,35 @@ describe('the contracts', () => {
       app: 'app/1',
       map: 'mappanel/1',
       live: 'livefigure/2',
+      population: 'populationpanel/1',
+      populationResult: 'populationresult/1',
     })
+  })
+
+  it('reads a population as a part of its own kind', () => {
+    expect(kindOf({ id: 'a', title: 'A', subtitle: '', kind: 'population' })).toBe('population')
+    expect(kindOf({ id: 'a', title: 'A', subtitle: '', kind: 'map' })).toBe('map')
+    expect(kindOf(undefined)).toBe('panel')
+  })
+
+  it('refuses a population of another version, naming both', () => {
+    expect(() => {
+      checkContract(population, CONTRACTS.population)
+      checkContract(populationAnswer, CONTRACTS.populationResult)
+    }).not.toThrow()
+    expect(() => {
+      checkContract({ contract: 'populationpanel/2' }, CONTRACTS.population)
+    }).toThrow(/populationpanel\/2.*populationpanel\/1/)
+    expect(() => {
+      checkContract(population, CONTRACTS.populationResult)
+    }).toThrow(/populationpanel\/1.*populationresult\/1/)
+    expect(() => {
+      checkContract(
+        { ...populationAnswer, contract: 'populationresult/0' },
+        CONTRACTS.populationResult,
+      )
+    }).toThrow(ContractError)
+    expect(populationRequest.values).toEqual({ knobB: null })
   })
 
   it('types the bodies of an endpoint', () => {
@@ -391,11 +550,15 @@ describe('checkContract', () => {
  * The payloads of a live endpoint, `src/fixtures/contract.json`, which
  * `e2e/contract.spec.ts` compares with what the endpoint of the end to end
  * tests serves of `examples.panels.hctz` of sbmlsim: the app, a declaration
- * with study data, its data and a run of it.
+ * with study data, its data and a run of it; and of `examples.panels.population`
+ * the declaration of a population panel and a run of its patients.
  */
 const served = JSON.parse(
   readFileSync(new URL('./fixtures/contract.json', import.meta.url), 'utf8'),
-) as Record<'app' | 'panel' | 'data' | 'run', Record<string, unknown>>
+) as Record<
+  'app' | 'panel' | 'data' | 'run' | 'population' | 'populationRun',
+  Record<string, unknown>
+>
 
 describe('the payloads of the service', () => {
   afterEach(() => {
@@ -406,13 +569,17 @@ describe('the payloads of the service', () => {
   function client(): PanelClient {
     vi.stubGlobal('fetch', (url: string) => {
       const path = url.split('?')[0] ?? ''
-      const body = path.endsWith('/app')
-        ? served.app
-        : path.endsWith('/simulate')
-          ? served.run
-          : path.endsWith('/data')
-            ? served.data
-            : served.panel
+      const body = path.includes('/populations/')
+        ? path.endsWith('/simulate')
+          ? served.populationRun
+          : served.population
+        : path.endsWith('/app')
+          ? served.app
+          : path.endsWith('/simulate')
+            ? served.run
+            : path.endsWith('/data')
+              ? served.data
+              : served.panel
       return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(body) })
     })
     return new PanelClient('https://endpoint.example.org')
@@ -431,6 +598,40 @@ describe('the payloads of the service', () => {
     expect(panel.data.length).toBeGreaterThan(0)
     expect(data.length).toBeGreaterThan(0)
     expect(run.dims.length).toBe(1)
+  })
+
+  it('read the population payloads through the client', async () => {
+    const reader = client()
+    const declared = await reader.population('population', 'risk')
+    expect(declared.scan.values.length).toBeGreaterThan(0)
+    expect(declared.axes.some((one) => one.optional === true)).toBe(true)
+    // a knob which is not optional carries no `optional`, as on every panel before populations
+    expect(declared.axes.filter((one) => 'optional' in one).every((one) => one.optional)).toBe(true)
+    const run = await reader.simulatePopulation('population', 'risk', {
+      scan: declared.scan.values[0] ?? 0,
+    })
+    expect(Object.keys(run.scalars)).toEqual(declared.scalars.map((one) => one.id))
+    expect(run.status.failed).toEqual([])
+    const keys = (value: unknown): string[] => Object.keys(value as object).sort()
+    expect(keys(served.population)).toEqual(keys(population))
+    expect(keys(served.population.panel)).toEqual(keys(population.panel))
+    expect(keys(served.population.population)).toEqual(keys(population.population))
+    expect(keys(served.population.scan)).toEqual(keys(population.scan))
+    expect(keys(served.population.limits)).toEqual(keys(population.limits))
+    expect(keys(served.population.simulation)).toEqual(keys(population.simulation))
+    expect(keys((served.population.scalars as unknown[])[0])).toEqual(keys(population.scalars[0]))
+    for (const plot of served.population.plots as { kind: string }[]) {
+      const declaredPlot = population.plots.find((one) => one.kind === plot.kind)
+      expect(keys(plot)).toEqual(keys(declaredPlot))
+    }
+    const draws = (served.population.population as { draws: { kind: string }[] }).draws
+    for (const draw of draws) {
+      const typed = population.population.draws.find((one) => one.kind === draw.kind)
+      expect(keys(draw)).toEqual(keys(typed))
+    }
+    expect(keys(served.populationRun)).toEqual(keys(populationAnswer))
+    expect(keys(served.populationRun.status)).toEqual(keys(populationAnswer.status))
+    expect(keys(served.populationRun.provenance)).toEqual(keys(populationAnswer.provenance))
   })
 
   it('types the conversion of a curve as the service writes it', () => {
