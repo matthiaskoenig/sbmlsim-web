@@ -1051,7 +1051,12 @@ export function isBinding(binding: unknown): binding is LiveBinding {
     return false
   }
   if (typeof one.simulation === 'string') {
-    return (one.points ?? null) === null && (one.at ?? null) === null
+    return (
+      (one.points === undefined ||
+        one.points === null ||
+        (Array.isArray(one.points) && one.points.length === 0)) &&
+      (one.at ?? null) === null
+    )
   }
   return (
     one.simulation === null &&
