@@ -172,6 +172,8 @@ export interface PanelCurve {
   unit: string | null
   /** The scale its axis is drawn on. */
   scale: CurveScale
+  /** The factor its values are converted by from the unit of the model, `null` for none. */
+  conversion?: string | number | null
 }
 
 /** The declaration of the study data drawn under a curve of a panel. */
@@ -301,6 +303,23 @@ export interface PanelSimulation {
   output?: 'grid' | 'times' | 'steps'
   /** The output times of a simulation of the output `times`, in the unit of the time of the model. */
   times?: number[]
+  /**
+   * The steady state the simulation starts from, which the endpoint computes for every point;
+   * `null` or absent for a simulation which starts from its initial state.
+   */
+  steady_state?: PanelSteadyState | null
+  /** The shift added to the time of the result, in the time unit of the model; 0 where absent. */
+  time_shift?: number
+}
+
+/** The steady state a simulation of a panel starts from. */
+export interface PanelSteadyState {
+  /** The absolute tolerance of its criterion. */
+  absolute_tolerance: number
+  /** The relative tolerance of its criterion. */
+  relative_tolerance: number
+  /** The longest time the model is integrated towards it, in the time unit of the model. */
+  max_time: number
 }
 
 /** A timed change of a simulation: its target set to its value at its time, in the units of the model. */

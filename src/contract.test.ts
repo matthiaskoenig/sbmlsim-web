@@ -65,8 +65,8 @@ const declaration: PanelDeclaration = {
     },
   ],
   curves: [
-    { id: '[curveA]', label: 'curve A', unit: 'uM', scale: 'linear' },
-    { id: 'curveB', label: 'curve B', unit: 'umol', scale: 'linear' },
+    { id: '[curveA]', label: 'curve A', unit: 'uM', scale: 'linear', conversion: null },
+    { id: 'curveB', label: 'curve B', unit: 'umol', scale: 'linear', conversion: null },
   ],
   data: [
     {
@@ -92,6 +92,12 @@ const declaration: PanelDeclaration = {
     derived: {},
     dosing: [],
     uncertainty: null,
+    start: 0,
+    changes: [],
+    output: 'grid',
+    times: [],
+    steady_state: null,
+    time_shift: 0,
   },
   limits: { end: 10000.0, points: 2000, knobs: 8, grid: 64, curves: 16 },
 }
