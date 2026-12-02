@@ -1225,7 +1225,14 @@ export interface PopulationLimits {
   knobs: number
 }
 
-/** The declaration of a population panel, the payload `populationpanel/1`. */
+/**
+ * The declaration of a population panel, the payload `populationpanel/1`.
+ *
+ * Every value of the scan is simulated with the same patients: their scores are fixed by the seed,
+ * so their draws are the same at every value of the scan as long as no distribution reads the knob
+ * of the scan (a parameter of a draw or the knob of a lookup), which the histograms of a renderer
+ * assume when they show the draws of one answered value.
+ */
 export interface PopulationDeclaration {
   /** The version of the payload, `CONTRACTS.population`. */
   contract: string

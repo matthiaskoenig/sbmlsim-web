@@ -5,10 +5,12 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { loadPlot } from 'sbmlsim-core/plot'
 import { boxStats, histogram } from 'sbmlsim-core/summary'
 
+import { PanelRequestError } from './client'
 import type { PanelAxis, PopulationDeclaration, PopulationResponse } from './contract'
 import fixture from './fixtures/populationpanel.json'
 import { NARROW } from './map'
 import {
+  COUNT_LABEL,
   DARK_COLORS,
   LIGHT_COLORS,
   NO_SUMMARIES,
@@ -20,7 +22,7 @@ import {
   requestValues,
   runQueue,
 } from './population'
-import type { PopulationState } from './population'
+import type { PopulationSlot, PopulationState, QueueSlot } from './population'
 import type { Plot, Renderer } from './renderer'
 
 // The declaration and the answers are the ones the service of sbmlsim gives for the toy population
@@ -48,9 +50,23 @@ function summaries(): Renderer {
   }
 }
 
+/** The slot of an answer, `null` for a value which has not answered. */
+function slotOf(answer: PopulationResponse | null | undefined): PopulationSlot | null {
+  return answer === null || answer === undefined ? null : { kind: 'answer', answer }
+}
+
 /** The state of the panel with the answers of some of its scan values. */
-function state(answers: (PopulationResponse | null)[], width = 720): PopulationState {
-  return { declaration: DECLARATION, answers, width }
+function state(
+  answers: (PopulationResponse | PopulationSlot | null)[],
+  width = 720,
+): PopulationState {
+  const slots = answers.map((one) => (one !== null && 'kind' in one ? one : slotOf(one)))
+  return { declaration: DECLARATION, slots, width }
+}
+
+/** Wait for every pending promise and timer of a test. */
+function settle(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 /** The plots of a spec. */
@@ -93,8 +109,8 @@ describe('the queue of the requests of a population', () => {
       },
       POPULATION_CONCURRENCY,
       undefined,
-      (answer, value) => {
-        expect(answer).toBe(value * 2)
+      (slot, value) => {
+        expect(slot).toEqual({ kind: 'answer', answer: value * 2 })
         answered.push(value)
       },
     )
@@ -120,7 +136,7 @@ describe('the queue of the requests of a population', () => {
       },
       2,
       controller.signal,
-      (answer) => answered.push(answer),
+      (_, value) => answered.push(value),
     )
     await Promise.resolve()
     controller.abort()
@@ -130,18 +146,96 @@ describe('the queue of the requests of a population', () => {
     expect(answered).toEqual([])
   })
 
-  it('ends in the first failure, starting no request after it', async () => {
-    const started: number[] = []
-    const queue = runQueue(
-      [1, 2, 3, 4],
-      (value) => {
-        started.push(value)
-        return value === 1 ? Promise.reject(new Error('refused')) : Promise.resolve(value)
+  it('one failing request among four marks its slot with its reason, the others draw', async () => {
+    const drawn = new Map<number, QueueSlot<PopulationResponse>>()
+    let release: () => void = () => undefined
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const reason = 'The value 0.5 of the scan of the knob resection is refused.'
+    const values = [0.1, 0.5, 0.9, 0.7]
+    const slots = runQueue(
+      values,
+      async (value, index) => {
+        if (value === 0.5) {
+          throw new PanelRequestError('http', undefined, reason)
+        }
+        // the answers after the failure arrive later, and still draw
+        await gate
+        return ANSWERS[index % ANSWERS.length] ?? Promise.reject(new Error('no answer'))
       },
+      POPULATION_CONCURRENCY,
+      undefined,
+      (slot, value) => drawn.set(value, slot),
+    )
+    await settle()
+    expect([...drawn.keys()]).toEqual([0.5])
+    release()
+    const settled = await slots
+    expect(settled.map((one) => one?.kind)).toEqual(['answer', 'failure', 'answer', 'answer'])
+    expect(settled[1]).toEqual({ kind: 'failure', failure: 'http', reason })
+    expect(drawn.get(0.5)).toEqual(settled[1])
+    expect([...drawn.keys()].sort()).toEqual([0.1, 0.5, 0.7, 0.9])
+    // the spec draws the three answered values and leaves the failed slot empty
+    const declaration = { ...DECLARATION, scan: { knob: 'resection', values } }
+    const spec = populationSpec({ declaration, slots: settled, width: 720 }, summaries())
+    expect(elementsOf(spec, 0)[0]?.positions).toEqual([0.1, 0.9, 0.7])
+    expect(populationProgress(settled)).toMatchObject({
+      answered: 3,
+      refused: 1,
+      total: 4,
+      reasons: [reason],
+    })
+  })
+
+  it('a knob change mid-flight draws nothing of the old state', async () => {
+    const drawn: { state: string; value: number }[] = []
+    const releases: (() => void)[] = []
+    const run = (state: string) => (value: number) =>
+      new Promise<string>((resolve) => {
+        releases.push(() => {
+          resolve(`${state}:${String(value)}`)
+        })
+      })
+    const old = new AbortController()
+    const first = runQueue([1, 2, 3], run('old'), POPULATION_CONCURRENCY, old.signal, (_, value) =>
+      drawn.push({ state: 'old', value }),
+    )
+    await settle()
+    // the knob moves: the state of before is stopped and the new one starts
+    old.abort()
+    const current = new AbortController()
+    const second = runQueue(
+      [1, 2, 3],
+      run('new'),
+      POPULATION_CONCURRENCY,
+      current.signal,
+      (_, value) => drawn.push({ state: 'new', value }),
+    )
+    await settle()
+    // the answers of both states arrive, the old ones last
+    for (const release of [...releases].reverse()) {
+      release()
+    }
+    await expect(first).rejects.toBeDefined()
+    const slots = await second
+    expect(drawn.every((one) => one.state === 'new')).toBe(true)
+    expect(drawn.map((one) => one.value).sort()).toEqual([1, 2, 3])
+    expect(slots.map((one) => (one?.kind === 'answer' ? one.answer : null))).toEqual([
+      'new:1',
+      'new:2',
+      'new:3',
+    ])
+  })
+
+  it('takes a request which ends as aborted for a stop and not a failure', async () => {
+    const slots = await runQueue(
+      [1, 2],
+      (value) =>
+        value === 1 ? Promise.reject(new PanelRequestError('aborted')) : Promise.resolve(value),
       1,
     )
-    await expect(queue).rejects.toThrow('refused')
-    expect(started).toEqual([1])
+    expect(slots).toEqual([null, { kind: 'answer', answer: 2 }])
   })
 })
 
@@ -265,17 +359,21 @@ describe('the drawing of a population', () => {
       boxStats(first.scalars.R15 ?? []),
       boxStats((third.scalars.R15 ?? []).slice(1)),
     ])
-    expect(populationProgress([first, failed, undefinedOne])).toEqual({
+    expect(populationProgress([first, failed, undefinedOne].map(slotOf))).toEqual({
       answered: 3,
+      refused: 0,
       total: 3,
       patients: 3 * patients,
       failed: patients,
+      reasons: [],
     })
-    expect(populationProgress([null, failed, null])).toEqual({
+    expect(populationProgress([null, failed, null].map(slotOf))).toEqual({
       answered: 1,
+      refused: 0,
       total: 3,
       patients,
       failed: patients,
+      reasons: [],
     })
     expect(plot.render(spec)).toContain('<svg')
   })
@@ -313,6 +411,45 @@ describe('the drawing of a population', () => {
       edge_color: DARK_COLORS.canvas,
     })
     expect(DARK_COLORS).not.toEqual(LIGHT_COLORS)
+  })
+
+  it('lays a scan over decades out in equal slots', () => {
+    const declaration = { ...DECLARATION, scan: { knob: 'resection', values: [0.5, 0.05, 0.005] } }
+    const slots = [slotOf(ANSWERS[0]), null, slotOf(ANSWERS[2])]
+    const spec = populationSpec({ declaration, slots, width: 720 }, summaries())
+    expect(plotsOf(spec)[0]?.x).toMatchObject({
+      scale: 'category',
+      categories: ['0.005', '0.05', '0.5'],
+    })
+    // the slots are the values in increasing order, whatever the order of the scan
+    expect(elementsOf(spec, 0)[0]).toMatchObject({ positions: [2, 0], width: 0.5 })
+    expect(plot.render(spec)).toContain('<svg')
+    // a scan within a decade keeps its linear axis
+    expect(plotsOf(populationSpec(state(ANSWERS), summaries()))[0]?.x).not.toHaveProperty('scale')
+  })
+
+  it('names the counts of a histogram as the page asks', () => {
+    expect(plotsOf(populationSpec(state(ANSWERS), summaries()))[2]?.y).toEqual({
+      label: COUNT_LABEL,
+    })
+    const named = populationSpec({ ...state(ANSWERS), countLabel: 'Patienten' }, summaries())
+    expect(plotsOf(named)[2]?.y).toEqual({ label: 'Patienten' })
+  })
+
+  it('reports a refusal of every value once', () => {
+    const refusal: PopulationSlot = { kind: 'failure', failure: 'http', reason: 'bad knob' }
+    const silent: PopulationSlot = { kind: 'failure', failure: 'network', reason: null }
+    const spec = populationSpec(state([refusal, refusal, silent]), summaries())
+    expect(elementsOf(spec, 0)).toEqual([])
+    expect(elementsOf(spec, 2)).toEqual([])
+    expect(populationProgress([refusal, refusal, silent])).toEqual({
+      answered: 0,
+      refused: 3,
+      total: 3,
+      patients: 0,
+      failed: 0,
+      reasons: ['bad knob'],
+    })
   })
 
   it('refuses a renderer registered without the summaries', () => {

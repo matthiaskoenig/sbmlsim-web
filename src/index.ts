@@ -149,6 +149,7 @@ export type { MapRun, MapState, ZoneState } from './map'
 export { PICK_EVENT, registerRenderer } from './renderer'
 export type { BoxStats, FigureHandle, Plot, Renderer } from './renderer'
 export {
+  COUNT_LABEL,
   DARK_COLORS,
   LIGHT_COLORS,
   NO_SUMMARIES,
@@ -161,7 +162,13 @@ export {
   requestValues,
   runQueue,
 } from './population'
-export type { PopulationColors, PopulationProgress, PopulationState } from './population'
+export type {
+  PopulationColors,
+  PopulationProgress,
+  PopulationSlot,
+  PopulationState,
+  QueueSlot,
+} from './population'
 export type { DrawnBand, DrawnFigure } from './interpolate'
 export { canvasMeasure, fontOf } from './measure'
 export type { FigureFont } from './measure'

@@ -16,10 +16,17 @@ import type { APIRequestContext } from '@playwright/test'
 //
 // What changes from run to run and from machine to machine is fixed or cut:
 // the time and the seconds of a run and the version of sbmlsim, and the values
-// of the arrays of a run, of which the first three are kept, to six digits.
+// of the arrays of a run, of which the first three are kept, to six digits (of
+// a run of a population every patient, to six digits).
 
 /** The fixture, relative to this file. */
 const FIXTURE = new URL('../src/fixtures/contract.json', import.meta.url)
+/**
+ * The fixture of the population panel the unit tests draw (`src/population.test.ts`): its
+ * declaration and the whole answers of every value of its scan, which the second test below reads
+ * again and compares, or writes with `UPDATE_CONTRACT_FIXTURE=1`.
+ */
+const POPULATION_FIXTURE = new URL('../src/fixtures/populationpanel.json', import.meta.url)
 /** The model and the panel the fixture is of. */
 const MODEL = 'hctz'
 const PANEL = 'renal_urine'
@@ -58,9 +65,31 @@ function pinned(provenance: unknown): Record<string, unknown> {
   }
 }
 
+/**
+ * The body of a run of a population at one value of its scan: every knob but the knob of the scan
+ * at its default, an optional knob unknown (`null`).
+ */
+function populationBody(population: Record<string, unknown>, value: number): unknown {
+  const scan = population.scan as { knob: string }
+  const knobs = (population.axes as (Knob & { optional?: boolean })[]).filter(
+    (one) => one.id !== scan.knob,
+  )
+  return {
+    values: Object.fromEntries(
+      knobs.map((one) => [one.id, one.optional === true ? null : one.default]),
+    ),
+    scan: value,
+  }
+}
+
+/** Round the values of an array of numbers to six digits. */
+function rounded(values: (number | null)[]): (number | null)[] {
+  return values.map((one) => (one === null ? null : Number(one.toPrecision(6))))
+}
+
 /** Keep the first values of an array of numbers, to six digits. */
 function cut(values: (number | null)[]): (number | null)[] {
-  return values.slice(0, KEPT).map((one) => (one === null ? null : Number(one.toPrecision(6))))
+  return rounded(values.slice(0, KEPT))
 }
 
 test('the payloads of the endpoint are the ones of the contract fixture', async ({ request }) => {
@@ -86,20 +115,17 @@ test('the payloads of the endpoint are the ones of the contract fixture', async 
   // first value of its scan, whose knob takes no value
   const populationPath = `/api/models/${POPULATION_MODEL}/populations/${POPULATION}`
   const population = await read(request, populationPath)
-  const scan = population.scan as { knob: string; values: number[] }
-  const knobs = (population.axes as (Knob & { optional?: boolean })[]).filter(
-    (one) => one.id !== scan.knob,
+  const scan = population.scan as { values: number[] }
+  const populationRun = await read(
+    request,
+    `${populationPath}/simulate`,
+    populationBody(population, scan.values[0] ?? Number.NaN),
   )
-  const populationRun = await read(request, `${populationPath}/simulate`, {
-    values: Object.fromEntries(
-      knobs.map((one) => [one.id, one.optional === true ? null : one.default]),
-    ),
-    scan: scan.values[0],
-  })
   for (const field of ['scalars', 'draws'] as const) {
     populationRun[field] = Object.fromEntries(
       Object.entries(populationRun[field] as Record<string, (number | null)[]>).map(
-        ([id, values]) => [id, cut(values)],
+        // every patient, which the client checks against the patients of the status
+        ([id, values]) => [id, rounded(values)],
       ),
     )
   }
@@ -116,4 +142,22 @@ test('the payloads of the endpoint are the ones of the contract fixture', async 
     writeFileSync(FIXTURE, `${JSON.stringify(served, null, 2)}\n`)
   }
   expect(served).toEqual(JSON.parse(readFileSync(FIXTURE, 'utf8')))
+})
+
+test('the population panel of the unit tests is the one the endpoint serves', async ({
+  request,
+}) => {
+  const path = `/api/models/${POPULATION_MODEL}/populations/${POPULATION}`
+  const declaration = await read(request, path)
+  const answers = []
+  for (const value of (declaration.scan as { values: number[] }).values) {
+    const answer = await read(request, `${path}/simulate`, populationBody(declaration, value))
+    answer.provenance = pinned(answer.provenance)
+    answers.push(answer)
+  }
+  const served = { declaration, answers }
+  if (process.env.UPDATE_CONTRACT_FIXTURE === '1') {
+    writeFileSync(POPULATION_FIXTURE, `${JSON.stringify(served, null, 2)}\n`)
+  }
+  expect(served).toEqual(JSON.parse(readFileSync(POPULATION_FIXTURE, 'utf8')))
 })

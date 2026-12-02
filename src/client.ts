@@ -994,18 +994,20 @@ function asPopulation(body: unknown): PopulationDeclaration {
 }
 
 /**
- * Whether a value is the values of the patients of a run by an id, each an array of numbers and
- * `null`s.
+ * Whether a value is the values of the patients of a run by an id, each an array of a number or
+ * `null` per patient.
  *
  * @param value the parsed value
+ * @param patients the patients of the run
  * @returns whether it is
  */
-function isPatientValues(value: unknown): boolean {
+function isPatientValues(value: unknown, patients: number): boolean {
   return (
     isObject(value) &&
     Object.values(value).every(
       (one) =>
         Array.isArray(one) &&
+        one.length === patients &&
         one.every((patient) => patient === null || typeof patient === 'number'),
     )
   )
@@ -1017,19 +1019,24 @@ function isPatientValues(value: unknown): boolean {
  * @param body the parsed body
  * @returns the answer
  * @throws PanelRequestError of the kind `body` for a body without its value of the scan, the
- *   scalars and draws of its patients, their units, a status with the failed patients or a
- *   provenance
+ *   scalars and draws of its patients (a value or `null` for every patient of its status), their
+ *   units (a text or `null` each), a status with the failed patients or a provenance
  */
 function asPopulationAnswer(body: unknown): PopulationResponse {
+  const patients =
+    isObject(body) && isObject(body.status) && Number.isInteger(body.status.patients)
+      ? (body.status.patients as number)
+      : -1
   if (
     !isObject(body) ||
     typeof body.spec_hash !== 'string' ||
     typeof body.scan !== 'number' ||
-    !isPatientValues(body.scalars) ||
-    !isPatientValues(body.draws) ||
+    patients < 0 ||
+    !isPatientValues(body.scalars, patients) ||
+    !isPatientValues(body.draws, patients) ||
     !isObject(body.units) ||
+    !Object.values(body.units).every((unit) => unit === null || typeof unit === 'string') ||
     !isObject(body.status) ||
-    typeof body.status.patients !== 'number' ||
     !Array.isArray(body.status.failed) ||
     !body.status.failed.every((one) => Number.isInteger(one)) ||
     !isObject(body.provenance) ||

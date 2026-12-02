@@ -5,11 +5,18 @@
  * A population panel runs its virtual patients at one value of its scan per request
  * (`populationresult/1`), so a page sends one request per value and draws the values which have
  * answered: the box of every scalar of a box plot at every answered value of the scan, and the
- * histogram of every drawn quantity of a histogram, from the draws of the last answered value,
- * which are the draws of the same patients at every value. The requests run at most
- * `POPULATION_CONCURRENCY` at once (`runQueue`), fewer than the requests the service admits of one
- * model at once (`MAX_WAITING`, 8, of sbmlsim), so a page never trips the busy answer of its own
- * model.
+ * histogram of every drawn quantity of a histogram, from the draws of the last answered value in
+ * the order of the scan. That assumes the draws of the patients are the same at every value of the
+ * scan, which holds where no distribution of the population reads the knob of the scan (a
+ * parameter of a draw or the knob of a lookup); a population whose draws read it shows the draws
+ * of that one value. The requests run at most `POPULATION_CONCURRENCY` at once (`runQueue`), fewer
+ * than the requests the service admits of one model at once (`MAX_WAITING`, 8, of sbmlsim), so a
+ * page never trips the busy answer of its own model.
+ *
+ * Every value of the scan is a slot of its own (`QueueSlot`): its answer, or the failure of its
+ * request with the reason the endpoint gave. A failed request marks its own slot and no other, so
+ * the other values keep arriving and drawing; only a new state of the knobs stops every request,
+ * through the signal of the queue, and no answer of a stopped state is called back.
  *
  * A patient the engine refused is listed in `status.failed` and is `null` in every scalar and
  * draw; a patient which integrated may still be `null` in a scalar whose reduction is undefined
@@ -23,6 +30,8 @@
  * draws no population (`drawsPopulations`, `NO_SUMMARIES`).
  */
 
+import { failureKind, failureReason } from './client'
+import type { FailureKind } from './client'
 import type {
   PanelAxis,
   PopulationDeclaration,
@@ -93,34 +102,69 @@ const BOX_SHARE = 0.5
 /** The most values of a scan whose every value is a tick of its axis. */
 const TICKED = 8
 
+/**
+ * The ratio of the largest to the smallest value of a scan of positive values from which its axis
+ * is one of equal slots, a category per value, instead of a linear one: on a linear axis the boxes
+ * of a scan over decades would be thin and crowded at its lower end.
+ */
+const DECADE = 10
+
+/** The significant digits of the label of a value of a scan on an axis of slots. */
+const LABEL_DIGITS = 6
+
+/** The label of the axis of the counts of a histogram, which counts patients. */
+export const COUNT_LABEL = 'patients'
+
 /** The height of a row of plots in px, on a phone and wider. */
 const ROW_HEIGHT = { narrow: 220, wide: 250 } as const
 
 /** The columns of the plots in a width of `NARROW` and wider. */
 const WIDE_COLUMNS = 2
 
+/**
+ * The outcome of the request of one value of a scan: its answer, or the failure of the request,
+ * of a kind of `FailureKind` with the reason the endpoint gave (`null` for none).
+ */
+export type QueueSlot<T> =
+  { kind: 'answer'; answer: T } | { kind: 'failure'; failure: FailureKind; reason: string | null }
+
+/** The outcome of the request of one value of the scan of a population. */
+export type PopulationSlot = QueueSlot<PopulationResponse>
+
 /** What a spec of a population panel is drawn of. */
 export interface PopulationState {
   /** The population panel. */
   declaration: PopulationDeclaration
-  /** The answer of every value of the scan, in its order, `null` for one which has not answered. */
-  answers: (PopulationResponse | null)[]
+  /**
+   * The outcome of every value of the scan, in its order, `null` for one which has not settled;
+   * a failure leaves its slot empty, as a value without a finite scalar does.
+   */
+  slots: (PopulationSlot | null)[]
   /** The width the figure is drawn in, in px. */
   width: number
   /** The colours, resolved in the scheme of the page; the ones of the light scheme without. */
   colors?: PopulationColors
+  /** The label of the axis of the counts of a histogram, `COUNT_LABEL` without. */
+  countLabel?: string
 }
 
 /** How far the requests of the values of a scan are. */
 export interface PopulationProgress {
   /** The values of the scan which have answered. */
   answered: number
+  /** The values of the scan whose request failed. */
+  refused: number
   /** The values of the scan. */
   total: number
   /** The patients of the answers. */
   patients: number
   /** The patients of the answers the engine refused. */
   failed: number
+  /**
+   * The reasons of the failed requests, each once, in the order of the scan, so a refusal of
+   * every value is one line; a failure without a reason adds none.
+   */
+  reasons: string[]
 }
 
 /**
@@ -184,40 +228,49 @@ export function populationRequest(
 /**
  * Run a request per value of a scan, at most `limit` at once, in the order of the values.
  *
- * A stopped queue starts no request and calls back no answer, also not the one of a request in
- * flight, so an answer of a superseded state never reaches the caller. A failed request stops the
- * queue alike: it starts no further request, calls back no answer of the requests in flight, and
- * ends in the error of the first failure once they have settled.
+ * Every value settles in its own slot: the answer of its request, or its failure with the reason
+ * the endpoint gave, so a failed request marks its own value and the others keep arriving. Only
+ * the signal stops the queue, e.g. a new state of the knobs: a stopped queue starts no request and
+ * calls back nothing, also not the outcome of a request which was in flight, so nothing of a
+ * superseded state reaches the caller. A request which ends as `aborted` is such a stop and no
+ * failure: its slot stays `null`.
  *
  * @param values the values of the scan
  * @param run the request of a value, by the value and its position
  * @param limit the most requests in flight, at least 1
  * @param signal stops the queue
- * @param onAnswer called with every answer as it arrives, with its value and position
- * @returns once every request answered
- * @throws the reason of the signal for a stopped queue, and the error of the first failed request
+ * @param onSettled called with the outcome of every value as it settles, with the value and its
+ *   position
+ * @returns the outcome of every value in the order of the values, once every request settled
+ * @throws the reason of the signal for a stopped queue
  */
 export async function runQueue<T>(
   values: readonly number[],
   run: (value: number, index: number) => Promise<T>,
   limit: number,
   signal?: AbortSignal,
-  onAnswer?: (answer: T, value: number, index: number) => void,
-): Promise<void> {
+  onSettled?: (slot: QueueSlot<T>, value: number, index: number) => void,
+): Promise<(QueueSlot<T> | null)[]> {
+  const slots: (QueueSlot<T> | null)[] = values.map(() => null)
+  const stopped = (): boolean => signal?.aborted === true
   let next = 0
-  const failures: unknown[] = []
-  const stopped = (): boolean => signal?.aborted === true || failures.length > 0
   const worker = async (): Promise<void> => {
     for (let index = next; !stopped() && index < values.length; index = next) {
       next = index + 1
       const value = values[index] ?? Number.NaN
+      let slot: QueueSlot<T> | null
       try {
-        const answer = await run(value, index)
-        if (!stopped()) {
-          onAnswer?.(answer, value, index)
-        }
+        slot = { kind: 'answer', answer: await run(value, index) }
       } catch (error) {
-        failures.push(error)
+        const kind = failureKind(error)
+        slot =
+          kind === 'aborted'
+            ? null
+            : { kind: 'failure', failure: kind, reason: failureReason(error) }
+      }
+      if (slot !== null && !stopped()) {
+        slots[index] = slot
+        onSettled?.(slot, value, index)
       }
     }
   }
@@ -226,41 +279,82 @@ export async function runQueue<T>(
   if (signal?.aborted === true) {
     throw signal.reason instanceof Error ? signal.reason : new Error('stopped')
   }
-  if (failures.length > 0) {
-    throw failures[0]
-  }
+  return slots
+}
+
+/**
+ * Get the answer of a slot.
+ *
+ * @param slot the outcome of a value of the scan
+ * @returns its answer, `null` for a failure and for a value which has not settled
+ */
+function answerOf(slot: PopulationSlot | null | undefined): PopulationResponse | null {
+  return slot?.kind === 'answer' ? slot.answer : null
 }
 
 /**
  * Get how far the requests of the values of a scan are.
  *
- * @param answers the answer of every value of the scan, `null` for one which has not answered
- * @returns the answered values and the patients and failed patients of the answers, a patient
- *   failed only when its answer lists it in `status.failed`
+ * @param slots the outcome of every value of the scan, `null` for one which has not settled
+ * @returns the answered and the refused values, the patients and failed patients of the answers,
+ *   a patient failed only when its answer lists it in `status.failed`, and the reasons of the
+ *   refused values
  */
-export function populationProgress(answers: (PopulationResponse | null)[]): PopulationProgress {
-  const answered = answers.filter((one): one is PopulationResponse => one !== null)
+export function populationProgress(slots: (PopulationSlot | null)[]): PopulationProgress {
+  const answered = slots.map(answerOf).filter((one): one is PopulationResponse => one !== null)
+  const reasons: string[] = []
+  let refused = 0
+  for (const slot of slots) {
+    if (slot?.kind === 'failure') {
+      refused += 1
+      if (slot.reason !== null && !reasons.includes(slot.reason)) {
+        reasons.push(slot.reason)
+      }
+    }
+  }
   return {
     answered: answered.length,
-    total: answers.length,
+    refused,
+    total: slots.length,
     patients: answered.reduce((sum, one) => sum + one.status.patients, 0),
     failed: answered.reduce((sum, one) => sum + one.status.failed.length, 0),
+    reasons,
   }
 }
 
 /**
  * Get the axis of the values of a scan: the slots of all values, whichever have answered, so a
- * box stays where it is when the others arrive.
+ * box stays where it is when the others arrive. A scan of positive values over more than `DECADE`
+ * is an axis of equal slots, a category per value in increasing order; any other a linear axis
+ * from half the least spacing of the values below the first to as much above the last.
  *
  * @param declaration the population panel
- * @returns the axis and the width of a box
+ * @returns the axis, the width of a box and the position of every value of the scan
  */
 function scanAxis(declaration: PopulationDeclaration): {
   axis: Record<string, unknown>
   width: number
+  position: (value: number) => number
 } {
   const values = [...declaration.scan.values].sort((a, b) => a - b)
   const knob = declaration.axes.find((axis) => axis.id === declaration.scan.knob)
+  const first = values[0] ?? 0
+  const last = values[values.length - 1] ?? 0
+  const named = {
+    label: knob?.label ?? declaration.scan.knob,
+    ...(knob?.unit === null || knob?.unit === undefined ? {} : { unit: knob.unit }),
+  }
+  if (first > 0 && last / first > DECADE) {
+    return {
+      axis: {
+        ...named,
+        scale: 'category',
+        categories: values.map((value) => String(Number(value.toPrecision(LABEL_DIGITS)))),
+      },
+      width: BOX_SHARE,
+      position: (value) => values.indexOf(value),
+    }
+  }
   let spacing = Infinity
   values.forEach((value, index) => {
     if (index > 0) {
@@ -269,19 +363,17 @@ function scanAxis(declaration: PopulationDeclaration): {
   })
   if (!Number.isFinite(spacing) || spacing <= 0) {
     const range = (knob?.max ?? 0) - (knob?.min ?? 0)
-    spacing = range > 0 ? range / 2 : Math.abs(values[0] ?? 0) || 1
+    spacing = range > 0 ? range / 2 : Math.abs(first) || 1
   }
-  const first = values[0] ?? 0
-  const last = values[values.length - 1] ?? 0
   return {
     axis: {
-      label: knob?.label ?? declaration.scan.knob,
-      ...(knob?.unit === null || knob?.unit === undefined ? {} : { unit: knob.unit }),
+      ...named,
       min: first - spacing / 2,
       max: last + spacing / 2,
       ...(values.length <= TICKED ? { ticks: values } : {}),
     },
     width: spacing * BOX_SHARE,
+    position: (value) => value,
   }
 }
 
@@ -303,19 +395,20 @@ function plotOf(
   histogram: NonNullable<Renderer['histogram']>,
   colors: PopulationColors,
 ): Record<string, unknown> {
-  const { declaration, answers } = state
+  const { declaration } = state
+  const answers = declaration.scan.values.map((_, index) => answerOf(state.slots[index]))
   if (plot.kind === 'box') {
     const scalar = declaration.scalars.find((one) => one.id === plot.scalar)
     const label = plot.y_label !== '' ? plot.y_label : (scalar?.label ?? plot.scalar)
     const unit = answers.find((one) => one !== null)?.units[plot.scalar] ?? scalar?.unit ?? null
-    const { axis, width } = scanAxis(declaration)
+    const { axis, width, position } = scanAxis(declaration)
     const positions: number[] = []
     const stats: object[] = []
     declaration.scan.values.forEach((value, index) => {
       const answer = answers[index] ?? null
       const box = answer === null ? null : boxStats(answer.scalars[plot.scalar] ?? [])
       if (box !== null) {
-        positions.push(value)
+        positions.push(position(value))
         stats.push(box)
       }
     })
@@ -351,7 +444,7 @@ function plotOf(
   return {
     id: `histogram-${plot.draw}`,
     x: { label },
-    y: { label: 'patients' },
+    y: { label: state.countLabel ?? COUNT_LABEL },
     legend: false,
     elements:
       bins === null
@@ -377,7 +470,8 @@ function plotOf(
  * Get the spec `figure/1` of a population panel: one plot per plot of its declaration, in its
  * order, one per row below `NARROW` and two per row from it on. A box plot has one `box` element
  * of the boxes of the answered values of the scan, at the values on an axis of the slots of all of
- * them; a histogram the bins of the draws of the last answered value of the scan.
+ * them, a failed or unanswered value an empty slot; a histogram the bins of the draws of the last
+ * answered value of the scan.
  *
  * @param state what it is drawn of
  * @param renderer the renderer of the page, whose summaries compute the boxes and the bins

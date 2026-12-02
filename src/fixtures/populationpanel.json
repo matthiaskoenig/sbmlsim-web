@@ -13,11 +13,11 @@
         "target": "BW",
         "unit": "kg",
         "kind": "range",
-        "min": 30.0,
-        "max": 140.0,
+        "min": 30,
+        "max": 140,
         "steps": 5,
         "choices": [],
-        "default": 75.0
+        "default": 75
       },
       {
         "id": "age",
@@ -25,11 +25,11 @@
         "target": null,
         "unit": "yr",
         "kind": "range",
-        "min": 18.0,
-        "max": 84.0,
+        "min": 18,
+        "max": 84,
         "steps": 5,
         "choices": [],
-        "default": 50.0
+        "default": 50
       },
       {
         "id": "liver_volume",
@@ -37,11 +37,11 @@
         "target": null,
         "unit": "ml",
         "kind": "range",
-        "min": 500.0,
-        "max": 3000.0,
+        "min": 500,
+        "max": 3000,
         "steps": 5,
         "choices": [],
-        "default": 1500.0,
+        "default": 1500,
         "optional": true
       },
       {
@@ -59,8 +59,8 @@
     ],
     "simulation": {
       "variant": null,
-      "start": 0.0,
-      "end": 15.0,
+      "start": 0,
+      "end": 15,
       "points": 200,
       "x_unit": null,
       "preinit": {},
@@ -70,7 +70,7 @@
       "changes": [],
       "output": "times",
       "times": [
-        0.0,
+        0,
         0.1,
         0.2,
         0.30000000000000004,
@@ -80,7 +80,7 @@
         0.7000000000000001,
         0.8,
         0.9,
-        1.0,
+        1,
         1.1,
         1.2000000000000002,
         1.3,
@@ -90,23 +90,23 @@
         1.7000000000000002,
         1.8,
         1.9000000000000001,
-        2.0,
-        3.0,
-        4.0,
-        5.0,
-        6.0,
-        7.0,
-        8.0,
-        9.0,
-        10.0,
-        11.0,
-        12.0,
-        13.0,
-        14.0,
-        15.0
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15
       ],
       "steady_state": null,
-      "time_shift": 0.0
+      "time_shift": 0
     },
     "population": {
       "n": 16,
@@ -116,13 +116,13 @@
           "kind": "lognormal",
           "name": "FUPTAKE",
           "s": 0.25,
-          "scale": 1.0
+          "scale": 1
         },
         {
           "kind": "lognormal",
           "name": "PVKG",
           "s": 0.1,
-          "scale": 40.0
+          "scale": 40
         },
         {
           "kind": "multivariate_normal",
@@ -133,38 +133,38 @@
           "by": {
             "knob": "age",
             "edges": [
-              50.0
+              50
             ],
             "tables": [
               {
                 "mean": [
-                  20.0,
-                  20.0
+                  20,
+                  20
                 ],
                 "covariance": [
                   [
-                    16.0,
-                    6.0
+                    16,
+                    6
                   ],
                   [
-                    6.0,
-                    25.0
+                    6,
+                    25
                   ]
                 ]
               },
               {
                 "mean": [
-                  18.0,
-                  17.0
+                  18,
+                  17
                 ],
                 "covariance": [
                   [
-                    14.0,
-                    5.0
+                    14,
+                    5
                   ],
                   [
-                    5.0,
-                    20.0
+                    5,
+                    20
                   ]
                 ]
               }
@@ -233,8 +233,8 @@
         "kind": "box",
         "scalar": "p",
         "y_label": "",
-        "y_min": 0.0,
-        "y_max": 1.0
+        "y_min": 0,
+        "y_max": 1
       },
       {
         "kind": "histogram",

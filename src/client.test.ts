@@ -1148,7 +1148,7 @@ describe('the map panels and live figures of an endpoint', () => {
 
 describe('the population panels of an endpoint', () => {
   const DECLARATION = populationFixture.declaration as unknown as PopulationDeclaration
-  const [ANSWER] = populationFixture.answers as unknown as PopulationResponse[]
+  const ANSWER = only((populationFixture.answers as unknown as PopulationResponse[]).slice(0, 1))
 
   it('reads a population panel and runs it off the routes of its ids', async () => {
     const seen: { url: string; method: string; body: unknown }[] = []
@@ -1213,6 +1213,11 @@ describe('the population panels of an endpoint', () => {
       { ...ANSWER, scalars: { R15: ['NaN'] } },
       { ...ANSWER, status: { ok: false, patients: 16 } },
       { ...ANSWER, scan: null },
+      // a scalar or a draw of fewer patients than the status names, and a unit which is no text
+      { ...ANSWER, scalars: { ...ANSWER.scalars, R15: ANSWER.scalars.R15?.slice(1) } },
+      { ...ANSWER, draws: { ...ANSWER.draws, FUPTAKE: [...(ANSWER.draws.FUPTAKE ?? []), 1] } },
+      { ...ANSWER, units: { ...ANSWER.units, R15: 1 } },
+      { ...ANSWER, status: { ...ANSWER.status, patients: 1.5 } },
     ]) {
       serve(() => Promise.resolve(json(broken)))
       expect(
