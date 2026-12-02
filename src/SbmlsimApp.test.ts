@@ -81,7 +81,7 @@ function app(more: Partial<AppDeclaration> = {}): Given {
 /** The declaration of a panel of the app: one range knob and one curve. */
 function panelDeclaration(id: string): PanelDeclaration {
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     panel: {
       id,
       title: `Title of ${id}`,
@@ -125,6 +125,7 @@ function panelDeclaration(id: string): PanelDeclaration {
       dosing: [],
     },
     limits: { end: 10000, points: 2000, knobs: 8, grid: 64, curves: 16 },
+    bands: [],
   }
 }
 
@@ -159,7 +160,7 @@ function rangeKnob(id: string): PanelAxis {
 /** The answer of a run of a panel. */
 function run(request: SimulateRequest): SimulateResponse {
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     spec_hash: 'a'.repeat(64),
     x: [0, 1, 2],
     // the axis of the answer is the knob the request gridded over
@@ -668,7 +669,7 @@ describe('the shell of an app', () => {
       expect(element.shadowRoot.querySelector(gone)).toBeNull()
     }
     expect(element.shadowRoot.textContent).not.toContain('example.org')
-    expect(heard).toEqual([{ kind: 'network', message: FAILURE_MESSAGES.network }])
+    expect(heard).toEqual([{ kind: 'network', message: FAILURE_MESSAGES.network, reason: null }])
   })
 
   it('shows the error of a model without an app in the voice of the panel', async () => {

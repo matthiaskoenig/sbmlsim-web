@@ -4,14 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelClient } from './client'
 
-import {
-  CONTRACTS,
-  ContractError,
-  EARLIER,
-  acceptedVersions,
-  checkContract,
-  isBinding,
-} from './contract'
+import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
 import type {
   AppDeclaration,
   AppFigure,
@@ -31,7 +24,7 @@ import type {
 // does not name at all, fails to compile here.
 
 const declaration: PanelDeclaration = {
-  contract: 'panel/1',
+  contract: 'panel/2',
   panel: {
     id: 'panelA',
     title: 'Panel A',
@@ -108,12 +101,13 @@ const declaration: PanelDeclaration = {
     time_shift: 0,
   },
   limits: { end: 10000.0, points: 2000, knobs: 8, grid: 64, curves: 16 },
+  bands: [{ low: 5.0, high: 15.0, label: 'Therapeutic range' }],
 }
 
 const request: SimulateRequest = { values: { knobA: 25.0 }, grid: { knobB: 3 } }
 
 const answer: SimulateResponse = {
-  contract: 'panel/1',
+  contract: 'panel/2',
   spec_hash: '31f8db7d3d6d14a46ad2a5d1642c36999a6ce89ea1ff9863bb2a97d553642e6d',
   x: [0.0, 1.0, 2.0],
   dims: [{ id: 'knobB', label: 'knob B', unit: 'dimensionless', values: [0.2, 0.6, 1.0] }],
@@ -311,7 +305,7 @@ describe('the bindings of a live figure', () => {
 describe('checkContract', () => {
   it('accepts a body of the expected contract', () => {
     expect(() => {
-      checkContract({ contract: 'panel/1' }, CONTRACTS.panel)
+      checkContract({ contract: 'panel/2' }, CONTRACTS.panel)
     }).not.toThrow()
   })
 
@@ -330,21 +324,25 @@ describe('checkContract', () => {
     }).toThrow(ContractError)
   })
 
-  it('reads a panel of panel/1, which panel/2 only added the bands to', () => {
-    expect(acceptedVersions(CONTRACTS.panel)).toEqual(['panel/2', 'panel/1'])
-    expect(EARLIER).toEqual({ 'panel/2': ['panel/1'] })
+  it('refuses every earlier version, naming the one received and the one expected', () => {
+    // no reading of an older payload: a panel of panel/1, of a service or a bundle of sbmlsim
+    // 0.65.1 or earlier, is refused as every other version
     expect(() => {
       checkContract({ contract: 'panel/1' }, CONTRACTS.panel)
-      checkContract({ contract: 'panel/2' }, CONTRACTS.panel)
-    }).not.toThrow()
-    // no other contract reads an earlier version
-    expect(acceptedVersions(CONTRACTS.app)).toEqual(['app/1'])
-  })
-
-  it('names every version it reads where it refuses one', () => {
+    }).toThrow("The payload is of the contract 'panel/1' and not of 'panel/2'.")
     expect(() => {
       checkContract({ contract: 'panel/3' }, CONTRACTS.panel)
-    }).toThrow("The payload is of the contract 'panel/3' and not of 'panel/2' or 'panel/1'.")
+    }).toThrow("The payload is of the contract 'panel/3' and not of 'panel/2'.")
+    // and so is an earlier version of every other contract the library reads
+    expect(() => {
+      checkContract({ contract: 'livefigure/1' }, CONTRACTS.live)
+    }).toThrow("The payload is of the contract 'livefigure/1' and not of 'livefigure/2'.")
+    for (const [name, version] of Object.entries(CONTRACTS)) {
+      const [kind] = version.split('/')
+      expect(() => {
+        checkContract({ contract: `${kind ?? ''}/0` }, version)
+      }, name).toThrow(ContractError)
+    }
   })
 
   it('rejects a body which carries no contract', () => {
@@ -382,7 +380,7 @@ describe('checkContract', () => {
       } catch (error) {
         expect(error).toBeInstanceOf(ContractError)
         expect((error as ContractError).message).toContain(says)
-        expect((error as ContractError).message).toContain('panel/1')
+        expect((error as ContractError).message).toContain('panel/2')
       }
     }
     expect(new ContractError(2, CONTRACTS.panel).contract).toBe(2)

@@ -45,8 +45,6 @@ import {
 export {
   CONTRACTS,
   ContractError,
-  EARLIER,
-  acceptedVersions,
   checkContract,
   figureOf,
   kindOf,

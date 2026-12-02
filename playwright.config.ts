@@ -42,6 +42,9 @@ export default defineConfig({
       // sixteen series of study data under one curve and the drawing of an information view
       // (`e2e/models/studies.py`)
       `--model studies=studies:PROJECT ` +
+      // two live figures of one plot in the cards of a row and a dashboard whose knobs its
+      // drawing opens (`e2e/models/figures.py`)
+      `--model figures=figures:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +
       `--static "${process.cwd()}/.site"`,
     url: `http://127.0.0.1:${PORT}/healthz`,

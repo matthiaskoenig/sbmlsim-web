@@ -6,6 +6,10 @@ import {
   FAILURE_MESSAGES,
   PanelClient,
   PanelRequestError,
+  REASON_LENGTH,
+  failureDetail,
+  failureText,
+  plainReason,
   registerEndpoint,
 } from './client'
 import type { EndpointFetch, FailureKind } from './client'
@@ -34,7 +38,7 @@ function json(body: unknown, status = 200): Response {
 }
 
 /** The smallest declaration which passes the shape check of the client. */
-function declaration(contract = 'panel/1'): PanelDeclaration {
+function declaration(contract = 'panel/2'): PanelDeclaration {
   return {
     contract,
     panel: {
@@ -62,13 +66,14 @@ function declaration(contract = 'panel/1'): PanelDeclaration {
       dosing: [],
     },
     limits: { end: 10000, points: 2000, knobs: 8, grid: 64, curves: 16 },
+    bands: [],
   }
 }
 
 /** The smallest answer of a run which passes the shape check of the client. */
 function run(): SimulateResponse {
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     spec_hash: 'a'.repeat(64),
     x: [0, 1],
     dims: [],
@@ -392,18 +397,25 @@ describe('the client of an endpoint', () => {
     expect(await kindOf(client.panel('modelA', 'panelA')), 'pk').toBe('body')
   })
 
-  it('reads the reference bands of panel/2, and none of panel/1', async () => {
+  it('reads the reference bands of panel/2 and refuses a declaration of panel/1', async () => {
     const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
     const bands = [{ low: 5, high: 15, label: 'Therapeutic range' }]
-    // a declaration of panel/1 has no bands, and is one without them
-    serve(() => Promise.resolve(json(declaration())))
-    expect((await client.panel('modelA', 'panelA')).bands).toEqual([])
+    // a declaration of panel/1, of a service or a bundle of sbmlsim 0.65.1 or earlier, is no
+    // declaration without bands but a failure of the contract, its answers alike
+    serve(() => Promise.resolve(json({ ...declaration('panel/1'), bands: undefined })))
+    expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('contract')
+    serve(() => Promise.resolve(json({ ...run(), contract: 'panel/1' })))
+    expect(await kindOf(client.simulate('modelA', 'panelA', {}))).toBe('contract')
+    // a declaration of panel/2 carries its bands, none of them an empty list
+    serve(() => Promise.resolve(json({ ...declaration('panel/2'), bands: undefined })))
+    expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('body')
     serve(() => Promise.resolve(json({ ...declaration('panel/2'), bands })))
     expect((await client.panel('modelA', 'panelA')).bands).toEqual(bands)
     serve(() => Promise.resolve(json({ ...declaration('panel/2'), bands: [] })))
     expect((await client.panel('modelA', 'panelA')).bands).toEqual([])
     for (const broken of [
       {},
+      null,
       [{ low: 5, high: 15 }],
       [{ low: '5', high: 15, label: 'a' }],
       [{ low: 5, high: null, label: 'a' }],
@@ -596,10 +608,10 @@ describe('the client of an endpoint', () => {
     serve(() => Promise.resolve(json(declaration('panel/3'))))
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('contract')
 
-    serve(() => Promise.resolve(json({ contract: 'panel/1', panel: {} })))
+    serve(() => Promise.resolve(json({ contract: 'panel/2', panel: {} })))
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('body')
 
-    serve(() => Promise.resolve(json({ contract: 'panel/1', x: [0], dims: [] })))
+    serve(() => Promise.resolve(json({ contract: 'panel/2', x: [0], dims: [] })))
     expect(await kindOf(client.simulate('modelA', 'panelA', {}))).toBe('body')
   })
 
@@ -1003,7 +1015,7 @@ describe('an endpoint inside the page', () => {
     reply = () => Promise.resolve(new Response('no json', { status: 200 }))
     expect(await kindOf(client.panel('modelA', 'panelA'))).toBe('body')
 
-    reply = () => Promise.resolve(answer({ contract: 'panel/1', x: [0], dims: [] }))
+    reply = () => Promise.resolve(answer({ contract: 'panel/2', x: [0], dims: [] }))
     expect(await kindOf(client.simulate('modelA', 'panelA', {}))).toBe('body')
   })
 
@@ -1128,5 +1140,92 @@ describe('the map panels and live figures of an endpoint', () => {
     expect(await kindOf(client.live('modelA', 'flow_figure'))).toBe('body')
     serve(() => Promise.resolve(json({ contract: 'livefigure/2', spec_hash: 'x' })))
     expect(await kindOf(client.simulateLive('modelA', 'flow_figure', {}))).toBe('body')
+  })
+})
+
+describe('the reason of a refusal', () => {
+  /** Get the error a request fails with. */
+  async function errorOf(request: Promise<unknown>): Promise<PanelRequestError> {
+    try {
+      await request
+    } catch (error) {
+      if (error instanceof PanelRequestError) {
+        return error
+      }
+      throw error
+    }
+    throw new Error('the request did not fail')
+  }
+
+  it('keeps the detail of a 422 and of a 500 on the error, in the line of its kind', async () => {
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    serve(() =>
+      Promise.resolve(
+        json({ detail: "The value 900 of the knob 'dose' is outside of its bounds 0 to 50." }, 422),
+      ),
+    )
+    const refused = await errorOf(client.simulate('modelA', 'panelA', { values: { dose: 900 } }))
+    expect(refused.kind).toBe('http')
+    expect(refused.reason).toBe(
+      "The value 900 of the knob 'dose' is outside of its bounds 0 to 50.",
+    )
+    expect(refused.message).toBe(
+      "The simulation endpoint refused the request: The value 900 of the knob 'dose' is outside of its bounds 0 to 50.",
+    )
+    serve(() => Promise.resolve(json({ detail: 'the simulation did not converge' }, 500)))
+    const failed = await errorOf(client.simulate('modelA', 'panelA', {}))
+    expect(failed.kind).toBe('http')
+    expect(failed.reason).toBe('the simulation did not converge')
+    expect(failureDetail(failed.kind, failed.reason)).toEqual({
+      kind: 'http',
+      message: 'The simulation endpoint refused the request: the simulation did not converge.',
+      reason: 'the simulation did not converge',
+    })
+  })
+
+  it('has no reason for a body without a detail, and none for another failure', async () => {
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    serve(() => Promise.resolve(json({ message: 'no detail' }, 500)))
+    expect((await errorOf(client.panel('modelA', 'panelA'))).reason).toBeNull()
+    serve(() => Promise.resolve(new Response('not json', { status: 502 })))
+    expect((await errorOf(client.panel('modelA', 'panelA'))).reason).toBeNull()
+    serve(() => Promise.reject(new TypeError('Failed to fetch')))
+    const unreachable = await errorOf(client.panel('modelA', 'panelA'))
+    expect(unreachable.reason).toBeNull()
+    expect(unreachable.message).toBe(FAILURE_MESSAGES.network)
+  })
+
+  it('shows a reason as one short plain line, never a stack', () => {
+    expect(plainReason('  the knob   dose\n is unknown ')).toBe('the knob dose')
+    // the message of a traceback of python and not its stack
+    expect(
+      plainReason(
+        'Traceback (most recent call last):\n  File "x.py", line 1, in <module>\nValueError: bad dose',
+      ),
+    ).toBe('ValueError: bad dose')
+    expect(plainReason('Traceback (most recent call last):')).toBeNull()
+    // the errors of a request fastapi refuses as invalid
+    expect(
+      plainReason([
+        { loc: ['body', 'values'], msg: 'Input should be a valid number', type: 'float' },
+        { loc: ['body', 'draws'], msg: 'Input should be greater than 0', type: 'gt' },
+      ]),
+    ).toBe('Input should be a valid number; Input should be greater than 0')
+    const long = plainReason('x'.repeat(500)) ?? ''
+    expect(long).toHaveLength(REASON_LENGTH)
+    expect(long.endsWith('\u2026')).toBe(true)
+    for (const none of [undefined, null, 3, {}, '', '   ', []]) {
+      expect(plainReason(none)).toBeNull()
+    }
+  })
+
+  it('ends the line of a reason with one mark', () => {
+    expect(failureText('http', 'bad dose')).toBe(
+      'The simulation endpoint refused the request: bad dose.',
+    )
+    expect(failureText('http', 'bad dose.')).toBe(
+      'The simulation endpoint refused the request: bad dose.',
+    )
+    expect(failureText('http', null)).toBe(FAILURE_MESSAGES.http)
   })
 })

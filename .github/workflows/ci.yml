@@ -32,8 +32,10 @@ env:
   # here, in the pull request which moves the pin to that head. The pin moves to
   # the head of develop with every release of this library as well. GitHub turns
   # the schedule of a repository off after 60 days without a commit, and says so.
-  # The pin is the commit of the release 0.64.0 of sbmlsim (its tag 0.64.0).
-  SBMLSIM_REF: '8bfd23b274fe3de036831f480dec11f603af65ee'
+  # The pin is the head of the pull request of panel/2 and panelbundle/4 of sbmlsim
+  # (matthiaskoenig/sbmlsim#825), the first service whose panels this library reads since it
+  # reads panel/2 alone; it moves to the commit of its merge on develop with the next release.
+  SBMLSIM_REF: 'd92b8f1a6d6a302c067a3c988ff9baff982a3cf4'
 
 jobs:
   build:

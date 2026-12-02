@@ -6,7 +6,7 @@
 #
 # The steps, each with the tool of the repository it belongs to:
 #
-# 1. sbmlsim exports the panels and the app of the model as the bundle `panelbundle/1`
+# 1. sbmlsim exports the panels and the app of the model as the bundle `panelbundle/4`
 #    (`python -m sbmlsim.serve --export`), run in the environment of pkdb_models with the
 #    checkout of sbmlsim, so the bundle carries the bodies the service answers and the SBML with
 #    the formulas of the derived targets compiled in;

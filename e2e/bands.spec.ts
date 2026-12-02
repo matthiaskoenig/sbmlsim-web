@@ -3,18 +3,14 @@ import type { Locator, Page } from '@playwright/test'
 
 // The value axis of a panel and its reference bands, on the page `dose` of the HCTZ demo of sbmlsim
 // (`examples/panels/hctz.py`): the axis follows the curves which are drawn, held still while they
-// use more than half of it, and the reference bands of `panel/2` lie across the plot.
-//
-// The service of the tests is the pinned sbmlsim, whose panels declare no bands yet: the
-// declaration of `dose_plasma` is answered here as the one of a service of `panel/2`, the one the
-// service answers with the band of the contract added, so the client reads it from the wire as it
-// reads one of a service which declares it.
+// use more than half of it, and the reference band its plasma panel declares (`panel/2`) lies
+// across the plot.
 
 /** The widths every view is checked at: a phone and a desktop. */
 const WIDTHS = [390, 1440]
 
 /** The band the declaration of `dose_plasma` carries, in the unit of its curve (`uM`). */
-const BAND = { low: 0.5, high: 1, label: 'Therapeutic range' }
+const BAND = { low: 0.2, high: 0.4, label: 'illustrative range' }
 
 /** The shell of the app. */
 function shell(page: Page): Locator {
@@ -24,16 +20,6 @@ function shell(page: Page): Locator {
 /** The panel of the plasma concentration over the dose. */
 function plasma(page: Page): Locator {
   return shell(page).locator('sbmlsim-panel[panel="dose_plasma"]')
-}
-
-/** Answer the declaration of `dose_plasma` as one of `panel/2` with the band. */
-async function withBand(page: Page): Promise<void> {
-  // the declaration with or without a variant, and neither its simulation nor its data
-  await page.route('**/api/models/hctz/panels/dose_plasma*', async (route) => {
-    const response = await route.fetch()
-    const body = (await response.json()) as Record<string, unknown>
-    await route.fulfill({ response, json: { ...body, contract: 'panel/2', bands: [BAND] } })
-  })
 }
 
 /** Open the page `dose` at a width in a scheme and wait for its plasma curve. */
@@ -89,7 +75,6 @@ for (const width of WIDTHS) {
     test(`lays a reference band across the plot in the ${scheme} scheme, at ${String(width)} px`, async ({
       page,
     }) => {
-      await withBand(page)
       await open(page, width, scheme)
       const band = plasma(page).locator('g.reference-band')
       await expect(band).toHaveCount(1)

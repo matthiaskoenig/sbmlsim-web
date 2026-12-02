@@ -11,7 +11,15 @@
  *
  * `FAILURE_MESSAGES` is the one line a reader is shown per kind. It is a fixed
  * table rather than the message of the error which was caught, so that nothing
- * a server, a browser or a stack trace writes can leak into a page.
+ * a browser or a stack trace writes can leak into a page. The one text of a
+ * server which reaches the page is the reason it gives for a refusal, the
+ * `detail` of the body of an answer which is no success (`{"detail": "..."}` of
+ * the service and of the endpoint of sbmlsim-core): it is kept on the error as
+ * `reason`, in a short and plain form (`plainReason`: one line of at most
+ * `REASON_LENGTH` characters, the message of a traceback and never its stack),
+ * carried by `sbmlsim-error` and shown after the line of its kind
+ * (`failureText`), since a reader can act on "the value 900 is outside of the
+ * bounds of the knob dose" and on no status code.
  *
  * An endpoint which starts with `local:` (`LOCAL_PREFIX`) is no server but a
  * function of the page itself, which the page registers with
@@ -67,10 +75,82 @@ export const FAILURE_MESSAGES: Readonly<Record<FailureKind, string>> = {
   internal: 'The panel could not be drawn.',
 }
 
+/** The most characters of the reason of a refusal a reader is shown (`plainReason`). */
+export const REASON_LENGTH = 200
+
+/** The first line of a traceback of python, whose stack is never shown. */
+const TRACEBACK = 'Traceback (most recent call last)'
+
+/**
+ * Get the reason an endpoint gives for a refusal in the form a reader is shown.
+ *
+ * The `detail` of a body is a text of the service and of the endpoint of sbmlsim-core, or the
+ * list of the errors of a request which fastapi refuses as invalid (422), each with its `msg`.
+ * The reason is one line: the first line of a text, the last line of a traceback, which is its
+ * message, and never its stack; its whitespace collapsed and cut to `REASON_LENGTH` characters
+ * with an ellipsis.
+ *
+ * @param detail the `detail` of the body of the answer
+ * @returns the reason, `null` for a detail which is no text or list of messages, or empty
+ */
+export function plainReason(detail: unknown): string | null {
+  let text: string
+  if (typeof detail === 'string') {
+    text = detail
+  } else if (Array.isArray(detail)) {
+    text = detail
+      .map((one: unknown) =>
+        typeof one === 'object' && one !== null && 'msg' in one && typeof one.msg === 'string'
+          ? one.msg
+          : '',
+      )
+      .filter((one) => one !== '')
+      .join('; ')
+  } else {
+    return null
+  }
+  const lines = text
+    .split(/\r?\n/)
+    .map((one) => one.trim())
+    .filter((one) => one !== '')
+  const first = lines[0]
+  if (first === undefined) {
+    return null
+  }
+  const line = (first.startsWith(TRACEBACK) ? (lines.at(-1) ?? first) : first).replace(/\s+/g, ' ')
+  if (line.startsWith(TRACEBACK)) {
+    return null
+  }
+  return line.length > REASON_LENGTH ? `${line.slice(0, REASON_LENGTH - 1).trimEnd()}\u2026` : line
+}
+
+/**
+ * Get the line a reader is shown about a failure: the line of its kind and, where the endpoint
+ * gave one, its reason.
+ *
+ * @param kind what went wrong
+ * @param reason the reason the endpoint gave, `null` for none
+ * @returns the line of the kind (`FAILURE_MESSAGES`), and with a reason the line without its
+ *   full stop, a colon and the reason, which ends in a full stop where it ends in no mark
+ */
+export function failureText(kind: FailureKind, reason: string | null): string {
+  const line = FAILURE_MESSAGES[kind]
+  if (reason === null || reason === '') {
+    return line
+  }
+  const ended = /[.!?\u2026]$/.test(reason) ? reason : `${reason}.`
+  return `${line.replace(/\.$/, '')}: ${ended}`
+}
+
 /** A request which did not answer with the payload it was asked for. */
 export class PanelRequestError extends Error {
   /** What went wrong, the kind a page reads from an `sbmlsim-error` event. */
   readonly kind: FailureKind
+  /**
+   * The reason the endpoint gave for a refusal, in the form a reader is shown (`plainReason`),
+   * `null` for a failure without one.
+   */
+  readonly reason: string | null
 
   /**
    * Build the error of a request which failed.
@@ -78,11 +158,13 @@ export class PanelRequestError extends Error {
    * @param kind what went wrong
    * @param cause the error which was caught, for a caller which debugs; it is
    *   never shown to a reader and never leaves the element
+   * @param reason the reason the endpoint gave, `null` for none
    */
-  constructor(kind: FailureKind, cause?: unknown) {
-    super(FAILURE_MESSAGES[kind], cause === undefined ? undefined : { cause })
+  constructor(kind: FailureKind, cause?: unknown, reason: string | null = null) {
+    super(failureText(kind, reason), cause === undefined ? undefined : { cause })
     this.name = 'PanelRequestError'
     this.kind = kind
+    this.reason = reason
   }
 }
 
@@ -149,18 +231,17 @@ export type EndpointFetch = (url: string, init: RequestInit) => Promise<Response
 const DEADLINE_PATTERN = /worker deadline exceeded/i
 
 /**
- * Get whether the answer of a function of the page is the one of a job which ran past the
- * deadline of its pool.
+ * Get the reason an answer which is no success gives, in the form a reader is shown.
  *
  * @param answer the answer of a failure, whose body is read here and nowhere else
- * @returns whether its body names the deadline
+ * @returns the reason of its `detail` (`plainReason`), `null` for a body without one
  */
-async function pastDeadline(answer: Response): Promise<boolean> {
+async function refusalReason(answer: Response): Promise<string | null> {
   try {
-    const body = (await answer.json()) as { detail?: unknown }
-    return typeof body.detail === 'string' && DEADLINE_PATTERN.test(body.detail)
+    const body = (await answer.json()) as { detail?: unknown } | null
+    return plainReason(body?.detail)
   } catch {
-    return false
+    return null
   }
 }
 
@@ -311,6 +392,37 @@ export function failureKind(error: unknown): FailureKind {
 }
 
 /**
+ * Get the reason the endpoint gave for a failure which was caught anywhere in the element.
+ *
+ * @param error the error
+ * @returns the reason of a `PanelRequestError` which carries one, `null` for everything else
+ */
+export function failureReason(error: unknown): string | null {
+  return error instanceof PanelRequestError ? error.reason : null
+}
+
+/** What an `sbmlsim-error` event says of a failure. */
+export interface FailureDetail {
+  /** What went wrong, a short machine string. */
+  kind: FailureKind
+  /** The line a reader is shown about it (`failureText`). */
+  message: string
+  /** The reason the endpoint gave for a refusal (`plainReason`), `null` for none. */
+  reason: string | null
+}
+
+/**
+ * Get what an `sbmlsim-error` event says of a failure.
+ *
+ * @param kind what went wrong
+ * @param reason the reason the endpoint gave, `null` for none
+ * @returns the detail of the event
+ */
+export function failureDetail(kind: FailureKind, reason: string | null): FailureDetail {
+  return { kind, message: failureText(kind, reason), reason }
+}
+
+/**
  * Join an endpoint and a path of a route.
  *
  * @param endpoint the endpoint, with or without a trailing slash; an empty one
@@ -422,12 +534,11 @@ function isBands(value: unknown): value is PanelBand[] {
  *
  * The limits of the axes and the derived values are fields of `panel/1` like
  * every other, so a body without them, or with one of another type, is no
- * declaration. The reference bands are what `panel/2` added: a body of
- * `panel/1` has none and is a declaration without them, and a body whose bands
- * are no list of bands is no declaration.
+ * declaration, and so are the reference bands `panel/2` added: a body without
+ * them, or whose bands are no list of bands, is no declaration.
  *
- * @param body the parsed body, of the contract `panel/2` or `panel/1`
- * @returns the declaration, its `bands` always a list
+ * @param body the parsed body, of the contract `panel/2`
+ * @returns the declaration
  * @throws PanelRequestError of the kind `body` for a body which is no
  *   declaration
  */
@@ -453,11 +564,10 @@ function asDeclaration(body: unknown): PanelDeclaration {
   ) {
     throw new PanelRequestError('body')
   }
-  const bands = body.bands ?? []
-  if (!isBands(bands)) {
+  if (!isBands(body.bands)) {
     throw new PanelRequestError('body')
   }
-  return { ...(body as unknown as PanelDeclaration), bands }
+  return body as unknown as PanelDeclaration
 }
 
 /**
@@ -1248,9 +1358,10 @@ export class PanelClient {
         return new Shed(answer.headers.get('retry-after'))
       }
       if (!answer.ok) {
-        throw new PanelRequestError(
-          local !== null && (await pastDeadline(answer)) ? 'timeout' : 'http',
-        )
+        const reason = await refusalReason(answer)
+        // a job of a function of the page which ran past the deadline of its pool is a timeout
+        const late = local !== null && reason !== null && DEADLINE_PATTERN.test(reason)
+        throw new PanelRequestError(late ? 'timeout' : 'http', undefined, reason)
       }
       let parsed: unknown
       try {

@@ -125,7 +125,7 @@ describe('interpolate', () => {
 
   it('reads the answer of a simulation as it comes off the wire', () => {
     const answer: SimulateResponse = {
-      contract: 'panel/1',
+      contract: 'panel/2',
       spec_hash: '0'.repeat(64),
       x: [0, 1],
       dims: [axis('egfr', [0, 1])],
@@ -196,7 +196,7 @@ describe('interpolateBands', () => {
   /** Build an answer of a grid, with the uncertainty of the bands it carries. */
   function answerOf(one: Grid, uncertainty?: Uncertainty): SimulateResponse {
     return {
-      contract: 'panel/1',
+      contract: 'panel/2',
       spec_hash: '0'.repeat(64),
       ...one,
       units: { x: 'hr' },

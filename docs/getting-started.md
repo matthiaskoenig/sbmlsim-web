@@ -2,7 +2,7 @@
 
 ## What you need
 
-- **An endpoint** which answers the routes of the service of sbmlsim: the service itself, **sbmlsim >= 0.24.0** (`python -m sbmlsim.serve`), the first release which serves the contracts, or a function of the page which answers the same routes ([Endpoints](endpoints.md)).
+- **An endpoint** which answers the routes of the service of sbmlsim: the service itself, **an sbmlsim after 0.65.1** (`python -m sbmlsim.serve`), the first release which serves the contracts of this version (`panel/2`), or a function of the page which answers the same routes ([Endpoints](endpoints.md)).
 - **A browser** which resolves `light-dark()` and lays out CSS subgrids: Chrome and Edge 123, Firefox 120 and Safari 17.5 or newer. An older browser draws the light figure whatever the scheme of the page.
 
 ## Load the elements
@@ -12,10 +12,10 @@
     A page loads one script from a CDN, which registers both elements; the script is pinned to a release, so a page does not change under its readers when a new one is published:
 
     ```html
-    <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.4/dist/sbmlsim-web.iife.js"></script>
     ```
 
-    `https://unpkg.com/sbmlsim-web@0.11.3` serves the same file. It is an IIFE bundle which defines the global `sbmlsimWeb` with every export of the package (`sbmlsimWeb.registerEndpoint`, `sbmlsimWeb.register`, ...), a `.js` file which a static server serves as a script.
+    `https://unpkg.com/sbmlsim-web@0.11.4` serves the same file. It is an IIFE bundle which defines the global `sbmlsimWeb` with every export of the package (`sbmlsimWeb.registerEndpoint`, `sbmlsimWeb.register`, ...), a `.js` file which a static server serves as a script.
 
 === "npm"
 
@@ -36,7 +36,7 @@ Importing the package registers both elements under their tags. The registration
 One tag draws one panel of a model. `endpoint` is the service, `model` and `panel` the ids it serves, and `auto` starts the element when it is connected:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.4/dist/sbmlsim-web.iife.js"></script>
 <sbmlsim-panel
   endpoint="https://models.example.org"
   model="hctz"
@@ -63,7 +63,7 @@ Without `auto` nothing is fetched and nothing is drawn before the page calls `ac
 One tag draws the app of a model, with its pages, its variants and its shared knobs, which the model declares:
 
 ```html
-<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.3/dist/sbmlsim-web.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.4/dist/sbmlsim-web.iife.js"></script>
 <sbmlsim-app endpoint="https://models.example.org" model="hctz"></sbmlsim-app>
 ```
 
@@ -85,7 +85,7 @@ The elements dispatch events which bubble out of their shadow root:
 
 ```js
 document.addEventListener('sbmlsim-error', (event) => {
-  console.log(event.detail.kind, event.detail.message)
+  console.log(event.detail.kind, event.detail.message, event.detail.reason)
 })
 document.addEventListener('sbmlsim-result', (event) => {
   console.log(event.detail.spec_hash, event.detail.provenance.engine)

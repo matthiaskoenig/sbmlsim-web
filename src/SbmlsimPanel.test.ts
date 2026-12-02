@@ -60,7 +60,7 @@ function knob(): PanelAxis {
 /** The declaration every test starts from: a choice knob and a range knob. */
 function declaration(): PanelDeclaration {
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     panel: {
       id: 'panelA',
       title: 'Panel A',
@@ -106,6 +106,7 @@ function declaration(): PanelDeclaration {
       dosing: [],
     },
     limits: { end: 10000, points: 2000, knobs: 8, grid: 64, curves: 16 },
+    bands: [],
   }
 }
 
@@ -193,7 +194,7 @@ function run(
   hash = HASH,
 ): SimulateResponse {
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     spec_hash: hash,
     x: [0, 1, 2],
     dims: [{ id: axisId, label: axisId, unit: null, values: AXIS_VALUES }],
@@ -575,7 +576,11 @@ beforeEach(() => {
         : path.includes('/panels/')
           ? served.panel(variant)
           : served.stored()
-    return Promise.race([answer.then(json), hangs(init)])
+    // a route which answers a `Response` of its own, e.g. a refusal, is answered as it is
+    return Promise.race([
+      answer.then((one) => (one instanceof Response ? one : json(one))),
+      hangs(init),
+    ])
   })
   class Observing {
     readonly callback: ResizeObserverCallback
@@ -1222,7 +1227,7 @@ describe('the frame of the value axis', () => {
     expect(figure(element).split('Therapeutic range')).toHaveLength(2)
   })
 
-  it('draws no reference band for a declaration of panel/1', async () => {
+  it('draws no reference band for a declaration without bands', async () => {
     const element = await started()
     expect(figure(element)).not.toContain('reference-band')
   })
@@ -1532,6 +1537,44 @@ describe('a failure never reaches the page', () => {
     // could have been moved away from, so nothing says it cannot be drawn
     expect(textOf(element, '.error')).toBe('The simulation endpoint could not be reached.')
     expect(seen.map((one) => one.kind)).toEqual(['network'])
+  })
+
+  it('shows the reason the endpoint gives for a refusal and tells the page of it', async () => {
+    const refusal = (status: number, detail: string): Promise<Response> =>
+      Promise.resolve(
+        new Response(JSON.stringify({ detail }), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    for (const [status, detail] of [
+      [422, "The value 900 of the knob 'knobB' is outside of its bounds."],
+      [
+        500,
+        'Traceback (most recent call last):\n  File "run.py", line 3\nRuntimeError: CVODE failed',
+      ],
+    ] as const) {
+      served.simulate = () => refusal(status, detail)
+      const seen: { kind: string; message: string; reason: string | null }[] = []
+      const element = await mount({ endpoint: '/api-root', model: 'modelA', panel: 'panelA' })
+      element.addEventListener('sbmlsim-error', (event) => {
+        seen.push(
+          (event as CustomEvent<{ kind: string; message: string; reason: string | null }>).detail,
+        )
+      })
+      await element.activate()
+      await nextTick()
+      const reason = status === 422 ? detail : 'RuntimeError: CVODE failed'
+      expect(seen).toEqual([
+        {
+          kind: 'http',
+          message: `The simulation endpoint refused the request: ${reason}${status === 422 ? '' : '.'}`,
+          reason,
+        },
+      ])
+      expect(textOf(element, '.error')).toBe(seen[0]?.message)
+      expect(textOf(element, '.error')).not.toContain('File "run.py"')
+    }
   })
 
   it('keeps its controls when a simulation fails, and runs again on the next release', async () => {

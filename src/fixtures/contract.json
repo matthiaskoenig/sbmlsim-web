@@ -526,7 +526,7 @@
     "variant": "default"
   },
   "panel": {
-    "contract": "panel/1",
+    "contract": "panel/2",
     "panel": {
       "id": "renal_urine",
       "title": "Urinary excretion over the renal function",
@@ -623,6 +623,7 @@
         "unit": null
       }
     ],
+    "bands": [],
     "simulation": {
       "variant": null,
       "start": 0,
@@ -681,8 +682,8 @@
     ]
   },
   "run": {
-    "contract": "panel/1",
-    "spec_hash": "0213f4602e2ca3a4fc4977fd494583325bd9d05cbfe40a0c728d2150a83684af",
+    "contract": "panel/2",
+    "spec_hash": "5efac2ddc959bab91d99f99d5ec8d56a7c688493c9c32a17f48efbdbe37918d6",
     "x": [
       0,
       28.8,

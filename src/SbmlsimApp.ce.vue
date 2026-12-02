@@ -186,10 +186,12 @@ import type { PropType } from 'vue'
 
 import {
   DEFAULT_TIMEOUT,
-  FAILURE_MESSAGES,
   PanelClient,
   PanelRequestError,
+  failureDetail,
   failureKind,
+  failureReason,
+  failureText,
 } from './client'
 import type { FailureKind } from './client'
 import type { AppFigure } from './contract'
@@ -322,6 +324,8 @@ const grid = useTemplateRef<HTMLElement>('grid')
 const app = shallowRef<AppDeclaration | null>(null)
 /** What went wrong, `null` while nothing did. */
 const failure = ref<FailureKind | null>(null)
+/** The reason the endpoint gave for `failure`, `null` for none (`plainReason`). */
+const failedReason = ref<string | null>(null)
 /** The id of the variant the reader chose, empty where the app has none. */
 const chosen = ref('')
 /**
@@ -334,6 +338,8 @@ const shownVariant = ref('')
 const switching = ref(false)
 /** What went wrong reading the app of the chosen variant, `null` while nothing did. */
 const switchFailure = ref<FailureKind | null>(null)
+/** The reason the endpoint gave for `switchFailure`, `null` for none (`plainReason`). */
+const switchReason = ref<string | null>(null)
 /**
  * The panels of the page which have not drawn the variant the app was switched
  * to yet, by their id: each draws the figure of the variant before, dimmed,
@@ -1672,11 +1678,12 @@ const simulated = computed<string>(() => {
  * Tell the page that something failed, as a panel does.
  *
  * @param kind what failed, a short machine string
+ * @param reason the reason the endpoint gave, `null` for none
  */
-function announce(kind: FailureKind): void {
+function announce(kind: FailureKind, reason: string | null = null): void {
   host?.dispatchEvent(
     new CustomEvent('sbmlsim-error', {
-      detail: { kind, message: FAILURE_MESSAGES[kind] },
+      detail: failureDetail(kind, reason),
       bubbles: true,
       composed: true,
     }),
@@ -1704,6 +1711,7 @@ async function load(): Promise<void> {
     if (declared.pages.length === 0) {
       // an app without a page has nothing to show, which is a body which is no app
       failure.value = 'body'
+      failedReason.value = null
       announce('body')
       return
     }
@@ -1726,7 +1734,8 @@ async function load(): Promise<void> {
     const kind = failureKind(error)
     if (kind !== 'aborted') {
       failure.value = kind
-      announce(kind)
+      failedReason.value = failureReason(error)
+      announce(kind, failedReason.value)
     }
   } finally {
     if (flight === controller) {
@@ -1840,7 +1849,8 @@ async function switchTo(variant: string): Promise<void> {
     const kind = failureKind(error)
     if (kind !== 'aborted') {
       switchFailure.value = kind
-      announce(kind)
+      switchReason.value = failureReason(error)
+      announce(kind, switchReason.value)
     }
   } finally {
     if (switchFlight === controller) {
@@ -2225,7 +2235,9 @@ onBeforeUnmount(() => {
   <!-- one width for every page, the information view and a page which draws a figure
        included, so the head and the tabs stand still when a reader switches the page -->
   <div class="shell">
-    <p v-if="failure !== null" class="error" role="alert">{{ FAILURE_MESSAGES[failure] }}</p>
+    <p v-if="failure !== null" class="error" role="alert">
+      {{ failureText(failure, failedReason) }}
+    </p>
     <p v-else-if="app === null" class="pending">Loading the app</p>
     <template v-else-if="current !== null">
       <header class="head">
@@ -2328,7 +2340,7 @@ onBeforeUnmount(() => {
            `values` is written as the attribute a page writes, and left off a panel
            which shares no knob -->
       <p v-if="switchFailure !== null" class="error" role="alert">
-        {{ FAILURE_MESSAGES[switchFailure] }} {{ SWITCH_MESSAGE }}
+        {{ failureText(switchFailure, switchReason) }} {{ SWITCH_MESSAGE }}
       </p>
       <section
         v-if="information"
@@ -3296,7 +3308,7 @@ onBeforeUnmount(() => {
   --_card-pad: 12px;
 
   /* five compact cards in the reading width of the shell: a card of 216px draws a plot of 192px,
-     wider than the least figure of a small panel (`FIGURES` of the panel, 160px) */
+     wider than the least figure of a small panel (`FIGURES` of the panel, 136px) */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
   /* the cards are compact, a head and a plot: the card of the settings says the line of the
      run of every panel, so the foot row keeps no room for one, and it holds an error alone */
@@ -3334,6 +3346,26 @@ onBeforeUnmount(() => {
 
 .grid.small > .cell > ::part(foot) {
   margin-top: 8px;
+}
+
+/* on a phone, from a shell of 316px (the content of a phone of 360px is 328px), the small cards
+   go two in a row, closer and with less padding: a card of 154 to 207px draws a figure of 136 to
+   189px, whose tick labels, axis labels, legend and readout keep their sizes (the least figure
+   of a small panel is 136px, `FIGURES` of the panel), where one card per row made a dashboard of
+   a dozen readouts six screens high. A wide card, a map panel or a live figure, keeps the whole
+   row */
+@container (316px <= width < 448px) {
+  .grid.small {
+    --_card-pad: 8px;
+
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+    margin-bottom: -8px;
+  }
+
+  .grid.small > .cell {
+    margin-bottom: 8px;
+  }
 }
 
 /* a map panel or a live figure on a page of small panels takes the whole row: in the column of
@@ -3730,6 +3762,7 @@ onBeforeUnmount(() => {
 
   .stage.figured > .settings {
     grid-area: settings;
+    align-self: start;
   }
 
   .stage.figured > .grid {
@@ -3741,10 +3774,12 @@ onBeforeUnmount(() => {
  * A dashboard, a page of small panels which draws the figure of its model, is one view of every
  * readout under the settings: the drawing and the cards of the knobs and of the settings share a
  * band above the panels, the drawing in the first half of the shell and the cards in the second,
- * and the panels take the whole width of the shell below it, four columns of small cards in the
- * reading width. The band is as high as the higher of its halves; the cards stay at its top. The
- * drawing is not sticky here: the panels are read below it in about two screens, and a sticky
- * band would cover a third of them. The band takes a drawing of 400px and cards of 400px beside
+ * and the panels take the whole width of the shell below it, five columns of small cards in the
+ * reading width. The band is as high as the higher of its halves; the cards stay at its top, the
+ * card of the settings alone is centred on the drawing, and they fit what they hold, never stretched to the height of a drawing which is higher than they are,
+ * which drew a card of the settings half empty below its controls. The drawing is not sticky
+ * here: the panels are read below it in about two screens, and a sticky band would cover a third
+ * of them. The band takes a drawing of 400px and cards of 400px beside
  * it, 816 + 32 px of the shell; below that the page is the column of every page with a figure.
  */
 @container (min-width: 848px) {
@@ -3766,6 +3801,7 @@ onBeforeUnmount(() => {
 
   .stage.figured.dashboard > .knobs {
     grid-area: knobs;
+    align-self: start;
   }
 
   .stage.figured.dashboard > .figure {
@@ -3777,6 +3813,14 @@ onBeforeUnmount(() => {
 
   .stage.figured.dashboard > .settings {
     grid-area: settings;
+    align-self: start;
+  }
+
+  /* the card of the settings alone beside a drawing, whose regions open the knobs, is centred on
+     it: a card at the top of a drawing almost twice its height left the half of the band below it
+     blank, and a card centred on the drawing reads as its legend */
+  .stage.figured.dashboard.bare > .settings {
+    align-self: center;
   }
 
   .stage.figured.dashboard > .grid {

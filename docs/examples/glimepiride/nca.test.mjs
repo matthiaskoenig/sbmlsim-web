@@ -155,7 +155,7 @@ const asked = []
  *
  * @param {string} panel the id of the panel
  * @param {object} body the body of the request
- * @returns {object} the answer, `panel/1`
+ * @returns {object} the answer, `panel/2`
  */
 function answerOf(panel, body) {
   const curve = { glimepiride: 'Carm_gli', m1: 'Carm_gli_m1', m2: 'Carm_gli_m2' }[panel]
@@ -167,7 +167,7 @@ function answerOf(panel, body) {
     (_, draw) => curveOf(dose, scale * (1 + 0.1 * Math.sin(draw + 1))).values,
   )
   return {
-    contract: 'panel/1',
+    contract: 'panel/2',
     spec_hash: 'b'.repeat(16),
     x: one.x,
     dims: [],

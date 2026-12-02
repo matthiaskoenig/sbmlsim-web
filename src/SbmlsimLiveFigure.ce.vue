@@ -32,12 +32,20 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 
-import { DEFAULT_TIMEOUT, FAILURE_MESSAGES, PanelClient, failureKind } from './client'
+import {
+  DEFAULT_TIMEOUT,
+  PanelClient,
+  failureDetail,
+  failureKind,
+  failureReason,
+  failureText as failureLine,
+} from './client'
 import type { FailureKind } from './client'
 import type { FigureSpec, LiveDeclaration, LiveSimulateResponse, PanelAxis } from './contract'
 import KnobControl from './KnobControl.ce.vue'
 import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
 import { filledSpec, fittedSpec } from './live'
+import { NARROW } from './map'
 import {
   DEFAULT_HEADING,
   drawnOverflow,
@@ -121,6 +129,8 @@ const answer = shallowRef<LiveSimulateResponse | null>(null)
 const pending = ref(false)
 /** What failed, `null` for nothing. */
 const failure = ref<FailureKind | 'renderer' | null>(null)
+/** The reason the endpoint gave for the failure, `null` for none (`plainReason`). */
+const failedReason = ref<string | null>(null)
 /** The values of the knobs the figure draws, by their ids. */
 const own = ref<Record<string, number>>({})
 /** The width of the figure, in px. */
@@ -171,8 +181,17 @@ const boxWidth = computed<number>(() => (width.value > 0 ? width.value : DEFAULT
 /** The px a legend right of a plot widened the figure by, which it is drawn narrower by. */
 const overflow = ref(0)
 
+/**
+ * Whether the legends go below the figure, which is then drawn at the width of its box: where a
+ * figure drawn narrower by its legends beside its plots would be narrower than `NARROW`, a width
+ * at which a figure is laid out for a phone, the legends go below and the figure fills its box.
+ */
+const legendBelow = ref(false)
+
 /** The width the spec of the figure asks for, the box less what its legends widen it by. */
-const drawnWidth = computed<number>(() => Math.max(MIN_WIDTH, boxWidth.value - 2 - overflow.value))
+const drawnWidth = computed<number>(() =>
+  Math.max(MIN_WIDTH, boxWidth.value - 2 - (legendBelow.value ? 0 : overflow.value)),
+)
 
 /** The spec drawn: the declaration's with the curves of the last run, fitted to the width. */
 const spec = computed(() => {
@@ -180,7 +199,11 @@ const spec = computed(() => {
   if (declared === null) {
     return null
   }
-  return fittedSpec(filledSpec(declared.spec, answer.value?.elements ?? null), drawnWidth.value)
+  return fittedSpec(
+    filledSpec(declared.spec, answer.value?.elements ?? null),
+    drawnWidth.value,
+    legendBelow.value,
+  )
 })
 
 /** The items of the line of the run. */
@@ -206,7 +229,7 @@ const failureText = computed<string>(() => {
   if (kind === null) {
     return ''
   }
-  return kind === 'renderer' ? NO_RENDERER : FAILURE_MESSAGES[kind]
+  return kind === 'renderer' ? NO_RENDERER : failureLine(kind, failedReason.value)
 })
 
 /** Draw the spec, attaching it on the first draw. */
@@ -224,8 +247,14 @@ function draw(): void {
       handle.update(next)
     }
     const wider = drawnOverflow(target, boxWidth.value - 2)
-    if (wider > 0 && drawnWidth.value - wider >= MIN_WIDTH) {
-      overflow.value += wider
+    if (wider > 0 && !legendBelow.value) {
+      if (drawnWidth.value - wider >= NARROW) {
+        overflow.value += wider
+      } else {
+        // beside its plots the legends leave a figure of a phone: they go below a figure which
+        // fills the box instead
+        legendBelow.value = true
+      }
     }
   } catch {
     failure.value = 'renderer'
@@ -268,9 +297,10 @@ async function simulate(): Promise<void> {
       return
     }
     failure.value = kind
+    failedReason.value = failureReason(error)
     host?.dispatchEvent(
       new CustomEvent('sbmlsim-error', {
-        detail: { kind, message: FAILURE_MESSAGES[kind] },
+        detail: failureDetail(kind, failedReason.value),
         bubbles: true,
         composed: true,
       }),
@@ -328,9 +358,10 @@ async function read(): Promise<void> {
     const kind = failureKind(error)
     if (kind !== 'aborted') {
       failure.value = kind
+      failedReason.value = failureReason(error)
       host?.dispatchEvent(
         new CustomEvent('sbmlsim-error', {
-          detail: { kind, message: FAILURE_MESSAGES[kind] },
+          detail: failureDetail(kind, failedReason.value),
           bubbles: true,
           composed: true,
         }),
@@ -419,6 +450,7 @@ const resized =
         if (measured > 0 && Math.abs(measured - width.value) >= 1) {
           width.value = Math.floor(measured)
           overflow.value = 0
+          legendBelow.value = false
         }
       })
 
