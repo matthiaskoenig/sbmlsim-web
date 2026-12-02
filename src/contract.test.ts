@@ -8,6 +8,7 @@ import { CONTRACTS, ContractError, checkContract, isBinding } from './contract'
 import type {
   AppDeclaration,
   AppFigure,
+  LinearConversion,
   PanelDataResponse,
   PanelDeclaration,
   SimulateRequest,
@@ -280,6 +281,8 @@ describe('the bindings of a live figure', () => {
     expect(isBinding({ ...base, simulation: null, points: ['a'], at: Number.NaN })).toBe(false)
     expect(isBinding({ ...base, simulation: null, points: [1], at: 4 })).toBe(false)
     expect(isBinding({ ...base, simulation: 's', y: 3 })).toBe(false)
+    expect(isBinding({ ...base, simulation: 's', points: ['a'], at: 4 })).toBe(false)
+    expect(isBinding({ ...base, simulation: 's', at: 4 })).toBe(false)
   })
 })
 
@@ -388,6 +391,14 @@ describe('the payloads of the service', () => {
     expect(panel.data.length).toBeGreaterThan(0)
     expect(data.length).toBeGreaterThan(0)
     expect(run.dims.length).toBe(1)
+  })
+
+  it('types the conversion of a curve as the service writes it', () => {
+    const conversion: LinearConversion = { factor: -100, offset: 100, unit: null }
+    expect(Object.keys(conversion).sort()).toEqual(['factor', 'offset', 'unit'])
+    for (const curve of served.panel.curves as { conversion: unknown }[]) {
+      expect(curve.conversion === null || typeof curve.conversion === 'object').toBe(true)
+    }
   })
 
   it('carry every field of the types of the contract and no other', () => {

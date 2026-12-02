@@ -172,8 +172,18 @@ export interface PanelCurve {
   unit: string | null
   /** The scale its axis is drawn on. */
   scale: CurveScale
-  /** The factor its values are converted by from the unit of the model, `null` for none. */
-  conversion?: string | number | null
+  /** The linear conversion of its values, `null` for none. */
+  conversion?: LinearConversion | null
+}
+
+/** A linear conversion: a value is converted into `unit`, then delivered as `factor * value + offset`. */
+export interface LinearConversion {
+  /** The factor of the value. */
+  factor: number
+  /** The value added after the factor. */
+  offset: number
+  /** The unit the value is converted into first, `null` for the unit the model gives. */
+  unit: string | null
 }
 
 /** The declaration of the study data drawn under a curve of a panel. */
@@ -1041,7 +1051,7 @@ export function isBinding(binding: unknown): binding is LiveBinding {
     return false
   }
   if (typeof one.simulation === 'string') {
-    return true
+    return one.points === undefined && one.at === undefined
   }
   return (
     one.simulation === null &&

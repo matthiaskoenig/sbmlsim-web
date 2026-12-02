@@ -77,6 +77,8 @@ export type {
   ModelsResponse,
   PanelAxis,
   PanelChange,
+  PanelSteadyState,
+  LinearConversion,
   PanelChoice,
   PanelCurve,
   PanelDataDeclaration,
