@@ -2925,9 +2925,11 @@ describe('the settings and the information of an app', () => {
     expect(image.alt).toBe('Model A')
     expect(image.getAttribute('loading')).toBe('lazy')
     expect(image.getAttribute('decoding')).toBe('async')
-    // an image and never markup: nothing of the drawing is a node of the shell
-    expect(figure.querySelector('svg')).toBeNull()
-    expect(figure.children).toHaveLength(1)
+    // an image and never markup: nothing of the drawing is a node of the shell, beside it only
+    // the button which opens it at full size
+    expect(figure.querySelector(':scope > img + button svg')).not.toBeNull()
+    expect(figure.querySelectorAll('img')).toHaveLength(1)
+    expect([...figure.children].map((one) => one.tagName)).toEqual(['IMG', 'BUTTON'])
     // as wide as the view at its aspect, on a phone as on a desktop
     const style = getComputedStyle(image)
     expect(style.width).toBe('100%')
@@ -2936,8 +2938,62 @@ describe('the settings and the information of an app', () => {
     // on the plate of a drawing, a token of the design and no colour of its own, which is the
     // surface of the view in a light scheme
     const own = [...element.shadowRoot.querySelectorAll('style')].at(-1)?.textContent ?? ''
-    expect(own).toMatch(/\.information-figure img \{[^}]*background: var\(--_drawing-bg\);/)
+    expect(own).toMatch(/\.information-figure > img \{[^}]*background: var\(--_drawing-bg\);/)
     expect(style.backgroundColor).toBe('transparent')
+  })
+
+  it('opens the drawing at full size in a dialog, by a click on it or its button, and closes it', async () => {
+    const drawing = `data:image/svg+xml;base64,${'PHN2Zy8+'.repeat(10)}`
+    declared = { ...figured(), information_figure: drawing }
+    document.head.innerHTML =
+      '<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">'
+    const viewport = document.head.querySelector('meta')
+    const element = await shell()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    const figure = part(element, '[part="information-figure"]')
+    const button = part(element, '[part="information-figure-open"]') as HTMLButtonElement
+    expect(button.tagName).toBe('BUTTON')
+    expect(button.getAttribute('aria-label')).toBe('Open the drawing at full size')
+    // no dialog and no second image before a reader opens it
+    expect(element.shadowRoot.querySelector('[part="information-overlay"]')).toBeNull()
+    button.focus()
+    button.click()
+    await settled()
+    const dialog = part(element, '[part="information-overlay"]') as HTMLDialogElement
+    expect(dialog.tagName).toBe('DIALOG')
+    expect(dialog.open).toBe(true)
+    expect(dialog.getAttribute('aria-label')).toBe('Model A')
+    // the drawing of the data URL, in a stage which pans in both directions and lets two fingers
+    // zoom, and the page lets the zoom happen meanwhile
+    const stage = inside(dialog, '[part="information-overlay-stage"]')
+    expect((inside(stage, 'img') as HTMLImageElement).getAttribute('src')).toBe(drawing)
+    const own = [...element.shadowRoot.querySelectorAll('style')].at(-1)?.textContent ?? ''
+    expect(own).toMatch(
+      /\.drawing-stage \{[^}]*overflow: auto;[^}]*touch-action: pan-x pan-y pinch-zoom;/,
+    )
+    expect(viewport?.getAttribute('content')).toBe('width=device-width, initial-scale=1')
+    // the focus is on its close button, which has a name
+    const close = part(element, '[part="information-overlay-close"]') as HTMLButtonElement
+    expect(close.getAttribute('aria-label')).toBe('Close the drawing')
+    expect(element.shadowRoot.activeElement).toBe(close)
+    // closed by its button: gone, the viewport of the page its own and the focus back
+    close.click()
+    await settled()
+    expect(element.shadowRoot.querySelector('[part="information-overlay"]')).toBeNull()
+    expect(viewport?.getAttribute('content')).toBe(
+      'width=device-width, initial-scale=1, user-scalable=no',
+    )
+    expect(element.shadowRoot.activeElement).toBe(button)
+    // a click on the drawing opens it as well, and Escape (the cancel of the dialog) closes it
+    ;(inside(figure, ':scope > img') as HTMLImageElement).click()
+    await settled()
+    const again = part(element, '[part="information-overlay"]') as HTMLDialogElement
+    expect(again.open).toBe(true)
+    again.close()
+    await settled()
+    expect(element.shadowRoot.querySelector('[part="information-overlay"]')).toBeNull()
+    document.head.innerHTML = ''
   })
 
   it('shows no drawing in the information of an app without one', async () => {

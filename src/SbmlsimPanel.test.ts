@@ -12,14 +12,14 @@ import type {
 } from './contract'
 import { PANEL_TAG, register } from './index'
 import type { SbmlsimPanelHTMLElement } from './index'
-import { plotSvg, tableMeasure } from './plot'
+import { plotFigure, tableMeasure } from './plot'
 
-// the renderer as it is, with `plotSvg` counted: a figure which is laid out
+// the renderer as it is, with `plotFigure` counted: a figure which is laid out
 // again is one more call of it, which is how a test sees that a font which
 // arrives late lays the figure out once and not once per event of the page
 vi.mock('./plot', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./plot')>()
-  return { ...actual, plotSvg: vi.fn(actual.plotSvg) }
+  return { ...actual, plotFigure: vi.fn(actual.plotFigure) }
 })
 
 // The element runs in a dom, which is `happy-dom` for this file alone: every
@@ -1225,6 +1225,27 @@ describe('the frame of the value axis', () => {
     expect(Math.max(...ticks(element).map(Number))).toBeGreaterThanOrEqual(40)
     // its label is written once, inside it, and no legend entry names it
     expect(figure(element).split('Therapeutic range')).toHaveLength(2)
+  })
+
+  it('draws the figure again with the places the labels of its bands were written at', async () => {
+    served.panel = () =>
+      Promise.resolve({
+        ...declaration(),
+        contract: 'panel/2',
+        bands: [{ low: 30, high: 40, label: 'Therapeutic range' }],
+      })
+    const element = await started()
+    const calls = vi.mocked(plotFigure).mock.calls
+    const results = vi.mocked(plotFigure).mock.results
+    const last = results[results.length - 1]?.value as { bandLabelPlaces: object } | undefined
+    expect(last?.bandLabelPlaces).toEqual({ 'Therapeutic range': 'left' })
+    // a knob which moves draws the figure again, from the places of the draw before
+    const before = calls.length
+    move(control(element, 'knobB'), '0.2', 'input')
+    await nextTick()
+    expect(calls.length).toBeGreaterThan(before)
+    expect(calls[calls.length - 1]?.[0].bandLabelPlaces).toEqual({ 'Therapeutic range': 'left' })
+    expect(figure(element)).toContain('data-place="left"')
   })
 
   it('draws no reference band for a declaration without bands', async () => {
@@ -3187,19 +3208,19 @@ describe('the measure of the text', () => {
     const fonts = loading()
     const element = await started()
     await settled()
-    const drawn = vi.mocked(plotSvg).mock.calls.length
+    const drawn = vi.mocked(plotFigure).mock.calls.length
     const before = figure(element)
     // the font arrives, and it is wider than the one the browser drew meanwhile
     state.factor = 2
     fonts.arrive()
     await settled()
-    expect(vi.mocked(plotSvg).mock.calls.length).toBe(drawn + 1)
+    expect(vi.mocked(plotFigure).mock.calls.length).toBe(drawn + 1)
     expect(figure(element)).not.toBe(before)
     // the page loads other fonts, and the figure is not laid out for them
     fonts.set.dispatchEvent(new Event('loadingdone'))
     fonts.set.dispatchEvent(new Event('loading'))
     await settled()
-    expect(vi.mocked(plotSvg).mock.calls.length).toBe(drawn + 1)
+    expect(vi.mocked(plotFigure).mock.calls.length).toBe(drawn + 1)
   })
 
   it('lays the figure out in the sizes a host sets the font of the figure to', async () => {
