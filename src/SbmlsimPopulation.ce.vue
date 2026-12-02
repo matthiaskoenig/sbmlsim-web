@@ -137,6 +137,11 @@ const pending = ref(false)
 const failure = ref<FailureKind | 'renderer' | 'summaries' | null>(null)
 /** The reason the endpoint gave for that failure, `null` for none (`plainReason`). */
 const failedReason = ref<string | null>(null)
+/**
+ * The lines of the failures of the state before, which the foot shows, dimmed, while the next
+ * state runs without a failure of its own; none once it settled.
+ */
+const keptLines = ref<string[]>([])
 /** The values of the knobs a reader moved, by their ids. */
 const own = ref<Record<string, number>>({})
 /** The optional knobs a reader switched known, by their ids. */
@@ -387,8 +392,18 @@ const failureLines = computed<string[]>(() => {
     byLine.set(one.line, [...(byLine.get(one.line) ?? []), one.text])
   }
   const knob = scanLabel.value
-  return [...byLine].map(([line, texts]) => `${knob} ${texts.join(', ')}: ${line}`.trimStart())
+  const lines = [...byLine].map(([line, texts]) =>
+    `${knob} ${texts.join(', ')}: ${line}`.trimStart(),
+  )
+  // the next state keeps the lines of the state before until a failure of its own or until it
+  // settled, so a release of a failed state does not take their height away
+  return lines.length === 0 && pending.value ? keptLines.value : lines
 })
+
+/** Whether the lines of the failures shown are the ones of the state before. */
+const failuresKept = computed<boolean>(
+  () => failure.value === null && failed.value.length === 0 && failureLines.value.length > 0,
+)
 
 /** The items of the line of the run of the last answer, none before one. */
 const runLine = computed<string[]>(() => {
@@ -522,6 +537,7 @@ async function simulate(): Promise<void> {
   const values = declared.scan.values
   const knobs = state.value
   const variant = props.variant
+  keptLines.value = failure.value === null ? failureLines.value : []
   slots.value = values.map(() => null)
   failure.value = null
   failedReason.value = null
@@ -548,6 +564,7 @@ async function simulate(): Promise<void> {
     if (flight === controller) {
       flight = null
       pending.value = false
+      keptLines.value = []
       const refused = slots.value.find((one) => one?.kind === 'failure')
       if (refused?.kind === 'failure') {
         say('sbmlsim-error', failureDetail(refused.failure, refused.reason))
@@ -575,6 +592,7 @@ async function load(): Promise<void> {
     failedReason.value = null
     slots.value = declared.scan.values.map(() => null)
     previous = {}
+    keptLines.value = []
     declaration.value = declared
   } catch (error) {
     if (flight !== controller) {
@@ -783,7 +801,13 @@ defineExpose({ activate, freeze, reset, result })
       </div>
     </div>
     <div part="foot" class="foot">
-      <p v-for="(line, index) in failureLines" :key="index" class="error" role="alert">
+      <p
+        v-for="(line, index) in failureLines"
+        :key="index"
+        class="error"
+        :class="{ kept: failuresKept }"
+        role="alert"
+      >
         {{ line }}
       </p>
       <!-- the line of the run keeps its room before an answer, so the element keeps its height
@@ -836,6 +860,11 @@ defineExpose({ activate, freeze, reset, result })
   margin: 0;
   color: var(--_fg-soft);
   font-size: var(--_font-size-small);
+}
+
+/* the lines of the failures of the state before, while the next state runs */
+.error.kept {
+  opacity: 0.55;
 }
 
 .progress.hidden,

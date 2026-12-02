@@ -562,4 +562,34 @@ describe('the population panel', () => {
     // the line of the run keeps its room while the answers are cleared
     expect(root(element).querySelector('.run-line')).not.toBeNull()
   }, 60_000)
+
+  it('keeps the lines of a failed state while the next state runs', async () => {
+    const values = declaration.scan.values
+    const refused = values[values.length - 1] ?? 0
+    refusing.set(refused, 'the resection leaves too little liver')
+    const element = await population()
+    await until(
+      () => !progress(element).includes('simulating') && progress(element).includes('refused'),
+      'the failed state',
+    )
+    const line = (): Element | null => root(element).querySelector('[part=foot] .error')
+    const text = line()?.textContent.trim()
+    expect(text).toContain(`resection ${String(refused)}:`)
+    expect(line()?.classList.contains('kept')).toBe(false)
+    // the next state runs: the line of the state before stays, dimmed
+    holding = true
+    await moveKnob(element, 'bw', 140)
+    await until(() => held.length > 0, 'the requests of the next state')
+    await tick()
+    expect(line()?.textContent.trim()).toBe(text)
+    expect(line()?.classList.contains('kept')).toBe(true)
+    // it settles with its own refusal, which is no longer the kept line
+    holding = false
+    for (const release of held.splice(0)) {
+      release()
+    }
+    await until(() => !progress(element).includes('simulating'), 'the next state')
+    expect(line()?.textContent.trim()).toBe(text)
+    expect(line()?.classList.contains('kept')).toBe(false)
+  }, 60_000)
 })

@@ -656,11 +656,13 @@ function tickText(tick: number): string {
 }
 
 /**
- * Get an axis of values or of counts which carries the invisible label `RESERVED_TICK` at both of
- * its ends, which the renderer sizes the margins of the plot by: its left margin by the widest
- * label and its top and bottom by the labels at its ends, so the area of a plot is the same for
- * any ticks, none included. The visible ticks each get their label, and a reserved one is drawn
- * before the visible tick at its place, which covers it.
+ * Get an axis of values or of counts which carries the invisible label `RESERVED_TICK`, which the
+ * renderer sizes the margins of the plot by: its left margin by the widest label and its top and
+ * bottom by the labels at its ends, so the area of a plot is the same for any ticks, none
+ * included. An axis of no visible tick has a reserved label at both ends and no tick marks; any
+ * other at each end which is a visible tick, else at its first tick, so no mark is drawn without
+ * a label. The visible ticks each get their label, and a reserved one is drawn before the visible
+ * tick at its place, which covers it.
  *
  * @param axis the axis, with its range (`min`, `max`) and its visible ticks
  * @param canvas the colour of the surface the figure is drawn on
@@ -670,14 +672,87 @@ function reservedAxis(axis: Record<string, unknown>, canvas: string): Record<str
   const ticks = Array.isArray(axis.ticks) ? (axis.ticks as number[]) : []
   const min = typeof axis.min === 'number' ? axis.min : (ticks[0] ?? 0)
   const max = typeof axis.max === 'number' ? axis.max : (ticks[ticks.length - 1] ?? 1)
+  if (ticks.length === 0) {
+    // no visible tick: the reserved labels at both ends and no tick mark, which would read as a
+    // tick without a label
+    return {
+      ...axis,
+      min,
+      max,
+      ticks: [min, max],
+      tick_labels: [RESERVED_TICK, RESERVED_TICK],
+      tick_label_color: [canvas, canvas],
+      tick_marks_visible: false,
+    }
+  }
+  // a reserved label only at an end which is a visible tick, whose mark is drawn anyway; at a
+  // declared limit which is no tick (`0.95`) it would draw a mark without a label; the first tick
+  // carries one in any case, for the left margin
+  const ends = [min, max].filter((end) => ticks.some((tick) => sameTick(tick, end)))
+  const reserved = ends.length > 0 ? ends : [ticks[0] ?? min]
   return {
     ...axis,
     min,
     max,
-    ticks: [min, max, ...ticks],
-    tick_labels: [RESERVED_TICK, RESERVED_TICK, ...ticks.map(tickText)],
-    tick_label_color: [canvas, canvas, ...ticks.map(() => TICK_TEXT)],
+    ticks: [...reserved, ...ticks],
+    tick_labels: [...reserved.map(() => RESERVED_TICK), ...ticks.map(tickText)],
+    tick_label_color: recoloured(
+      [...reserved.map(() => RESERVED_TICK), ...ticks.map(tickText)],
+      canvas,
+    ),
   }
+}
+
+/**
+ * Get whether two ticks are one, within the digits of a tick.
+ *
+ * @param one a tick
+ * @param other another tick
+ * @returns whether they are the same value
+ */
+function sameTick(one: number, other: number): boolean {
+  return Math.abs(one - other) <= 1e-9 * Math.max(1, Math.abs(one), Math.abs(other))
+}
+
+/**
+ * Get the colours of the labels of the ticks of an axis: the canvas for a reserved label, which
+ * is not seen, the text of the ticks for every other.
+ *
+ * @param labels the labels of the ticks
+ * @param canvas the colour of the surface the figure is drawn on
+ * @returns the colour of every label
+ */
+function recoloured(labels: string[], canvas: string): string[] {
+  return labels.map((label) => (label === RESERVED_TICK ? canvas : TICK_TEXT))
+}
+
+/**
+ * Get an axis of the state before in the colours of now: a scheme of the page which changed while
+ * the state runs draws its reserved labels in the colour of the new canvas, so none is seen.
+ *
+ * @param axis the axis the state before drew
+ * @param canvas the colour of the surface the figure is drawn on now
+ * @returns the axis
+ */
+function keptAxis(axis: Record<string, unknown>, canvas: string): Record<string, unknown> {
+  const labels = axis.tick_labels
+  return Array.isArray(labels)
+    ? { ...axis, tick_label_color: recoloured(labels as string[], canvas) }
+    : axis
+}
+
+/**
+ * Get the range of the axis of the draws of a histogram: half a bin beyond its first and its
+ * last edge, a function of the bins alone, so a frame which keeps it is the frame of its bins.
+ *
+ * @param edges the edges of the bins
+ * @returns the range, `min` and `max`
+ */
+export function histogramRange(edges: number[]): { min: number; max: number } {
+  const first = edges[0] ?? 0
+  const last = edges[edges.length - 1] ?? first + 1
+  const half = edges.length > 1 ? (last - first) / (edges.length - 1) / 2 : 0.5
+  return { min: first - half, max: last + half }
 }
 
 /**
@@ -803,7 +878,10 @@ function plotOf(
     return {
       id,
       x: axis,
-      y: kept?.y ?? reservedAxis(valueAxis(plot, label, unit, stats), colors.canvas),
+      y:
+        kept === undefined
+          ? reservedAxis(valueAxis(plot, label, unit, stats), colors.canvas)
+          : keptAxis(kept.y, colors.canvas),
       legend: false,
       elements: [
         ...(positions.length === 0
@@ -837,7 +915,7 @@ function plotOf(
   return {
     id,
     x:
-      kept?.x ??
+      (kept === undefined ? undefined : keptAxis(kept.x, colors.canvas)) ??
       (bins === null
         ? {
             label,
@@ -846,17 +924,18 @@ function plotOf(
             ticks: [0],
             tick_labels: ['0'],
             tick_label_color: [colors.canvas],
+            tick_marks_visible: false,
           }
         : {
             // the range of the bins, which the axis keeps as the frame of the next state while
             // its bins are on their way, when it has no data the renderer could range it by
             label,
-            min: bins.edges[0] ?? 0,
-            max: bins.edges.at(-1) ?? 1,
+            // half a bin beyond the first and the last edge, so no bin sits on the axis line
+            ...histogramRange(bins.edges),
             ticks: valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
           }),
     y:
-      kept?.y ??
+      (kept === undefined ? undefined : keptAxis(kept.y, colors.canvas)) ??
       reservedAxis(
         {
           label: state.countLabel ?? COUNT_LABEL,

@@ -18,6 +18,7 @@ import {
   countTicks,
   drawnAxes,
   enclosingTicks,
+  histogramRange,
   failedValues,
   markId,
   valueTicks,
@@ -518,6 +519,79 @@ describe('the drawing of a population', () => {
       expect(axisLines(next)).toEqual(axisLines(done))
       expect(elementsOf(next, 0)).toEqual([expect.objectContaining({ text: WAITING })])
     }
+  })
+
+  it('pads the draws of a histogram by half a bin beyond its edges', () => {
+    expect(histogramRange([0, 1, 2, 3, 4])).toEqual({ min: -0.5, max: 4.5 })
+    expect(histogramRange([10, 30])).toEqual({ min: 0, max: 40 })
+    const spec = populationSpec(state(ANSWERS), summaries())
+    const bins = elementsOf(spec, 2)[0] as { edges: number[] }
+    const x = plotsOf(spec)[2]?.x as { min: number; max: number; ticks: number[] }
+    const half = ((bins.edges.at(-1) ?? 0) - (bins.edges[0] ?? 0)) / (bins.edges.length - 1) / 2
+    expect(x.min).toBeCloseTo((bins.edges[0] ?? 0) - half, 12)
+    expect(x.max).toBeCloseTo((bins.edges.at(-1) ?? 0) + half, 12)
+    // the ticks stay within the bins
+    expect(
+      x.ticks.every((tick) => tick >= (bins.edges[0] ?? 0) && tick <= (bins.edges.at(-1) ?? 0)),
+    ).toBe(true)
+    // a function of the bins: the same answers give the same range
+    expect(plotsOf(populationSpec(state(ANSWERS), summaries()))[2]?.x).toEqual(x)
+    expect(plot.render(spec)).toContain('<svg')
+  })
+
+  it('draws no tick mark without a visible label', () => {
+    // an empty frame: no visible tick and no mark
+    const empty = populationSpec({ ...state([]), running: true }, summaries())
+    for (const one of plotsOf(empty)) {
+      if (visibleTicks(one.y).length === 0) {
+        expect(one.y).toMatchObject({ tick_marks_visible: false })
+      }
+    }
+    expect(plotsOf(empty)[2]?.x).toMatchObject({ tick_marks_visible: false })
+    // a declared limit which is no tick carries no reserved label, so no mark without a label
+    const limited = {
+      ...DECLARATION,
+      plots: DECLARATION.plots.map((one) => (one.kind === 'box' ? { ...one, y_max: 0.95 } : one)),
+    }
+    const spec = populationSpec({ ...state(ANSWERS), declaration: limited }, summaries())
+    const y = plotsOf(spec)[0]?.y as { ticks: number[]; max: number; tick_marks_visible?: boolean }
+    expect(y.max).toBe(0.95)
+    expect(y.ticks).not.toContain(0.95)
+    const visible = visibleTicks(y)
+    expect(visible.length).toBeGreaterThanOrEqual(3)
+    // every tick, a reserved one included, is at a visible tick, whose mark is its own
+    expect(y.ticks.every((tick) => visible.includes(tick))).toBe(true)
+    expect(y.tick_marks_visible).toBeUndefined()
+    // a filled axis whose ends are ticks keeps a reserved label at both ends
+    const filled = plotsOf(populationSpec(state(ANSWERS), summaries()))[0]?.y as {
+      ticks: number[]
+      min: number
+      max: number
+      tick_labels: string[]
+    }
+    expect(filled.tick_labels.slice(0, 2)).toEqual([RESERVED_TICK, RESERVED_TICK])
+    expect(filled.ticks.slice(0, 2)).toEqual([filled.min, filled.max])
+  })
+
+  it('draws the reserved labels of kept axes in the canvas of the scheme of now', () => {
+    const done = populationSpec(state(ANSWERS), summaries())
+    // the scheme of the page turns dark while the next state runs
+    const next = populationSpec(
+      { ...state([]), running: true, previous: drawnAxes(done), colors: DARK_COLORS },
+      summaries(),
+    )
+    plotsOf(next).forEach((one, index) => {
+      for (const part of ['x', 'y'] as const) {
+        const axis = one[part] as { tick_labels?: string[]; tick_label_color?: string[] }
+        const before = plotsOf(done)[index]?.[part] as { ticks?: number[] }
+        expect((axis as { ticks?: number[] }).ticks).toEqual(before.ticks)
+        axis.tick_labels?.forEach((label, tick) => {
+          expect(axis.tick_label_color?.[tick]).toBe(
+            label === RESERVED_TICK ? DARK_COLORS.canvas : '#3b424d',
+          )
+        })
+      }
+    })
   })
 
   it('marks a failed value of a dense scan with a glyph, and of a sparse one with its word', () => {

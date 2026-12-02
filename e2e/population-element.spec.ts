@@ -31,16 +31,23 @@ async function gate(page: Page): Promise<Gate> {
   const one: Gate = { held: [], holding: new Set(), refusing: new Map() }
   await page.route(SIMULATE, async (route) => {
     const { scan } = route.request().postDataJSON() as { scan: number }
-    const reason = one.refusing.get(scan)
-    if (reason !== undefined) {
-      await route.fulfill({ status: 422, json: { detail: reason } })
-    } else if (one.holding.has(scan)) {
+    if (one.holding.has(scan)) {
       one.held.push({ scan, route })
     } else {
-      await route.continue()
+      await answer(one, scan, route)
     }
   })
   return one
+}
+
+/** Answer a run: refused where the gate refuses its value, else by the endpoint. */
+async function answer(one: Gate, scan: number, route: Route): Promise<void> {
+  const reason = one.refusing.get(scan)
+  if (reason !== undefined) {
+    await route.fulfill({ status: 422, json: { detail: reason } })
+  } else {
+    await route.continue()
+  }
 }
 
 /** Let the runs of some values of the scan through, and stop holding them. */
@@ -51,8 +58,8 @@ async function release(one: Gate, values: number[]): Promise<void> {
   const going = one.held.filter((held) => values.includes(held.scan))
   one.held = one.held.filter((held) => !values.includes(held.scan))
   for (const held of going) {
-    // a run of a state which was left is stopped by the page, and continued into nothing
-    await held.route.continue().catch(() => undefined)
+    // a run of a state which was left is stopped by the page, and answered into nothing
+    await answer(one, held.scan, held.route).catch(() => undefined)
   }
 }
 
@@ -121,6 +128,32 @@ for (const width of WIDTHS) {
     await release(one, VALUES)
     await expect.poll(() => progress(page)).toMatch(/^3 of 3 values/)
     expect(await layout(page)).toEqual(done)
+  })
+}
+
+for (const width of WIDTHS) {
+  test(`keeps the height of a failed state over the next state of a knob, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    const one = await open(page, width, [])
+    one.refusing.set(0.9, 'a resection of 90 % leaves too little liver')
+    await expect.poll(() => progress(page)).toMatch(/^2 of 3 values 1 value refused/)
+    const failed = await layout(page)
+    await expect(population(page).locator('[part=foot] .error')).toHaveCount(1)
+    // the next state runs: the line of the failure of the state before keeps its room
+    for (const value of VALUES) {
+      one.holding.add(value)
+    }
+    await population(page).locator('#knob-bw').focus()
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => one.held.length).toBe(VALUES.length)
+    await expect.poll(() => progress(page)).toContain('simulating')
+    await expect(population(page).locator('[part=foot] .error.kept')).toHaveCount(1)
+    expect(await layout(page)).toEqual(failed)
+    await release(one, VALUES)
+    await expect.poll(() => progress(page)).toMatch(/^2 of 3 values 1 value refused/)
+    await expect(population(page).locator('[part=foot] .error.kept')).toHaveCount(0)
+    expect(await layout(page)).toEqual(failed)
   })
 }
 
