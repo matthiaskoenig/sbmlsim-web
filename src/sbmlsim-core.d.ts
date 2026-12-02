@@ -1,5 +1,5 @@
 /**
- * The modules of the JavaScript host of sbmlsim-core the tests draw and summarize with, a
+ * The modules of the JavaScript host of sbmlsim-core the tests draw, summarize and simulate with, a
  * dependency of the development alone: a page registers the renderer and its summaries
  * (`registerRenderer`), the library imports nothing of it. The types are the ones of `Plot`,
  * `FigureHandle` and `BoxStats` of `./renderer`, which an ambient module cannot import.
@@ -39,4 +39,25 @@ declare module 'sbmlsim-core/summary' {
   export function percentile(sorted: ArrayLike<number>, q: number): number
   export const WHISKERS: number
   export const DEFAULT_BINS: number
+}
+
+declare module 'sbmlsim-core/compile' {
+  export function createCompiler(options: { compiler: Uint8Array | WebAssembly.Module }): Promise<{
+    compile(sbml: string): { wasm: Uint8Array; description: object }
+  }>
+}
+
+declare module 'sbmlsim-core/panels' {
+  /** The endpoint of a bundle, a function with the signature of `fetch`. */
+  export interface PanelEndpoint {
+    (url: string, init: RequestInit): Promise<Response>
+    close(): void
+  }
+  export function createPanelEndpoint(options: {
+    bundle: string | URL
+    runtime?: { engine: string | URL; mathlib: string | URL }
+    workers?: number
+    createWorker?: (url: URL) => unknown
+    fetch?: (url: string | URL) => Promise<Response>
+  }): PanelEndpoint
 }

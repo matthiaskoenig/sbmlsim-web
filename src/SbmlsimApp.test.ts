@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { boxStats, histogram } from 'sbmlsim-core/summary'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
@@ -12,8 +13,10 @@ import type {
   SimulateRequest,
   SimulateResponse,
 } from './contract'
-import { APP_TAG, register } from './index'
+import populationFixture from './fixtures/populationpanel.json'
+import { APP_TAG, POPULATION_TAG, register } from './index'
 import { FROZEN_RUNS } from './plot'
+import { registerRenderer, resetRenderer } from './renderer'
 
 // The shell runs in a dom, which is `happy-dom` for this file alone. Nothing
 // here reaches the network: `fetch` is a stub which answers the routes of an
@@ -199,6 +202,10 @@ function sharedOf(given: Given, variant: string | null = null): AppDeclaration['
       const first = new Map<string, PanelAxis>()
       const declaring = new Map<string, string[]>()
       for (const id of page.panels) {
+        // a population panel owns its knobs, which no other part of a page shares
+        if (kindsOf[id] === 'population' && !populationsShared) {
+          continue
+        }
         const own = variant === null ? undefined : variantKnobs[variant]?.[id]
         for (const knob of own ?? knobsOf[id] ?? panelDeclaration(id).axes) {
           if (!first.has(knob.id)) {
@@ -248,8 +255,11 @@ let subtitlesOf: Record<string, string> = {}
 /** The columns of plots the heads name a live figure with, by its id, where they name them. */
 let columnsOf: Record<string, number> = {}
 
-/** The kind the heads name a part by its id, for a map panel or a live figure. */
-let kindsOf: Record<string, 'panel' | 'map' | 'figure'> = {}
+/** The kind the heads name a part by its id, for a map panel, a live figure or a population. */
+let kindsOf: Record<string, 'panel' | 'map' | 'figure' | 'population'> = {}
+
+/** Whether the stub names a population among the panels of a shared knob, which no service does. */
+let populationsShared = false
 
 /** The knobs of a panel by its id, for a panel which declares others than `knobA`. */
 let knobsOf: Record<string, PanelAxis[]> = {}
@@ -380,6 +390,7 @@ beforeEach(() => {
   appGate = null
   subtitlesOf = {}
   kindsOf = {}
+  populationsShared = false
   columnsOf = {}
   calls = []
   hang = null
@@ -410,6 +421,18 @@ beforeEach(() => {
             })
       const gate = variant === null ? null : appGate
       return gate === null ? Promise.resolve(answer) : gate.then(() => answer)
+    }
+    // a population panel: the declaration and the answers of the fixture of the service
+    if (path.includes('/populations/')) {
+      const answers = populationFixture.answers as { scan: number }[]
+      return Promise.resolve(
+        json(
+          path.endsWith('/simulate')
+            ? (answers.find((one) => one.scan === (body as { scan?: number } | null)?.scan) ??
+                answers[0])
+            : populationFixture.declaration,
+        ),
+      )
     }
     if (path.endsWith('/simulate')) {
       if (hang !== null && init?.signal) {
@@ -448,6 +471,7 @@ afterEach(() => {
   document.removeEventListener('sbmlsim-scale', noteScale)
   vi.useRealTimers()
   document.body.innerHTML = ''
+  resetRenderer()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -3270,6 +3294,55 @@ describe('the map panels and live figures of a page', () => {
     kindsOf = {}
     const before = await shell({ page: 'pageA' })
     expect(before.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelA')
+  })
+
+  it('a population part is placed and its knobs are not shared', async () => {
+    kindsOf = { panelB: 'population' }
+    // the renderer of the page with the summaries of a sample, which a population is drawn with
+    registerRenderer({
+      plot: { colors: () => [], render: () => '' },
+      attachFigure: () => ({ update: () => undefined, dispose: () => undefined }),
+      boxStats,
+      histogram,
+    })
+    const element = await shell({ page: 'pageB' })
+    const placed = element.shadowRoot.querySelector(POPULATION_TAG)
+    expect(placed?.getAttribute('panel')).toBe('panelB')
+    expect(element.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelC')
+    // the knobs of a population are its own: no value and no scan of the shell reach it, and the
+    // shell draws no control of them
+    expect(placed?.hasAttribute('values')).toBe(false)
+    expect(placed?.hasAttribute('scan')).toBe(false)
+    expect(element.shadowRoot.querySelector('[part=settings] #knob-knobA')).toBeNull()
+    expect(placed?.getAttribute('head')).toContain('Title of panelB')
+    // the population draws its own knobs and runs a request per value of its scan
+    expect(placed?.shadowRoot?.querySelector('#knob-bw')).not.toBeNull()
+    expect(calls.filter((one) => one.url.includes('/populations/panelB/simulate'))).toHaveLength(
+      populationFixture.declaration.scan.values.length,
+    )
+    // an app which names a population among the panels of a shared knob gives it no value either
+    populationsShared = true
+    declared = app({
+      pages: [
+        {
+          id: 'pageB',
+          title: 'Page B',
+          panels: ['panelA', 'panelB', 'panelC'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
+    })
+    const mixed = await shell({ page: 'pageB' })
+    expect(mixed.shadowRoot.querySelector(POPULATION_TAG)?.hasAttribute('values')).toBe(false)
+    expect(
+      JSON.parse(
+        mixed.shadowRoot.querySelector('sbmlsim-panel[panel=panelC]')?.getAttribute('values') ??
+          '{}',
+      ),
+    ).toEqual({ knobA: 1 })
   })
 
   it('leaves the settings of the plots of panels of curves out of a page of figures', async () => {

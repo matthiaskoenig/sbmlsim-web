@@ -23,10 +23,17 @@
  * of that element, which takes its stylesheet in with it (`*.ce.vue`), so its
  * label points at its input inside one root.
  *
+ * An optional knob (a knob of a population panel whose value may not be known,
+ * e.g. a liver volume which was not measured) draws a switch `unknown` on the
+ * line of its label, beside its control: on, the default, the knob is unknown,
+ * its control takes no movement and its readout says `unknown`; off, it is
+ * known at the value of its control, its lower bound as any other. The switch
+ * is named by the label of the knob and the word `unknown`.
+ *
  * It holds no state: it shows the value it is given and says what a reader did,
  * `input` while a slider is dragged and `change` when it is released or a
  * choice is picked, which is the difference between reading a grid and asking
- * for a run.
+ * for a run, and `unknown` when the switch of an optional knob is flipped.
  */
 
 import { computed } from 'vue'
@@ -50,6 +57,8 @@ import {
 const CUSTOM = 'custom'
 /** The value a select shows while the page scans its knob, which no value of a knob is. */
 const SCANNED = 'scanned'
+/** What the readout of an optional knob says while its value is unknown. */
+const UNKNOWN = 'unknown'
 
 const props = defineProps({
   /** The knob. */
@@ -71,6 +80,11 @@ const props = defineProps({
    * knob reserves its width for as for the values of its slider.
    */
   more: { type: Array as PropType<number[]>, default: () => [] },
+  /**
+   * Whether an optional knob is unknown: its control takes no movement and its readout says
+   * `unknown`. Ignored for a knob which is not optional, whose value is always known.
+   */
+  unknown: { type: Boolean, default: false },
 })
 
 const emit = defineEmits<{
@@ -78,7 +92,21 @@ const emit = defineEmits<{
   input: [value: number]
   /** The slider was released at a value, or a choice was picked. */
   change: [value: number]
+  /** The switch of an optional knob was flipped: whether the knob is unknown now. */
+  unknown: [on: boolean]
 }>()
+
+/** Whether the knob may be unknown, which draws the switch. */
+const optional = computed<boolean>(() => props.axis.optional === true)
+
+/** Whether the knob is unknown now: an optional knob whose switch is on. */
+const unknownNow = computed<boolean>(() => optional.value && props.unknown)
+
+/** Whether the control takes no movement. */
+const locked = computed<boolean>(() => props.disabled || props.scanned || unknownNow.value)
+
+/** What the readout and the slider say in place of a value, empty for the value itself. */
+const instead = computed<string>(() => (props.scanned ? SCANNED : unknownNow.value ? UNKNOWN : ''))
 
 /**
  * Get the id of the control, which its label points at.
@@ -101,7 +129,7 @@ const stops = computed<PanelChoice[]>(() => stopsOf(props.axis))
 const readoutWidth = computed<string>(
   () =>
     // a pixel more than the characters, which a text of their number never overruns by rounding
-    `calc(${String(Math.max(readoutChars(props.axis, KNOB_DIGITS, props.more), props.scanned ? SCANNED.length : 0))}ch + 1px)`,
+    `calc(${String(Math.max(readoutChars(props.axis, KNOB_DIGITS, props.more), props.scanned ? SCANNED.length : 0, optional.value ? UNKNOWN.length : 0))}ch + 1px)`,
 )
 
 /**
@@ -143,6 +171,38 @@ function stopsId(): string {
  */
 function stopsName(): string {
   return `${knobLabel(props.axis)} named value`
+}
+
+/**
+ * Get the id of the switch of the unknown state of an optional knob.
+ *
+ * @returns an id which is unique inside the shadow root it is drawn in
+ */
+function unknownId(): string {
+  return `knob-${props.axis.id}-unknown`
+}
+
+/**
+ * Get the name of the switch of the unknown state: the label of the knob without its unit and
+ * the word `unknown`, e.g. `liver volume unknown`, given as text as the name of the select of the
+ * stops (`stopsName`).
+ *
+ * @returns the accessible name of the switch
+ */
+function unknownName(): string {
+  return `${props.axis.label} ${UNKNOWN}`
+}
+
+/**
+ * Say that the switch of the unknown state was flipped.
+ *
+ * @param event the `change` event of the switch
+ */
+function flip(event: Event): void {
+  const target = event.target
+  if (target instanceof HTMLInputElement) {
+    emit('unknown', target.checked)
+  }
 }
 
 /**
@@ -214,8 +274,24 @@ function key(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="knob" :class="{ stopped: stops.length > 0 }">
-    <label class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
+  <div class="knob" :class="{ stopped: stops.length > 0, unknown: unknownNow }">
+    <!-- the line of the label, with the switch of the unknown state of an optional knob -->
+    <div v-if="optional" class="knob-head">
+      <label class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
+      <label class="knob-unknown">
+        <input
+          :id="unknownId()"
+          type="checkbox"
+          role="switch"
+          :checked="props.unknown"
+          :aria-label="unknownName()"
+          :disabled="props.disabled"
+          @change="flip($event)"
+        />
+        <span aria-hidden="true">{{ UNKNOWN }}</span>
+      </label>
+    </div>
+    <label v-else class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
     <!-- the controls of the knob, under the line of its label -->
     <div class="knob-body">
       <template v-if="props.axis.kind === 'range'">
@@ -223,13 +299,13 @@ function key(event: KeyboardEvent): void {
           <select
             :id="stopsId()"
             class="knob-select"
-            :value="props.scanned ? SCANNED : stopShown"
+            :value="instead !== '' ? instead : stopShown"
             :aria-label="stopsName()"
             :aria-describedby="props.describedBy"
-            :disabled="props.disabled || props.scanned"
+            :disabled="locked"
             @change="say('change', $event)"
           >
-            <option v-if="props.scanned" :value="SCANNED" disabled>{{ SCANNED }}</option>
+            <option v-if="instead !== ''" :value="instead" disabled>{{ instead }}</option>
             <option v-else-if="stopShown === CUSTOM" :value="CUSTOM" disabled>custom</option>
             <option v-for="stop of stops" :key="stop.label" :value="String(stop.value)">
               {{ stop.label }}
@@ -245,9 +321,9 @@ function key(event: KeyboardEvent): void {
             step="any"
             :value="props.value"
             :class="{ scanned: props.scanned }"
-            :aria-valuetext="props.scanned ? SCANNED : valueText"
+            :aria-valuetext="instead !== '' ? instead : valueText"
             :aria-describedby="props.describedBy"
-            :disabled="props.disabled || props.scanned"
+            :disabled="locked"
             @input="slide('input', $event)"
             @change="slide('change', $event)"
             @keydown="key($event)"
@@ -257,7 +333,8 @@ function key(event: KeyboardEvent): void {
             :for="controlId()"
             aria-live="off"
             :style="{ minWidth: readoutWidth }"
-            >{{ props.scanned ? SCANNED : readoutText(props.value, KNOB_DIGITS) }}</output
+            :class="{ unknown: unknownNow }"
+            >{{ instead !== '' ? instead : readoutText(props.value, KNOB_DIGITS) }}</output
           >
         </div>
       </template>
@@ -265,12 +342,12 @@ function key(event: KeyboardEvent): void {
         v-else
         :id="controlId()"
         class="knob-select"
-        :value="props.scanned ? SCANNED : props.value"
+        :value="instead !== '' ? instead : props.value"
         :aria-describedby="props.describedBy"
-        :disabled="props.disabled || props.scanned"
+        :disabled="locked"
         @change="say('change', $event)"
       >
-        <option v-if="props.scanned" :value="SCANNED" disabled>{{ SCANNED }}</option>
+        <option v-if="instead !== ''" :value="instead" disabled>{{ instead }}</option>
         <option v-for="choice of props.axis.choices" :key="choice.label" :value="choice.value">
           {{ choice.label }}
         </option>
@@ -303,6 +380,55 @@ function key(event: KeyboardEvent): void {
 /* the slider of a scanned knob keeps its room and draws no thumb at a value no figure draws */
 input.scanned {
   visibility: hidden;
+}
+
+/* the line of the label of an optional knob: the label, and the switch of its unknown state at
+   the end of the line, in the size and colour of the label and no taller than its line, so the
+   label sits where the labels of the other knobs of the row sit */
+.knob-head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  min-width: 0;
+  margin-bottom: 4px;
+}
+
+.knob-head .knob-label {
+  overflow: hidden;
+  margin-bottom: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.knob-unknown {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.knob-unknown input {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--_accent);
+  cursor: pointer;
+}
+
+/* the slider of an unknown knob keeps its place and its value, dimmed: it is what the knob is set
+   to once a reader switches it known */
+.unknown .knob-row input {
+  opacity: 0.4;
+}
+
+/* the readout of an unknown knob says `unknown` in place of a value, in the soft text */
+.knob-value.unknown {
+  color: var(--_fg-soft);
 }
 
 /* the readout of the value is as wide as the longest value it can show (`readoutWidth`), in

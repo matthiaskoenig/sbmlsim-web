@@ -11,6 +11,8 @@ import fixture from './fixtures/populationpanel.json'
 import { NARROW } from './map'
 import {
   COUNT_LABEL,
+  countTicks,
+  valueTicks,
   DARK_COLORS,
   LIGHT_COLORS,
   NO_SUMMARIES,
@@ -429,11 +431,57 @@ describe('the drawing of a population', () => {
   })
 
   it('names the counts of a histogram as the page asks', () => {
-    expect(plotsOf(populationSpec(state(ANSWERS), summaries()))[2]?.y).toEqual({
+    expect(plotsOf(populationSpec(state(ANSWERS), summaries()))[2]?.y).toMatchObject({
       label: COUNT_LABEL,
     })
     const named = populationSpec({ ...state(ANSWERS), countLabel: 'Patienten' }, summaries())
-    expect(plotsOf(named)[2]?.y).toEqual({ label: 'Patienten' })
+    expect(plotsOf(named)[2]?.y).toMatchObject({ label: 'Patienten' })
+    // no histogram before an answer, whose axis of counts is the one of the renderer
+    expect(plotsOf(populationSpec(state([]), summaries()))[2]?.y).toEqual({ label: COUNT_LABEL })
+  })
+
+  it('ticks the values of a box plot at least three times', () => {
+    expect(valueTicks(0.05, 0.9)).toEqual([0.2, 0.4, 0.6, 0.8])
+    expect(valueTicks(0, 1)).toEqual([0, 0.2, 0.4, 0.6, 0.8, 1])
+    expect(valueTicks(12, 13)).toEqual([12, 12.2, 12.4, 12.6, 12.8, 13])
+    expect(valueTicks(-3, 7)).toEqual([-2, 0, 2, 4, 6])
+    expect(valueTicks(5, 5)).toEqual([5])
+    // the ticks of the spec lie in the range of the boxes, in a scan of every answer
+    const spec = populationSpec(state(ANSWERS, 360), summaries())
+    const y = plotsOf(spec)[0]?.y as { ticks?: number[] }
+    const boxes = elementsOf(spec, 0)[0] as {
+      stats: { low_whisker: number; high_whisker: number; outliers: number[] }[]
+    }
+    const low = Math.min(...boxes.stats.flatMap((one) => [one.low_whisker, ...one.outliers]))
+    const high = Math.max(...boxes.stats.flatMap((one) => [one.high_whisker, ...one.outliers]))
+    expect(y.ticks?.length).toBeGreaterThanOrEqual(3)
+    expect(y.ticks?.every((one) => one >= low && one <= high)).toBe(true)
+    // a declared limit is the renderer's to tick, and no box has no ticks either
+    const limited = {
+      ...DECLARATION,
+      plots: DECLARATION.plots.map((one) => (one.kind === 'box' ? { ...one, y_min: 0 } : one)),
+    }
+    const fixed = populationSpec({ ...state(ANSWERS), declaration: limited }, summaries())
+    expect(plotsOf(fixed)[0]?.y).not.toHaveProperty('ticks')
+    expect(plotsOf(populationSpec(state([]), summaries()))[0]?.y).not.toHaveProperty('ticks')
+    expect(plot.render(spec)).toContain('<svg')
+  })
+
+  it('counts a histogram in whole patients', () => {
+    expect(countTicks(2)).toEqual([0, 1, 2])
+    expect(countTicks(5)).toEqual([0, 1, 2, 3, 4, 5])
+    expect(countTicks(7)).toEqual([0, 2, 4, 6, 8])
+    expect(countTicks(23)).toEqual([0, 5, 10, 15, 20, 25])
+    expect(countTicks(256)).toEqual([0, 100, 200, 300])
+    expect(countTicks(0)).toEqual([0, 1])
+    const spec = populationSpec(state(ANSWERS), summaries())
+    const y = plotsOf(spec)[2]?.y as { min: number; max: number; ticks: number[] }
+    expect(y.min).toBe(0)
+    expect(y.ticks.every((one) => Number.isInteger(one))).toBe(true)
+    expect(y.max).toBe(y.ticks.at(-1))
+    const counts = (elementsOf(spec, 2)[0] as { counts: number[] }).counts
+    expect(y.max).toBeGreaterThanOrEqual(Math.max(...counts))
+    expect(plot.render(spec)).toContain('<svg')
   })
 
   it('reports a refusal of every value once', () => {

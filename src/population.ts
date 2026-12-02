@@ -40,7 +40,7 @@ import type {
   PopulationResponse,
 } from './contract'
 import { NARROW, fontsOf } from './map'
-import type { Renderer } from './renderer'
+import type { BoxStats, Renderer } from './renderer'
 
 /** The most requests of a population panel in flight at once. */
 export const POPULATION_CONCURRENCY = 4
@@ -114,6 +114,63 @@ const LABEL_DIGITS = 6
 
 /** The label of the axis of the counts of a histogram, which counts patients. */
 export const COUNT_LABEL = 'patients'
+
+/** The most ticks of the axis of the counts of a histogram. */
+const COUNT_TICKS = 6
+
+/**
+ * Get the ticks of the axis of the counts of a histogram: whole patients from 0 in a step of 1, 2
+ * or 5 times a power of ten, the least which needs at most `COUNT_TICKS` ticks, up to the first
+ * tick at or above the largest count. The axis of the renderer would tick a count of a few
+ * patients in halves, which counts no patient.
+ *
+ * @param most the largest count of a bin
+ * @returns the ticks, at least 0 and 1
+ */
+export function countTicks(most: number): number[] {
+  const top = Math.max(1, Math.ceil(most))
+  for (let power = 1; ; power *= 10) {
+    for (const factor of [1, 2, 5]) {
+      const step = factor * power
+      const last = Math.ceil(top / step) * step
+      if (last / step + 1 <= COUNT_TICKS) {
+        return Array.from({ length: last / step + 1 }, (_, index) => index * step)
+      }
+    }
+  }
+}
+
+/** The most ticks of the axis of the values of a box plot. */
+const VALUE_TICKS = 6
+
+/**
+ * Get the ticks of the axis of the values of a box plot: the multiples within the range of the
+ * boxes of a step of 1, 2 or 5 times a power of ten, the least which gives at most `VALUE_TICKS`
+ * ticks, so a plot of the height of a phone has at least about three; the axis of the renderer
+ * ticks such a range of a short plot once, e.g. 0.5 alone over 0.05 to 0.9.
+ *
+ * @param low the lowest value drawn
+ * @param high the highest value drawn
+ * @returns the ticks in increasing order, the value alone for a range of none
+ */
+export function valueTicks(low: number, high: number): number[] {
+  const range = high - low
+  if (!(range > 0) || !Number.isFinite(range)) {
+    return [low]
+  }
+  for (let power = 10 ** (Math.floor(Math.log10(range)) - 1); ; power *= 10) {
+    for (const factor of [1, 2, 5]) {
+      const step = factor * power
+      const first = Math.ceil(low / step - 1e-9)
+      const last = Math.floor(high / step + 1e-9)
+      if (last - first + 1 <= VALUE_TICKS) {
+        return Array.from({ length: last - first + 1 }, (_, index) =>
+          Number(((first + index) * step).toPrecision(12)),
+        )
+      }
+    }
+  }
+}
 
 /** The height of a row of plots in px, on a phone and wider. */
 const ROW_HEIGHT = { narrow: 220, wide: 250 } as const
@@ -378,6 +435,17 @@ function scanAxis(declaration: PopulationDeclaration): {
 }
 
 /**
+ * Get the ticks of the axis of the values of the boxes of a plot (`valueTicks`).
+ *
+ * @param stats the boxes
+ * @returns the ticks over the whiskers and the outliers of every box
+ */
+function boxTicks(stats: BoxStats[]): number[] {
+  const values = stats.flatMap((one) => [one.low_whisker, one.high_whisker, ...one.outliers])
+  return valueTicks(Math.min(...values), Math.max(...values))
+}
+
+/**
  * Get the plot of one plot of a population panel.
  *
  * @param state what the spec is drawn of
@@ -403,7 +471,7 @@ function plotOf(
     const unit = answers.find((one) => one !== null)?.units[plot.scalar] ?? scalar?.unit ?? null
     const { axis, width, position } = scanAxis(declaration)
     const positions: number[] = []
-    const stats: object[] = []
+    const stats: BoxStats[] = []
     declaration.scan.values.forEach((value, index) => {
       const answer = answers[index] ?? null
       const box = answer === null ? null : boxStats(answer.scalars[plot.scalar] ?? [])
@@ -420,6 +488,9 @@ function plotOf(
         ...(unit === null ? {} : { unit }),
         ...(plot.y_min === null ? {} : { min: plot.y_min }),
         ...(plot.y_max === null ? {} : { max: plot.y_max }),
+        ...(plot.y_min === null && plot.y_max === null && stats.length > 0
+          ? { ticks: boxTicks(stats) }
+          : {}),
       },
       legend: false,
       elements:
@@ -441,10 +512,14 @@ function plotOf(
   const drawn = [...answers].reverse().find((one) => one !== null) ?? null
   const bins = drawn === null ? null : histogram(drawn.draws[plot.draw] ?? [], plot.bins)
   const label = plot.x_label !== '' ? plot.x_label : plot.draw
+  const ticks = bins === null ? null : countTicks(Math.max(0, ...bins.counts))
   return {
     id: `histogram-${plot.draw}`,
     x: { label },
-    y: { label: state.countLabel ?? COUNT_LABEL },
+    y: {
+      label: state.countLabel ?? COUNT_LABEL,
+      ...(ticks === null ? {} : { min: 0, max: ticks[ticks.length - 1], ticks }),
+    },
     legend: false,
     elements:
       bins === null

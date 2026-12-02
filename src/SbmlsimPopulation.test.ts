@@ -1,0 +1,421 @@
+// @vitest-environment happy-dom
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { Worker } from 'node:worker_threads'
+
+import { createCompiler } from 'sbmlsim-core/compile'
+import { attachFigure } from 'sbmlsim-core/figure'
+import { createPanelEndpoint } from 'sbmlsim-core/panels'
+import type { PanelEndpoint } from 'sbmlsim-core/panels'
+import { loadPlot } from 'sbmlsim-core/plot'
+import { boxStats, histogram } from 'sbmlsim-core/summary'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
+
+import { FAILURE_MESSAGES, registerEndpoint } from './client'
+import type { PopulationDeclaration, PopulationRequest, PopulationResponse } from './contract'
+import { POPULATION_TAG } from './index'
+import type { SbmlsimPartHTMLElement } from './index'
+import { registerRenderer, resetRenderer } from './renderer'
+import type { FigureHandle, Plot } from './renderer'
+
+// The element on the endpoint of sbmlsim-core (`createPanelEndpoint` of `sbmlsim-core/panels`) of
+// the bundle of the population toy of sbmlsim (`src/fixtures/population-bundle`, the fixture
+// `js/test/fixtures/population-bundle` of sbmlsim-core 738b3e1), registered as `local:population`
+// and simulated on worker threads; the figures are drawn by the real renderer. A gate in front of
+// the endpoint holds the answers of a test back and refuses a value of the scan where a test asks.
+
+/** The endpoint of the page as the element names it. */
+const ENDPOINT = 'local:population'
+
+/** The bundle copied into a directory of the tests with its models compiled, and the endpoint. */
+let directory = ''
+let core: PanelEndpoint | null = null
+let plot: Plot
+/** The declaration of the population `risk` of the bundle. */
+let declaration: PopulationDeclaration
+
+/** A request the endpoint got: its body, its signal and whether it was held back. */
+interface Asked {
+  body: PopulationRequest
+  signal: AbortSignal | null
+}
+
+/** The requests of runs, in the order they came. */
+let asked: Asked[] = []
+/** The answers the endpoint gave, by the JSON of the body of their request. */
+let answered = new Map<string, PopulationResponse>()
+/** Whether the gate holds every answer back until `release`. */
+let holding = false
+/** The answers the gate holds back. */
+let held: (() => void)[] = []
+/** The values of the scan whose runs the gate refuses with a reason, by the value. */
+let refusing = new Map<number, string>()
+/** The specs the renderer was given, in their order. */
+let drawn: Record<string, unknown>[] = []
+
+/**
+ * Compile the population SBML of every model of the bundle into its directory, as
+ * `sbmlsim-core compile` does, with the compiler of the npm package.
+ */
+async function compileModels(bundleDir: string): Promise<void> {
+  const compilerPath = fileURLToPath(import.meta.resolve('sbmlsim-core/runtime/compiler.wasm'))
+  const compiler = await createCompiler({ compiler: new Uint8Array(readFileSync(compilerPath)) })
+  const bundle = JSON.parse(readFileSync(join(bundleDir, 'bundle.json'), 'utf8')) as {
+    models: Record<string, { compiled: string }>
+  }
+  for (const entry of Object.values(bundle.models)) {
+    const model = join(bundleDir, entry.compiled)
+    const { wasm, description } = compiler.compile(readFileSync(join(model, 'model.xml'), 'utf8'))
+    writeFileSync(join(model, 'model.wasm'), wasm)
+    writeFileSync(join(model, 'model.json'), JSON.stringify(description))
+  }
+}
+
+/** `fetch` of the `file:` urls of the bundle and the runtime, which node's `fetch` has none of. */
+async function fileFetch(url: string | URL): Promise<Response> {
+  try {
+    return new Response(await readFile(fileURLToPath(new URL(url))))
+  } catch {
+    return new Response('', { status: 404 })
+  }
+}
+
+/** Answer a request of the element: through the gate to the endpoint of sbmlsim-core. */
+async function gate(url: string, init: RequestInit): Promise<Response> {
+  if (core === null) {
+    throw new Error('no endpoint')
+  }
+  if (!url.includes('/simulate')) {
+    return core(url, init)
+  }
+  const body = JSON.parse(init.body as string) as PopulationRequest
+  asked.push({ body, signal: init.signal ?? null })
+  const reason = refusing.get(body.scan)
+  const response =
+    reason === undefined
+      ? await core(url, init)
+      : new Response(JSON.stringify({ detail: reason }), {
+          status: 422,
+          headers: { 'content-type': 'application/json' },
+        })
+  if (response.ok) {
+    const answer = (await response.clone().json()) as PopulationResponse
+    answered.set(JSON.stringify(body), answer)
+  }
+  if (holding) {
+    await new Promise<void>((resolve) => held.push(resolve))
+  }
+  return response
+}
+
+beforeAll(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'sbmlsim-web-population-'))
+  cpSync(resolve('src/fixtures/population-bundle'), directory, { recursive: true })
+  await compileModels(directory)
+  const runtime = (file: string): URL =>
+    new URL(import.meta.resolve(`sbmlsim-core/runtime/${file}`))
+  core = createPanelEndpoint({
+    bundle: pathToFileURL(join(directory, 'bundle.json')),
+    runtime: { engine: runtime('engine.wasm'), mathlib: runtime('mathlib.wasm') },
+    workers: 2,
+    createWorker: (url: URL) => new Worker(url),
+    fetch: fileFetch,
+  })
+  registerEndpoint(ENDPOINT, gate)
+  const plotPath = fileURLToPath(import.meta.resolve('sbmlsim-core/runtime/plot.wasm'))
+  plot = await loadPlot(new Uint8Array(readFileSync(plotPath)))
+  const read = await core(`${ENDPOINT}/api/models/population/populations/risk`, { method: 'GET' })
+  declaration = (await read.json()) as PopulationDeclaration
+}, 60_000)
+
+afterAll(() => {
+  core?.close()
+  rmSync(directory, { recursive: true, force: true })
+})
+
+afterEach(() => {
+  document.body.replaceChildren()
+  asked = []
+  answered = new Map()
+  holding = false
+  for (const one of held) {
+    one()
+  }
+  held = []
+  refusing = new Map()
+  drawn = []
+  resetRenderer()
+})
+
+/** The renderer of the page, which records every spec it is given. */
+function recording(): void {
+  registerRenderer({
+    plot,
+    attachFigure: (box, given, spec, options): FigureHandle => {
+      drawn.push(spec as Record<string, unknown>)
+      const handle = attachFigure(box, given, spec, options)
+      return {
+        update: (next: object) => {
+          drawn.push(next as Record<string, unknown>)
+          handle.update(next)
+        },
+        dispose: () => {
+          handle.dispose()
+        },
+      }
+    },
+    boxStats,
+    histogram,
+  })
+}
+
+/** Let the element catch up with what happened. */
+async function tick(): Promise<void> {
+  await Promise.resolve()
+  await nextTick()
+  await new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+/** Wait until a condition holds, within some seconds. */
+async function until(condition: () => boolean, what: string, ms = 20_000): Promise<void> {
+  const end = Date.now() + ms
+  while (!condition()) {
+    if (Date.now() > end) {
+      throw new Error(`waited in vain for ${what}`)
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    await nextTick()
+  }
+  await tick()
+}
+
+/** Put a population panel in the page and let it read its declaration. */
+async function population(): Promise<SbmlsimPartHTMLElement> {
+  recording()
+  const element = document.createElement(POPULATION_TAG)
+  element.setAttribute('endpoint', ENDPOINT)
+  element.setAttribute('model', 'population')
+  element.setAttribute('panel', 'risk')
+  element.setAttribute('timeout', '30000')
+  element.setAttribute('auto', '')
+  document.body.append(element)
+  await until(() => asked.length > 0, 'the first request')
+  return element
+}
+
+/** The shadow root of an element. */
+function root(element: HTMLElement): ShadowRoot {
+  if (element.shadowRoot === null) {
+    throw new Error('the element has no shadow root')
+  }
+  return element.shadowRoot
+}
+
+/** The text of the progress line. */
+function progress(element: HTMLElement): string {
+  return (
+    root(element).querySelector('[part=progress]')?.textContent.replace(/\s+/g, ' ').trim() ?? ''
+  )
+}
+
+/** The box element of the plot of a scalar in a spec, `undefined` for none. */
+function boxesOf(
+  spec: Record<string, unknown> | undefined,
+  scalar: string,
+): { positions: number[]; stats: unknown[] } | undefined {
+  const plots = (spec?.plots ?? []) as { id: string; elements: Record<string, unknown>[] }[]
+  const element = plots.find((one) => one.id === `box-${scalar}`)?.elements[0]
+  return element as { positions: number[]; stats: unknown[] } | undefined
+}
+
+/** The value of the run a body names: the answer of the endpoint to it. */
+function answerTo(body: PopulationRequest): PopulationResponse {
+  const answer = answered.get(JSON.stringify(body))
+  if (answer === undefined) {
+    throw new Error(`no answer to ${JSON.stringify(body)}`)
+  }
+  return answer
+}
+
+/** Move the slider of a knob to a value and release it. */
+async function moveKnob(element: HTMLElement, knob: string, value: number): Promise<void> {
+  const slider = root(element).querySelector<HTMLInputElement>(`#knob-${knob}`)
+  if (slider === null) {
+    throw new Error(`no slider of ${knob}`)
+  }
+  slider.value = String(value)
+  slider.dispatchEvent(new Event('input', { bubbles: true }))
+  slider.dispatchEvent(new Event('change', { bubbles: true }))
+  await tick()
+}
+
+/** The switch of the unknown state of an optional knob. */
+function unknownSwitch(element: HTMLElement, knob: string): HTMLInputElement {
+  const found = root(element).querySelector<HTMLInputElement>(`#knob-${knob}-unknown`)
+  if (found === null) {
+    throw new Error(`no unknown switch of ${knob}`)
+  }
+  return found
+}
+
+describe('the population panel', () => {
+  it('boxes appear per answer', async () => {
+    holding = true
+    const element = await population()
+    const values = declaration.scan.values
+    await until(() => held.length === Math.min(4, values.length), 'the requests in flight')
+    // the knobs of the panel without the knob of the scan
+    const knobs = [...root(element).querySelectorAll('.knob-label')].map((one) =>
+      one.textContent.trim(),
+    )
+    expect(knobs.some((one) => one.startsWith('resection'))).toBe(false)
+    expect(knobs.some((one) => one.startsWith('liver volume'))).toBe(true)
+    expect(progress(element)).toContain(`0 of ${String(values.length)} values`)
+    // every answer draws the box of its value at once
+    const scalar = declaration.plots.find((one) => one.kind === 'box')
+    if (scalar?.kind !== 'box') {
+      throw new Error('no box plot')
+    }
+    for (let count = 1; count <= values.length; count += 1) {
+      held.shift()?.()
+      await until(
+        () => (boxesOf(drawn.at(-1), scalar.scalar)?.positions.length ?? 0) === count,
+        `${String(count)} boxes`,
+      )
+      expect(progress(element)).toContain(`${String(count)} of ${String(values.length)} values`)
+    }
+    const last = boxesOf(drawn.at(-1), scalar.scalar)
+    expect(last?.stats).toEqual(
+      asked.map((one) => boxStats(answerTo(one.body).scalars[scalar.scalar] ?? [])),
+    )
+    // one box per value of the scan, at most four requests at once, each with its value
+    expect(asked.map((one) => one.body.scan)).toEqual(values)
+    expect(progress(element)).toMatch(/0 of \d+ patients failed/)
+    expect(root(element).querySelector('[part=figure]')?.getAttribute('aria-busy')).toBe('false')
+  }, 60_000)
+
+  it('a knob change aborts and never draws a stale box', async () => {
+    holding = true
+    const element = await population()
+    const values = declaration.scan.values
+    await until(() => held.length === values.length, 'the requests of the first state')
+    const first = asked.slice()
+    // a knob moves while every request of the first state is in flight
+    await moveKnob(element, 'bw', 140)
+    for (const one of first) {
+      expect(one.signal?.aborted).toBe(true)
+    }
+    await until(() => asked.length === 2 * values.length, 'the requests of the second state')
+    const second = asked.slice(values.length)
+    expect(second.every((one) => one.body.values?.bw === 140)).toBe(true)
+    const specs = drawn.length
+    // the answers of the first state arrive after it was left: none of them draws
+    for (const release of held.splice(0, values.length)) {
+      release()
+    }
+    await tick()
+    await tick()
+    const scalar = declaration.plots.find((one) => one.kind === 'box')
+    if (scalar?.kind !== 'box') {
+      throw new Error('no box plot')
+    }
+    for (const spec of drawn.slice(specs)) {
+      expect(boxesOf(spec, scalar.scalar)?.positions ?? []).toEqual([])
+    }
+    // the second state draws its own boxes
+    holding = false
+    for (const release of held.splice(0)) {
+      release()
+    }
+    await until(
+      () => (boxesOf(drawn.at(-1), scalar.scalar)?.positions.length ?? 0) === values.length,
+      'the boxes of the second state',
+    )
+    expect(boxesOf(drawn.at(-1), scalar.scalar)?.stats).toEqual(
+      second.map((one) => boxStats(answerTo(one.body).scalars[scalar.scalar] ?? [])),
+    )
+    for (const spec of drawn.slice(specs)) {
+      const stats = boxesOf(spec, scalar.scalar)?.stats ?? []
+      for (const box of stats) {
+        expect(
+          first.some(
+            (one) =>
+              answered.has(JSON.stringify(one.body)) &&
+              JSON.stringify(boxStats(answerTo(one.body).scalars[scalar.scalar] ?? [])) ===
+                JSON.stringify(box),
+          ),
+        ).toBe(false)
+      }
+    }
+  }, 60_000)
+
+  it('the unknown switch sends null', async () => {
+    const element = await population()
+    const values = declaration.scan.values
+    await until(() => asked.length === values.length, 'the requests of the first state')
+    // an optional knob is unknown at first: the switch is on, its slider takes no movement
+    const toggle = unknownSwitch(element, 'liver_volume')
+    expect(toggle.checked).toBe(true)
+    expect(toggle.getAttribute('role')).toBe('switch')
+    expect(toggle.getAttribute('aria-label')).toBe('liver volume unknown')
+    expect(root(element).querySelector<HTMLInputElement>('#knob-liver_volume')?.disabled).toBe(true)
+    expect(asked.every((one) => one.body.values?.liver_volume === null)).toBe(true)
+    // a knob which is not optional has no switch
+    expect(root(element).querySelector('#knob-bw-unknown')).toBeNull()
+    // known: its value is sent, the default first
+    toggle.click()
+    await tick()
+    await until(() => asked.length === 2 * values.length, 'the requests of the known state')
+    expect(asked.slice(values.length).every((one) => one.body.values?.liver_volume === 1500)).toBe(
+      true,
+    )
+    // a known value at the lower bound of the knob is known, not unknown
+    await moveKnob(element, 'liver_volume', 500)
+    await until(() => asked.length === 3 * values.length, 'the requests at the lower bound')
+    expect(
+      asked.slice(2 * values.length).every((one) => one.body.values?.liver_volume === 500),
+    ).toBe(true)
+    // unknown again: `null`
+    unknownSwitch(element, 'liver_volume').click()
+    await tick()
+    await until(() => asked.length === 4 * values.length, 'the requests of the unknown state')
+    expect(
+      asked.slice(3 * values.length).every((one) => one.body.values?.liver_volume === null),
+    ).toBe(true)
+  }, 60_000)
+
+  it('a refusal shows its reason', async () => {
+    const values = declaration.scan.values
+    const refused = values[values.length - 1] ?? 0
+    refusing.set(
+      refused,
+      'Traceback (most recent call last):\n  File "x.py", line 1\nValueError: the resection leaves too little liver',
+    )
+    const element = await population()
+    await until(
+      () =>
+        progress(element).includes(
+          `${String(values.length - 1)} of ${String(values.length)} values`,
+        ),
+      'the answers',
+    )
+    await until(() => root(element).querySelector('[role=alert]') !== null, 'the refusal')
+    const alert = root(element).querySelector('[role=alert]')?.textContent.trim() ?? ''
+    expect(alert).toContain('the resection leaves too little liver')
+    expect(alert.startsWith(FAILURE_MESSAGES.http.replace(/\.$/, ''))).toBe(true)
+    expect(alert).not.toContain('Traceback')
+    expect(alert).not.toContain('File "x.py"')
+    expect(alert.length).toBeLessThanOrEqual(FAILURE_MESSAGES.http.length + 200 + 2)
+    expect(progress(element)).toContain('1 refused')
+    // the other values draw their boxes
+    const scalar = declaration.plots.find((one) => one.kind === 'box')
+    if (scalar?.kind !== 'box') {
+      throw new Error('no box plot')
+    }
+    expect(boxesOf(drawn.at(-1), scalar.scalar)?.positions).toHaveLength(values.length - 1)
+  }, 60_000)
+})
