@@ -24,7 +24,9 @@
 # The checkouts are siblings of this repository unless the variables name them:
 # SBMLSIM_REPO (sbmlsim), SBMLSIM_CORE_REPO (sbmlsim-core, with its CLI built:
 # `cargo build --release -p sbmlsim-cli`) and PKDB_MODELS_REPO (pkdb_models). The assets are
-# committed, so the documentation builds without any of them.
+# committed, so the documentation builds without any of them. PKPDSIM_REPO (optional) is a checkout
+# of pkpdsim to export with, for a checkout of sbmlsim which the pkpdsim of the lock of pkdb_models
+# does not run on.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -46,7 +48,11 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 echo "1. export the bundle of $model with sbmlsim"
-uv run --quiet --directory "$pkdb" --with-editable "$sbmlsim" \
+pkpdsim=()
+if [[ -n "${PKPDSIM_REPO:-}" ]]; then
+  pkpdsim=(--with-editable "$(cd "$PKPDSIM_REPO" && pwd)")
+fi
+uv run --quiet --directory "$pkdb" --with-editable "$sbmlsim" "${pkpdsim[@]}" \
   python -m sbmlsim.serve --model "$model=pkdb_models.models.glimepiride:MODEL" --export "$work/export" >/dev/null
 
 echo "2. prepare and compile its models with sbmlsim-core"

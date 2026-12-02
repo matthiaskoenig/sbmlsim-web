@@ -1,8 +1,8 @@
 {
- "contract": "panelbundle/1",
+ "contract": "panelbundle/3",
  "model": "glimepiride",
  "title": "Glimepiride PBPK model",
- "sbmlsim": "0.62.0",
+ "sbmlsim": "0.63.0",
  "answers": {
   "": {
    "app": {
@@ -167,7 +167,8 @@
       ],
       "size": "small",
       "figure": false,
-      "shown": []
+      "shown": [],
+      "scan": []
      }
     ],
     "variants": [],
@@ -634,12 +635,14 @@
         "id": "Carm_gli",
         "label": "glimepiride",
         "unit": "µM",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -654,12 +657,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -1179,6 +1187,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Carm_gli": "μM"
@@ -2190,12 +2200,14 @@
         "id": "Carm_gli_m1",
         "label": "M1",
         "unit": "µM",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -2210,12 +2222,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -2735,6 +2752,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Carm_gli_m1": "μM"
@@ -3746,12 +3765,14 @@
         "id": "Carm_gli_m2",
         "label": "M2",
         "unit": "µM",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -3766,12 +3787,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -4291,6 +4317,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Carm_gli_m2": "μM"
@@ -5302,12 +5330,14 @@
         "id": "Aurine_gli_m1_m2",
         "label": "M1 + M2",
         "unit": "µmol",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -5322,12 +5352,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -5847,6 +5882,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Aurine_gli_m1_m2": "μmol"
@@ -6864,7 +6901,8 @@
       ],
       "size": "small",
       "figure": false,
-      "shown": []
+      "shown": [],
+      "scan": []
      }
     ],
     "variants": [],
@@ -7331,12 +7369,14 @@
         "id": "Carm_gli",
         "label": "glimepiride",
         "unit": "µM",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -7351,12 +7391,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -7876,6 +7921,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Carm_gli": "μM"
@@ -8887,12 +8934,14 @@
         "id": "Carm_gli_m1",
         "label": "M1",
         "unit": "µM",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -8907,12 +8956,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -9432,6 +9486,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Carm_gli_m1": "μM"
@@ -10443,12 +10499,14 @@
         "id": "Carm_gli_m2",
         "label": "M2",
         "unit": "µM",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -10463,12 +10521,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -10988,6 +11051,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Carm_gli_m2": "μM"
@@ -11999,12 +12064,14 @@
         "id": "Aurine_gli_m1_m2",
         "label": "M1 + M2",
         "unit": "µmol",
-        "scale": "linear"
+        "scale": "linear",
+        "conversion": null
        }
       ],
       "data": [],
       "simulation": {
        "variant": "male",
+       "start": 0.0,
        "end": 3000.0,
        "points": 500,
        "x_unit": "hr",
@@ -12019,12 +12086,17 @@
         "max_draws": 64,
         "level": 0.9,
         "seed": 0
-       }
+       },
+       "changes": [],
+       "output": "grid",
+       "times": [],
+       "steady_state": null,
+       "time_shift": 0.0
       },
       "limits": {
-       "end": 10000.0,
+       "end": 1000000.0,
        "points": 2000,
-       "knobs": 8,
+       "knobs": 16,
        "grid": 64,
        "curves": 16
       }
@@ -12544,6 +12616,8 @@
        50.0
       ],
       "x_factor": 0.016666666666666666,
+      "x_shift": 0.0,
+      "steady_state": null,
       "units": {
        "x": "h",
        "Aurine_gli_m1_m2": "μmol"
@@ -13594,5 +13668,5 @@
    }
   }
  },
- "created": "2026-12-01T19:04:07Z"
+ "created": "2026-12-02T01:19:16Z"
 }
