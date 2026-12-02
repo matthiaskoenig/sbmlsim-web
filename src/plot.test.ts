@@ -431,6 +431,149 @@ describe('plotSvg', () => {
     expect(svg).toContain('<circle class="swatch"')
   })
 
+  describe('the markers of many series under one curve', () => {
+    /** The series of a panel under one curve, every one a point at the same place. */
+    const many = (count: number): Points[] =>
+      Array.from({ length: count }, (_, index) => ({
+        id: `series${String(index)}`,
+        label: `Series ${String(index)}`,
+        curve: 'curve1',
+        x: [1],
+        y: [2],
+      }))
+
+    /**
+     * The look of a marker wherever it is drawn: its element, its paint and its outline relative
+     * to its first point, so a marker of the plot and a swatch of the legend compare.
+     */
+    function look(element: string): string {
+      const name = /^<(\w+)/.exec(element)?.[1] ?? ''
+      const style = /style="([^"]*)"/.exec(element)?.[1] ?? ''
+      if (name === 'circle') {
+        return `circle ${style} r=${/\sr="([^"]*)"/.exec(element)?.[1] ?? ''}`
+      }
+      const numbers = (/\sd="([^"]*)"/.exec(element)?.[1] ?? '').match(/-?[\d.]+/g) ?? []
+      const [x0 = 0, y0 = 0] = numbers.slice(0, 2).map(Number)
+      const relative = numbers.map((one, index) =>
+        (Number(one) - (index % 2 === 0 ? x0 : y0)).toFixed(1),
+      )
+      return `${name} ${style} ${relative.join(' ')}`
+    }
+
+    /** The markers of every series of a figure, in their order. */
+    function markers(svg: string, count: number): string[] {
+      return Array.from({ length: count }, (_, index) => {
+        const group = new RegExp(
+          `<g class="points" data-series="series${String(index)}">(.*?)</g>`,
+        ).exec(svg)?.[1]
+        return look(/<(?:circle|path) class="marker"[^>]*\/>/.exec(group ?? '')?.[0] ?? '')
+      })
+    }
+
+    /** The area of the polygon of a path of straight lines, by the shoelace formula. */
+    function area(element: string): number {
+      const numbers = ((/\sd="([^"]*)"/.exec(element)?.[1] ?? '').match(/-?[\d.]+/g) ?? []).map(
+        Number,
+      )
+      let twice = 0
+      for (let index = 0; index < numbers.length; index += 2) {
+        const next = (index + 2) % numbers.length
+        twice +=
+          (numbers[index] ?? 0) * (numbers[next + 1] ?? 0) -
+          (numbers[next] ?? 0) * (numbers[index + 1] ?? 0)
+      }
+      return Math.abs(twice) / 2
+    }
+
+    it('tells sixteen series under one curve apart, every one by a shape of its own', () => {
+      // the series of one curve share its colour, so the shape alone tells them apart: the
+      // fifth series was the circle of the first again
+      const svg = plotSvg(spec(1, { points: many(16) }))
+      const drawn = markers(svg, 16)
+      expect(drawn.every((one) => one !== '')).toBe(true)
+      expect(new Set(drawn).size).toBe(16)
+      // the four of before keep their place, the circle first
+      expect(drawn[0]).toMatch(/^circle fill:/)
+      expect(drawn.slice(0, 4).map((one) => one.split(' ')[0])).toEqual([
+        'circle',
+        'path',
+        'path',
+        'path',
+      ])
+      // seven filled shapes, the plus and the x as strokes, and the seven filled ones open
+      expect(drawn.slice(0, 7).every((one) => /fill:(?!none)/.test(one))).toBe(true)
+      expect(drawn.slice(7).every((one) => one.includes('fill:none;stroke:'))).toBe(true)
+    })
+
+    it('starts again at the circle past sixteen series', () => {
+      const drawn = markers(plotSvg(spec(1, { points: many(18) })), 18)
+      expect(drawn[16]).toBe(drawn[0])
+      expect(drawn[17]).toBe(drawn[1])
+    })
+
+    it('draws in the legend the shapes it draws in the plot', () => {
+      const svg = plotSvg(spec(1, { points: many(16) }))
+      const swatches = [...svg.matchAll(/<(?:circle|path) class="swatch"[^>]*\/>/g)].map((one) =>
+        look(one[0]),
+      )
+      const drawn = markers(svg, 16)
+      expect(swatches).toHaveLength(16)
+      // the same element, paint and outline, to the rounding of their corners, which lie at other
+      // pixels of the figure
+      for (const [index, swatch] of swatches.entries()) {
+        const [one, other] = [swatch.split(' '), (drawn[index] ?? '').split(' ')]
+        expect(one.length, swatch).toBe(other.length)
+        for (const [at, part] of one.entries()) {
+          const number = Number(part)
+          if (Number.isNaN(number)) {
+            expect(part, swatch).toBe(other[at])
+          } else {
+            expect(Math.abs(number - Number(other[at])), swatch).toBeLessThanOrEqual(0.11)
+          }
+        }
+      }
+    })
+
+    it('gives every filled shape the area of the circle, and its open twin its edge', () => {
+      const svg = plotSvg(spec(1, { points: many(16) }))
+      const elements = Array.from(
+        { length: 16 },
+        (_, index) =>
+          new RegExp(
+            `<g class="points" data-series="series${String(index)}">(<(?:circle|path)[^>]*/>)`,
+          ).exec(svg)?.[1] ?? '',
+      )
+      const circle = Math.PI * 3 ** 2
+      // the square, the triangle, the diamond, the triangle down, the star and the triangle right, to
+      // the rounding of their corners to a hundredth of a pixel
+      for (const one of elements.slice(1, 7)) {
+        expect(Math.abs(area(one) - circle) / circle, one).toBeLessThan(0.01)
+      }
+      // an outline runs half its stroke inside the edge of its filled twin
+      expect(elements[9]).toContain('r="2.4"')
+      expect(elements[9]).toContain('stroke-width:1.2')
+      for (const index of [10, 11, 12, 13, 14, 15]) {
+        const open = elements[index] ?? ''
+        const filled = elements[index - 9] ?? ''
+        expect(area(open), open).toBeLessThan(area(filled))
+        expect(area(open) / area(filled), open).toBeCloseTo((2.4 / 3) ** 2, 1)
+      }
+      // the plus and the x are two strokes of one length, the diagonals of the diamond and of the
+      // square of the area of the circle
+      for (const one of elements.slice(7, 9)) {
+        const numbers = (/\sd="([^"]*)"/.exec(one)?.[1] ?? '').match(/-?[\d.]+/g)?.map(Number) ?? []
+        const length = (from: number): number =>
+          Math.hypot(
+            (numbers[from + 2] ?? 0) - (numbers[from] ?? 0),
+            (numbers[from + 3] ?? 0) - (numbers[from + 1] ?? 0),
+          )
+        expect(length(0), one).toBeCloseTo(2 * 3 * Math.sqrt(Math.PI / 2), 1)
+        expect(length(4), one).toBeCloseTo(length(0), 1)
+        expect(one).toContain('stroke-width:1.5')
+      }
+    })
+  })
+
   it('takes its colours from the --sbmlsim tokens and not from hard coded hex', () => {
     // the figure of the assertion draws everything which carries a colour at
     // once: the curves, the colour bar above ten of them, the legend of the

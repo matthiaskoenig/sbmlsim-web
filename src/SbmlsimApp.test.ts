@@ -2894,6 +2894,71 @@ describe('the settings and the information of an app', () => {
     expect(getComputedStyle(part(element, '.information-facts')).display).toBe('grid')
   })
 
+  it('shows the drawing of the information view as an image of its data URL, named by the title', async () => {
+    // a drawing of a whole body is close to the 1 MiB sbmlsim allows, so it is carried as large
+    const drawing = `data:image/svg+xml;base64,${'PHN2Zy8+'.repeat(120_000)}`
+    declared = { ...figured(), information_figure: drawing }
+    const element = await shell()
+    // the view exists only while it is shown, so no image of the drawing is made, let alone
+    // decoded, before a reader opens it, and the panels of the first page are drawn without it
+    expect(element.shadowRoot.querySelector('img')).toBeNull()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    const figure = part(element, '[part="information-figure"]')
+    expect(figure.tagName).toBe('FIGURE')
+    // the first item of the view, before the citation
+    expect(part(element, '.information').firstElementChild).toBe(figure)
+    const image = inside(figure, 'img') as HTMLImageElement
+    expect(image.getAttribute('src')).toBe(drawing)
+    expect(image.alt).toBe('Model A')
+    expect(image.getAttribute('loading')).toBe('lazy')
+    expect(image.getAttribute('decoding')).toBe('async')
+    // an image and never markup: nothing of the drawing is a node of the shell
+    expect(figure.querySelector('svg')).toBeNull()
+    expect(figure.children).toHaveLength(1)
+    // as wide as the view at its aspect, on a phone as on a desktop
+    const style = getComputedStyle(image)
+    expect(style.width).toBe('100%')
+    expect(style.height).toBe('auto')
+    expect(style.objectFit).toBe('contain')
+    // on the plate of a drawing, a token of the design and no colour of its own, which is the
+    // surface of the view in a light scheme
+    const own = [...element.shadowRoot.querySelectorAll('style')].at(-1)?.textContent ?? ''
+    expect(own).toMatch(/\.information-figure img \{[^}]*background: var\(--_drawing-bg\);/)
+    expect(style.backgroundColor).toBe('transparent')
+  })
+
+  it('shows no drawing in the information of an app without one', async () => {
+    // `null`, and left out by a service before sbmlsim 0.64
+    const without: Given = { ...figured() }
+    delete without.information_figure
+    for (const given of [{ ...figured(), information_figure: null }, without]) {
+      declared = given
+      const element = await shell()
+      ;(part(element, '.information-tab') as HTMLButtonElement).click()
+      await settled()
+      expect(element.shadowRoot.querySelector('[part="information-figure"]')).toBeNull()
+      expect(element.shadowRoot.querySelector('.information img')).toBeNull()
+      element.remove()
+    }
+  })
+
+  it('shows no drawing of a text which is no data URL of an image, which would load from the network', async () => {
+    for (const information_figure of [
+      'https://example.org/overview.svg',
+      'javascript:alert(1)',
+      'data:text/html;base64,PHN2Zy8+',
+      '',
+    ]) {
+      declared = { ...figured(), information_figure }
+      const element = await shell()
+      ;(part(element, '.information-tab') as HTMLButtonElement).click()
+      await settled()
+      expect(element.shadowRoot.querySelector('.information img'), information_figure).toBeNull()
+      element.remove()
+    }
+  })
+
   it('names one license in the singular', async () => {
     declared = { ...figured(), licenses: ['CC BY 4.0'] }
     const element = await shell()

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- the page of a deployment follows the system of its reader, and says so:
+         the app takes the scheme the page declares -->
+    <meta name="color-scheme" content="light dark" />
+    <title>sbmlsim-web studies of a model</title>
+  </head>
+  <body>
+    <!--
+      The app of the studies of the end to end tests (`e2e/models/studies.py`): sixteen
+      series of study data under one curve and an information figure, on the page a model
+      deployment serves, one script tag and one element tag.
+      The element reads the app of the model from the endpoint, which here is
+      the origin of the page itself, and draws its navigation, its panels and
+      its footer; the app is the configuration of the model and not code of this
+      page.
+    -->
+    <script src="../dist/sbmlsim-web.iife.js"></script>
+    <sbmlsim-app endpoint="" model="studies"></sbmlsim-app>
+  </body>
+</html>

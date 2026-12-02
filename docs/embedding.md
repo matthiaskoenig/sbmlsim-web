@@ -9,7 +9,7 @@ The script is loaded once for the whole site and the element is a raw HTML block
 ```toml
 # zensical.toml
 [project]
-extra_javascript = ["https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.1/dist/sbmlsim-web.iife.js"]
+extra_javascript = ["https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"]
 # optional: the panels take the colours of the palette
 extra_css = ["stylesheets/sbmlsim.css"]
 ```
@@ -44,7 +44,7 @@ A deck has every slide in the page, so it starts a panel when its slide is shown
     data-prevent-swipe
   ></sbmlsim-panel>
 </section>
-<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.1/dist/sbmlsim-web.iife.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"></script>
 <script>
   const deck = new Reveal()
   const start = (slide) => {
@@ -80,7 +80,7 @@ A plain page is one script tag and one element tag:
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Hydrochlorothiazide in renal impairment</title>
-    <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.1/dist/sbmlsim-web.iife.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.11.2/dist/sbmlsim-web.iife.js"></script>
   </head>
   <body>
     <sbmlsim-panel
@@ -112,21 +112,22 @@ The element has a shadow root, so the styles of the page cannot reach into it. T
 
 Every colour of the table is a pair resolved against the colour scheme of the page (`light-dark()`). The panel takes the scheme the page declares, light for a page which declares none, and not the one of the system of the reader; a page which follows the system says so (`color-scheme: light dark`). A panel and an app paint the surface of their scheme (`--sbmlsim-bg`), so their text is never read against a page of the other scheme, and every text colour of the table has 4.5:1 and every line 3:1 against every surface of its scheme.
 
-| token                                                                                   | what it sets                                                                              |
-| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| `--sbmlsim-bg`                                                                          | the surface of a panel and an app                                                         |
-| `--sbmlsim-bg-card`                                                                     | the surface of the boxes on it: the readout, the shared controls and the cards of an app  |
-| `--sbmlsim-bg-soft`                                                                     | the soft surface of the design of the sbmlsim reports, for a page which loads `theme.css` |
-| `--sbmlsim-figure-bg`                                                                   | the background of a figure, `transparent` (the surface of its panel)                      |
-| `--sbmlsim-fg`, `--sbmlsim-fg-soft`                                                     | the text and the secondary text                                                           |
-| `--sbmlsim-line`                                                                        | the separators and boxes                                                                  |
-| `--sbmlsim-accent`                                                                      | the controls and the focus                                                                |
-| `--sbmlsim-error`                                                                       | the line of a failure                                                                     |
-| `--sbmlsim-ramp-1` to `--sbmlsim-ramp-6`                                                | the colour ramp of the curves and the colour bar (viridis)                                |
-| `--sbmlsim-training`, `--sbmlsim-validation`, `--sbmlsim-outlier`, `--sbmlsim-excluded` | the kinds of the data                                                                     |
-| `--sbmlsim-font`, `--sbmlsim-font-mono`                                                 | the type of the text and of the numbers                                                   |
-| `--sbmlsim-font-size`, `--sbmlsim-font-size-small`                                      | the two font sizes, which every length of a panel follows (12 px, 11 px)                  |
-| `--sbmlsim-axis-width`, `--sbmlsim-curve-width`, `--sbmlsim-data-width`                 | the strokes of the axes, the curves and the data                                          |
-| `--sbmlsim-radius`, `--sbmlsim-shadow`                                                  | the corners and the shadow of the readout and the cards of an app                         |
+| token                                                                                   | what it sets                                                                                                                                                                  |
+| --------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--sbmlsim-bg`                                                                          | the surface of a panel and an app                                                                                                                                             |
+| `--sbmlsim-bg-card`                                                                     | the surface of the boxes on it: the readout, the shared controls and the cards of an app                                                                                      |
+| `--sbmlsim-bg-soft`                                                                     | the soft surface of the design of the sbmlsim reports, for a page which loads `theme.css`                                                                                     |
+| `--sbmlsim-figure-bg`                                                                   | the background of a figure, `transparent` (the surface of its panel)                                                                                                          |
+| `--sbmlsim-drawing-bg`                                                                  | the plate behind the drawing of the information view of an app, `transparent` in a light scheme and white in a dark one, since a drawing of a model is drawn for a white page |
+| `--sbmlsim-fg`, `--sbmlsim-fg-soft`                                                     | the text and the secondary text                                                                                                                                               |
+| `--sbmlsim-line`                                                                        | the separators and boxes                                                                                                                                                      |
+| `--sbmlsim-accent`                                                                      | the controls and the focus                                                                                                                                                    |
+| `--sbmlsim-error`                                                                       | the line of a failure                                                                                                                                                         |
+| `--sbmlsim-ramp-1` to `--sbmlsim-ramp-6`                                                | the colour ramp of the curves and the colour bar (viridis)                                                                                                                    |
+| `--sbmlsim-training`, `--sbmlsim-validation`, `--sbmlsim-outlier`, `--sbmlsim-excluded` | the kinds of the data                                                                                                                                                         |
+| `--sbmlsim-font`, `--sbmlsim-font-mono`                                                 | the type of the text and of the numbers                                                                                                                                       |
+| `--sbmlsim-font-size`, `--sbmlsim-font-size-small`                                      | the two font sizes, which every length of a panel follows (12 px, 11 px)                                                                                                      |
+| `--sbmlsim-axis-width`, `--sbmlsim-curve-width`, `--sbmlsim-data-width`                 | the strokes of the axes, the curves and the data                                                                                                                              |
+| `--sbmlsim-radius`, `--sbmlsim-shadow`                                                  | the corners and the shadow of the readout and the cards of an app                                                                                                             |
 
 Every length of the layout of the shell and the panels is in px and none in `rem`, so it does not depend on the root font of the page, which a documentation theme sets to 125 %.

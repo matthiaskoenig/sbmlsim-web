@@ -597,6 +597,17 @@ function isScans(value: unknown): boolean {
 }
 
 /**
+ * Get whether the information figure of an app can be read.
+ *
+ * @param value the `information_figure` of the body
+ * @returns whether it is absent (a service before sbmlsim 0.64), `null` (no
+ *   figure) or a text, the data URL the shell shows
+ */
+function isInformationFigure(value: unknown): boolean {
+  return value === undefined || value === null || typeof value === 'string'
+}
+
+/**
  * Check that a body carries the fields of an app before it is read.
  *
  * The items of the pages, of the variants, of the shared knobs and of the
@@ -606,7 +617,8 @@ function isScans(value: unknown): boolean {
  * its own, which is a page of two states when its panels share a knob. A body
  * without the heads is none either, since every card would move when the head
  * of its panel arrives. The scenarios of every page and the variant the app
- * answers are fields of `app/1` like every other.
+ * answers are fields of `app/1` like every other, and so is the figure of the
+ * information view, which a service before sbmlsim 0.64 leaves out.
  *
  * @param body the parsed body, of the contract `app/1`
  * @returns the app
@@ -636,7 +648,8 @@ function asApp(body: unknown): AppDeclaration {
     !isShared(body.shared) ||
     !isHeads(body.heads) ||
     typeof body.variant !== 'string' ||
-    !isFigure(body.figure)
+    !isFigure(body.figure) ||
+    !isInformationFigure(body.information_figure)
   ) {
     throw new PanelRequestError('body')
   }
