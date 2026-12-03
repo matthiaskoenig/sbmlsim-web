@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { textPieces, titleWords, urlSegments } from './breaks'
+import { licensePieces, tailedPieces, textPieces, titleWords, urlSegments } from './breaks'
 
 /** The citation of the HCTZ app of hctz-model 0.15.1, whose url broke inside its DOI (#62). */
 const CITATION =
@@ -89,6 +89,40 @@ describe('textPieces', () => {
 
   it('takes a scheme without a host as text', () => {
     expect(textPieces('see https://.')).toEqual([{ text: 'see https://.', segments: null }])
+  })
+})
+
+describe('tailedPieces', () => {
+  it('gives the full stop after a url to the url, so a line never starts with it', () => {
+    const pieces = tailedPieces(textPieces(`${CITATION}.`))
+    expect(pieces).toHaveLength(2)
+    expect(pieces[1]).toEqual({
+      text: 'https://doi.org/10.5281/zenodo.15427418',
+      segments: ['https://doi.org/', '10.5281/', 'zenodo.', '15427418'],
+      tail: '.',
+    })
+  })
+
+  it('keeps the text after the punctuation as text, and a text without it as it is', () => {
+    const text = 'See (https://example.org/a), and https://example.org/b c'
+    const pieces = tailedPieces(textPieces(text))
+    expect(pieces.map((one) => `${one.text}${one.tail ?? ''}`).join('')).toBe(text)
+    expect(pieces.map((one) => one.tail ?? '')).toEqual(['', '),', '', '', ''])
+    expect(pieces[2]).toEqual({ text: ' and ', segments: null })
+    expect(tailedPieces(textPieces(CITATION))).toEqual(textPieces(CITATION))
+  })
+})
+
+describe('licensePieces', () => {
+  it('cuts a license into its scope and the words of its name', () => {
+    expect(licensePieces('Models: CC BY-SA 4.0')).toEqual({
+      scope: 'Models: ',
+      words: ['CC', 'BY-SA', '4.0'],
+    })
+    expect(licensePieces('Source Code: MIT')).toEqual({ scope: 'Source Code: ', words: ['MIT'] })
+    expect(licensePieces(' CC BY-SA 4.0 ')).toEqual({ scope: '', words: ['CC', 'BY-SA', '4.0'] })
+    // the last colon with a space is the end of the scope, a colon inside a word is none
+    expect(licensePieces('Data: urn:x CC0')).toEqual({ scope: 'Data: ', words: ['urn:x', 'CC0'] })
   })
 })
 

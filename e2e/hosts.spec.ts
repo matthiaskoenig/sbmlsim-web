@@ -1918,11 +1918,18 @@ test.describe('the app shell', () => {
           .flatMap((one) => broken(one))
           .filter((one) => !one.includes(' |') && !/^.[/]\|/.test(one) && !/^\D\.\|/.test(one)),
         shown: urls.length,
+        // the lines of the text of a url, which is one box of its line (`.url` is an atom of it)
         lines: Math.max(
           0,
-          ...urls.map(
-            (url) => new Set([...url.getClientRects()].map((box) => Math.round(box.top))).size,
-          ),
+          ...urls.map((url) => {
+            const range = document.createRange()
+            range.selectNodeContents(url)
+            return new Set(
+              [...range.getClientRects()]
+                .filter((box) => box.width > 0)
+                .map((box) => Math.round(box.top)),
+            ).size
+          }),
         ),
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       }
@@ -1959,8 +1966,9 @@ test.describe('the app shell', () => {
           // the page never scrolls sideways
           expect(found.overflow, tab).toBe(0)
           if (width === 320 && tab === 'Information') {
-            // a phone of 320 px has no room for the url of the citation of the information on
-            // one line, so the test sees it break (the footer draws it smaller, where it fits)
+            // a phone of 320 px has no room for the url of the citation of the information even
+            // on a line of its own, so the test sees it break, after a slash or a dot (the footer
+            // draws it smaller, where it fits)
             expect(found.lines, tab).toBeGreaterThan(1)
           }
         }

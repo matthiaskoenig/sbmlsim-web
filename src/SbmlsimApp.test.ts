@@ -665,6 +665,28 @@ describe('the shell of an app', () => {
     expect(segments('.information-facts')).toEqual([doi])
   })
 
+  it('keeps the name of every license whole, its hyphen included, and its scope as text', async () => {
+    declared = app({ licenses: ['Source Code: MIT', 'Models: CC BY-SA 4.0'] })
+    const element = await shell()
+    /** The names of the licenses of a part and the words of each, which never break inside. */
+    const names = (selector: string): string[][] =>
+      [...element.shadowRoot.querySelectorAll(`${selector} .license`)].map((one) =>
+        [...one.querySelectorAll('.word')].map((word) => word.textContent),
+      )
+    expect(names('.footer .facts')).toEqual([['MIT'], ['CC', 'BY-SA', '4.0']])
+    expect(part(element, '.footer .facts').textContent).toContain(
+      'Source Code: MIT, Models: CC BY-SA 4.0',
+    )
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    expect(names('.information-facts')).toEqual([['MIT'], ['CC', 'BY-SA', '4.0']])
+    expect(
+      [...element.shadowRoot.querySelectorAll('[part="information-licenses"] dd')].map((one) =>
+        one.textContent.trim(),
+      ),
+    ).toEqual(['Source Code: MIT', 'Models: CC BY-SA 4.0'])
+  })
+
   it('keeps every word of a tab title whole, a word with a hyphen included (#63)', async () => {
     const [page] = app().pages
     if (page === undefined) {
