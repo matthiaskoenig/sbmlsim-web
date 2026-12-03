@@ -51,6 +51,7 @@ import {
 export {
   CONTRACTS,
   ContractError,
+  KNOB_ICONS,
   checkContract,
   figureOf,
   kindOf,
@@ -70,6 +71,7 @@ export type {
   Grid,
   GridAxis,
   HealthResponse,
+  KnobIcon,
   KnobKind,
   LiveBinding,
   LiveDeclaration,

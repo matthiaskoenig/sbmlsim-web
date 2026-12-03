@@ -668,6 +668,46 @@ describe('the declaration and the controls', () => {
     expect(textOf(element, 'label[for="knob-knobA"]')).toBe('knob A')
   })
 
+  it('draws the icon of a knob which names one, left of its label and named by it', async () => {
+    served.panel = () => {
+      const declared = declaration()
+      const [choice, range] = declared.axes
+      return Promise.resolve({
+        ...declared,
+        axes: [{ ...choice, icon: 'blood-flow' }, range],
+      })
+    }
+    const element = await started()
+    const label = part(element, 'label[for="knob-knobA"]')
+    const icon = label.querySelector('.knob-icon')
+    expect(icon?.getAttribute('role')).toBe('img')
+    expect(icon?.getAttribute('aria-label')).toBe('blood flow')
+    expect(icon?.getAttribute('title')).toBe('blood flow')
+    expect(label.firstElementChild).toBe(icon)
+    // the icon takes no focus, and its drawing is no image of its own
+    expect(icon?.hasAttribute('tabindex')).toBe(false)
+    const svg = icon?.querySelector('svg')
+    expect(svg?.getAttribute('aria-hidden')).toBe('true')
+    expect(svg?.getAttribute('focusable')).toBe('false')
+    expect(svg?.querySelectorAll('path')).toHaveLength(3)
+    // the label reads as it did and names the control alone
+    expect(textOf(element, 'label[for="knob-knobA"]')).toBe('knob A')
+    expect(control(element, 'knobA').getAttribute('aria-label')).toBe('knob A')
+    // the knob without an icon draws none, keeps no room for one and is named by its label
+    expect(part(element, 'label[for="knob-knobB"]').querySelector('.knob-icon')).toBeNull()
+    expect(control(element, 'knobB').hasAttribute('aria-label')).toBe(false)
+  })
+
+  it('draws no icon for a name it does not know', async () => {
+    served.panel = () => {
+      const declared = declaration()
+      return Promise.resolve({ ...declared, axes: [{ ...knob(), icon: 'lung' }] })
+    }
+    const element = await started()
+    expect(shadow(element).querySelector('.knob-icon')).toBeNull()
+    expect(control(element, 'knobB').hasAttribute('aria-label')).toBe(false)
+  })
+
   it('shows the provenance footer with the engine, the hash and the seconds', async () => {
     const element = await started()
     const footer = textOf(element, '.provenance')
