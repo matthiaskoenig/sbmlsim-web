@@ -92,6 +92,11 @@ jobs:
       - name: Chrome
         working-directory: sbmlsim-web
         run: google-chrome --version || npx playwright install --with-deps chrome
+      # the sliders are checked in WebKit as well (`e2e/slider.spec.ts`), whose browser playwright
+      # downloads at the version it pins
+      - name: WebKit
+        working-directory: sbmlsim-web
+        run: npx playwright install --with-deps webkit
       - name: Build
         working-directory: sbmlsim-web
         run: npm run build

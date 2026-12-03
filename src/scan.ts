@@ -107,7 +107,9 @@ export function scanChipText(axis: PanelAxis, value: number): string {
   const named = knobValueText(axis, value, SCAN_DIGITS)
   const number = shortNumber(value, SCAN_DIGITS)
   const unit = axis.unit === null || NO_UNITS.has(axis.unit.trim()) ? '' : axis.unit
-  return named === number || named === `${number} ${unit}` ? number : named
+  // a label of a stop separates its number and its unit by a space which does not break
+  const plain = named.replace(/\u00a0/g, ' ').trim()
+  return plain === number || plain === `${number} ${unit.trim()}` ? number : named
 }
 
 /**

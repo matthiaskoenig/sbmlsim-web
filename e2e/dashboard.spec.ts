@@ -359,6 +359,17 @@ test.describe('the scan of the dashboard', () => {
       await scanKnob(page, 'flow')
       await expect(map.locator('[data-element="o2-2-map"] [data-index]')).toHaveCount(20)
       expect(await gridTop(page)).toBe(before)
+      // the maps, no wider than their cells ask for, are centred in a row of their own, or start
+      // the row where the card of a zone is beside them
+      const drawn = await map.locator('.maps svg.sbmlsim-figure').boundingBox()
+      const row = await map.locator('.maps').boundingBox()
+      const beside = await map
+        .locator('.figure')
+        .evaluate((one) => one.classList.contains('beside'))
+      const offset = beside
+        ? (drawn?.x ?? 0) - (row?.x ?? 0)
+        : (drawn?.x ?? 0) + (drawn?.width ?? 0) / 2 - (row?.x ?? 0) - (row?.width ?? 0) / 2
+      expect(Math.abs(offset)).toBeLessThanOrEqual(1)
     })
   }
 })

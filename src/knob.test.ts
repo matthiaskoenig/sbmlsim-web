@@ -14,6 +14,10 @@ import {
   shortNumber,
   snapValue,
   stopsOf,
+  thinnedLabels,
+  thumbCentres,
+  tickText,
+  ticksFit,
   validValue,
 } from './knob'
 
@@ -259,5 +263,49 @@ describe('the width of the readout of a range knob', () => {
     // the ladder is whole numbers, but an example may set 123.4 ml, the longest of the bounds
     const volume = clearance({ min: 100, max: 1000, default: 480, choices: [] })
     expect(readoutChars(volume, 4)).toBe('123.4'.length)
+  })
+})
+
+describe('the ticks of the stops of a slider', () => {
+  it('are labelled with the number alone where a stop is its number and the unit of the knob', () => {
+    const flow = clearance({ unit: 'ml/min/g' })
+    expect(tickText(flow, { label: '1\u00a0ml/min/g', value: 1 })).toBe('1')
+    expect(tickText(flow, { label: '2.5 ml/min/g', value: 2.5 })).toBe('2.5')
+    // a stop named in words, or of another number, keeps its label
+    expect(tickText(flow, { label: 'normal', value: 1 })).toBe('normal')
+    expect(tickText(flow, { label: '3 ml/min/g', value: 2 })).toBe('3 ml/min/g')
+    expect(tickText(clearance({ unit: null }), { label: '3 ml/min/g', value: 3 })).toBe(
+      '3 ml/min/g',
+    )
+  })
+
+  it('sit at the centre of the thumb, which travels half a thumb inside either end', () => {
+    expect(thumbCentres([0, 0.5, 1], 216, 16)).toEqual([8, 108, 208])
+    // a thumb of WebKit, 19 px, travels less
+    expect(thumbCentres([0, 1], 216, 19)).toEqual([9.5, 206.5])
+    expect(thumbCentres([-1, 2], 100, 20)).toEqual([10, 90])
+  })
+
+  it('are drawn where every two of them are a target of 24 px apart', () => {
+    expect(ticksFit([10, 34, 58])).toBe(true)
+    expect(ticksFit([58, 10, 34])).toBe(true)
+    expect(ticksFit([10, 33, 80])).toBe(false)
+    expect(ticksFit([10])).toBe(true)
+    expect(ticksFit([])).toBe(true)
+  })
+
+  it('label the ends first, then the stop farthest from those taken, every label that fits', () => {
+    // five stops 30 px apart, labels 40 px wide centred on their ticks: the ends, then the middle
+    const centres = [20, 50, 80, 110, 140]
+    const boxes = centres.map((one): [number, number] => [one - 20, one + 20])
+    expect([...thinnedLabels(centres, boxes)].sort((a, b) => a - b)).toEqual([0, 2, 4])
+    // labels which fit are all drawn
+    const narrow = centres.map((one): [number, number] => [one - 10, one + 10])
+    expect([...thinnedLabels(centres, narrow)].sort((a, b) => a - b)).toEqual([0, 1, 2, 3, 4])
+    // the order of the stops does not matter, the positions do
+    const shuffled = [140, 20, 80]
+    const shuffledBoxes = shuffled.map((one): [number, number] => [one - 20, one + 20])
+    expect([...thinnedLabels(shuffled, shuffledBoxes)].sort((a, b) => a - b)).toEqual([0, 1, 2])
+    expect(thinnedLabels([], [])).toEqual(new Set())
   })
 })

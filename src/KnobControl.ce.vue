@@ -47,11 +47,15 @@
  * range knob, its slider shows the values of the scan as marks on its track, each in the colour
  * the figures draw the value in, in place of a thumb at a value no figure draws.
  *
- * Where its owner asks for them (`ticks`), the named stops of a range knob are ticks under its
- * slider with their labels, which a click moves the knob to; a label which would run into the one
- * before it is left out, its tick kept, and the select of the stops names every stop. The ticks
- * are no control of their own for the keyboard or a screen reader, which reach the stops through
- * the select.
+ * Where its owner asks for them (`ticks`), the named stops of a range knob are named one way, never
+ * twice. Where every two of them are at least `TICK_TARGET` apart on the travel of the thumb, they
+ * are ticks under the slider and no select: each tick a target of its own which a click moves the
+ * knob to, labelled with the label of its stop (its number alone where the label is the number and
+ * the unit the label of the knob names), and where not every label fits, the first and the last
+ * stop and then the stop farthest from those taken keep theirs (`thinnedLabels`), the others their
+ * tick; the arrow keys move the slider from stop to stop. Where stops lie closer, a phone or dense
+ * stops, the select of the stops names every one and the slider draws no ticks. The ticks are no
+ * control of their own for a screen reader, which hears the stop in the value of the slider.
  *
  * It holds no state: it shows the value it is given and says what a reader did,
  * `input` while a slider is dragged and `change` when it is released or a
@@ -77,6 +81,10 @@ import {
   readoutChars,
   readoutText,
   stopsOf,
+  thinnedLabels,
+  thumbCentres,
+  tickText,
+  ticksFit,
 } from './knob'
 
 /** The value of the entry of the select of the stops which says the value is no stop. */
@@ -187,44 +195,97 @@ const scanTitle = computed<string>(() =>
 /** Whether the line of the label is a head with a switch or a button beside the label. */
 const headed = computed<boolean>(() => props.axis.optional === true || props.scannable)
 
-/** The stops the slider draws as ticks, none where its owner does not ask for them. */
-const ticked = computed<PanelChoice[]>(() =>
-  props.ticks && props.axis.kind === 'range' ? stopsOf(props.axis) : [],
+/** The value the slider is dragged to, `null` while it shows the value it is given. */
+const dragged = ref<number | null>(null)
+
+// a value given is the one the slider shows
+watch(
+  () => props.value,
+  () => {
+    dragged.value = null
+  },
 )
+
+/** The track of the slider, whose width decides whether the stops are ticks. */
+const trackBox = useTemplateRef<HTMLElement>('trackBox')
+
+/** The width of the track of the slider as it is laid out, 0 before it is. */
+const trackWidth = ref(0)
+
+/** The width of the thumb of the slider (`--_thumb` of `range.css`), 16px where it is not read. */
+const thumbWidth = ref(16)
+
+/** The margin of the slider inside its track, as `.knob-row input` sets it. */
+const SLIDER_MARGIN = 2
+
+/** The share of the track of every named stop of a range knob. */
+const stopShares = computed<number[]>(() => stopsOf(props.axis).map((one) => shareOf(one.value)))
+
+/** The centre of the tick of every named stop, in px from the start of the track. */
+const stopCentres = computed<number[]>(() =>
+  thumbCentres(stopShares.value, trackWidth.value - 2 * SLIDER_MARGIN, thumbWidth.value).map(
+    (one) => one + SLIDER_MARGIN,
+  ),
+)
+
+/**
+ * The stops the slider draws as ticks: where its owner asks for them and every two of them are a
+ * target apart on the track as it is laid out; none before it is, and none where they are closer,
+ * where the select of the stops names them.
+ */
+const ticked = computed<PanelChoice[]>(() =>
+  props.ticks && props.axis.kind === 'range' && trackWidth.value > 0 && ticksFit(stopCentres.value)
+    ? stopsOf(props.axis)
+    : [],
+)
+
+/** Whether the select of the stops is drawn: for a knob with stops which are no ticks. */
+const stopsSelect = computed<boolean>(() => stops.value.length > 0 && ticked.value.length === 0)
 
 /** The box of the labels of the ticks, whose overlaps are measured. */
 const ticksBox = useTemplateRef<HTMLElement>('ticksBox')
 
 /**
- * The positions of the labels of the ticks which are left out, since they would run into the
- * label before them; a state of the control, so a render of its classes keeps it.
+ * The positions of the labels of the ticks which are left out, since they would run into a label
+ * drawn before them (`thinnedLabels`); a state of the control, so a render of its classes keeps it.
  */
 const crowded = ref<number[]>([])
 
 /**
- * Leave out the label of a tick which runs into the label before it, so the labels never overlap
- * however narrow the slider is; the first label is always drawn. A label left out keeps its box,
- * so the labels are measured whatever was left out before.
+ * Measure the track and the thumb of the slider, and leave out the labels of the ticks which do
+ * not fit beside the others, so the labels never overlap however narrow the slider is. A label
+ * left out keeps its box, so the labels are measured whatever was left out before.
  */
 function fitTicks(): void {
+  const track = trackBox.value
+  if (track !== null) {
+    const width = track.getBoundingClientRect().width
+    if (width > 0 && Math.abs(width - trackWidth.value) >= 0.5) {
+      trackWidth.value = width
+    }
+    const input = track.querySelector('input')
+    const thumb =
+      input === null ? Number.NaN : parseFloat(getComputedStyle(input).getPropertyValue('--_thumb'))
+    if (Number.isFinite(thumb) && thumb > 0 && thumb !== thumbWidth.value) {
+      thumbWidth.value = thumb
+    }
+  }
   const box = ticksBox.value
   if (box === null) {
     return
   }
-  let end = Number.NEGATIVE_INFINITY
-  const left: number[] = []
-  for (const [index, label] of box.querySelectorAll<HTMLElement>('.knob-tick-label').entries()) {
+  const origin = box.getBoundingClientRect().left
+  const boxes: [number, number][] = []
+  for (const label of box.querySelectorAll<HTMLElement>('.knob-tick-label')) {
     const rect = label.getBoundingClientRect()
     if (rect.width === 0) {
       // not laid out yet, e.g. in a page which is hidden: measured again when it is
       return
     }
-    if (rect.left < end + 4) {
-      left.push(index)
-    } else {
-      end = rect.right
-    }
+    boxes.push([rect.left - origin, rect.right - origin])
   }
+  const kept = thinnedLabels(stopCentres.value, boxes)
+  const left = boxes.map((_, index) => index).filter((index) => !kept.has(index))
   if (left.join() !== crowded.value.join()) {
     crowded.value = left
   }
@@ -242,25 +303,29 @@ watch(ticked, () => {
   void nextTick(fitTicks)
 })
 
-watch(ticksBox, (box, before) => {
-  if (before) {
-    ticksResized?.unobserve(before)
-  }
-  if (box) {
-    ticksResized?.observe(box)
-    void nextTick(fitTicks)
-  }
-})
+for (const box of [trackBox, ticksBox]) {
+  watch(box, (now, before) => {
+    if (before) {
+      ticksResized?.unobserve(before)
+    }
+    if (now) {
+      ticksResized?.observe(now)
+      void nextTick(fitTicks)
+    }
+  })
+}
 
 onMounted(() => {
-  if (ticksBox.value !== null) {
-    ticksResized?.observe(ticksBox.value)
-    fitTicks()
+  for (const box of [trackBox.value, ticksBox.value]) {
+    if (box !== null) {
+      ticksResized?.observe(box)
+    }
   }
+  fitTicks()
   // a font which arrives after the first layout is another width of the labels; a page whose
   // document has no font set, or a stub of one, measures them as they are
   const fonts = (document as { fonts?: { ready?: Promise<unknown> } }).fonts
-  if (ticked.value.length > 0 && fonts?.ready !== undefined) {
+  if (props.ticks && stops.value.length > 0 && fonts?.ready !== undefined) {
     void fonts.ready.then(fitTicks)
   }
 })
@@ -481,6 +546,9 @@ function slide(kind: 'input' | 'change', event: Event): void {
   if (Number(slider.value) !== taken) {
     slider.value = String(taken)
   }
+  // the track is filled up to the thumb while it is dragged, whether or not the owner gives the
+  // value back before the release
+  dragged.value = kind === 'input' ? taken : null
   if (kind === 'input') {
     emit('input', taken)
   } else {
@@ -557,7 +625,7 @@ function key(event: KeyboardEvent): void {
     <!-- the controls of the knob, under the line of its label -->
     <div class="knob-body">
       <template v-if="props.axis.kind === 'range'">
-        <template v-if="stops.length > 0">
+        <template v-if="stopsSelect">
           <select
             :id="stopsId()"
             class="knob-select"
@@ -575,7 +643,7 @@ function key(event: KeyboardEvent): void {
           </select>
         </template>
         <div class="knob-row" :class="{ ticked: ticked.length > 0 }">
-          <span class="knob-track">
+          <span ref="trackBox" class="knob-track">
             <input
               :id="controlId()"
               type="range"
@@ -584,6 +652,7 @@ function key(event: KeyboardEvent): void {
               step="any"
               :aria-label="controlName"
               :value="props.value"
+              :style="{ '--_share': String(shareOf(dragged ?? props.value)) }"
               :class="{ scanned: props.scanned }"
               :aria-valuetext="instead !== '' ? instead : valueText"
               :aria-describedby="props.describedBy"
@@ -613,23 +682,27 @@ function key(event: KeyboardEvent): void {
               room
             }}</span>
           </span>
-          <!-- the named stops as ticks under the slider, a click on a label moves the knob there -->
+          <!-- the named stops as ticks under the slider, a click on a tick or its label moves the
+               knob there -->
           <span v-if="ticked.length > 0" ref="ticksBox" class="knob-ticks" aria-hidden="true">
             <span
               v-for="(stop, index) of ticked"
               :key="stop.label"
               class="knob-tick"
-              :class="[tickAlign(stop.value), { at: sameValue(stop.value, props.value) }]"
+              :class="[
+                tickAlign(stop.value),
+                {
+                  at: !props.scanned && sameValue(stop.value, props.value),
+                  locked,
+                  crowded: crowded.includes(index),
+                },
+              ]"
               :style="placed(stop.value)"
+              :title="stop.label"
+              @click="pickTick(stop.value)"
             >
               <span class="knob-tick-mark"></span>
-              <span
-                class="knob-tick-label"
-                :class="{ locked, crowded: crowded.includes(index) }"
-                :title="stop.label"
-                @click="pickTick(stop.value)"
-                >{{ stop.label }}</span
-              >
+              <span class="knob-tick-label">{{ tickText(props.axis, stop) }}</span>
             </span>
           </span>
         </div>
@@ -656,16 +729,17 @@ function key(event: KeyboardEvent): void {
 <style src="./control.css"></style>
 
 <style>
+@import './range.css';
+
 /*
  * The label, the select and the size of the control are the ones of
  * `control.css`, which the select of the scenarios of a page shares; the row
  * of a slider and its value are the control of a knob alone.
  */
 .knob-row {
-  /* the centre of the thumb of a range input of Chrome, Edge and Firefox at an end of its track:
-     the margin of the input, 2px, which the slider sets as the browsers do, and half the thumb,
-     16px wide */
-  --_inset: 10px;
+  /* the centre of the thumb of the slider at an end of its track: the margin of the input, 2px,
+     and half the thumb, which `range.css` draws `--_thumb` wide in every browser */
+  --_inset: calc(2px + var(--_thumb) / 2);
 
   display: flex;
   gap: 8px;
@@ -677,7 +751,6 @@ function key(event: KeyboardEvent): void {
   flex: 1 1 auto;
   margin: 2px;
   min-width: 0;
-  accent-color: var(--_accent);
 }
 
 /* the track of the slider, which places the marks of a scan and the ticks of the stops on the
@@ -758,6 +831,18 @@ input.scanned {
   flex-direction: column;
   align-items: center;
   width: 0;
+  height: 100%;
+  cursor: pointer;
+}
+
+/* the target of a tick: as wide as the least distance of two ticks, `TICK_TARGET`, around it */
+.knob-tick::before {
+  position: absolute;
+  top: -8px;
+  bottom: 0;
+  left: -12px;
+  width: 24px;
+  content: '';
 }
 
 .knob-tick-mark {
@@ -770,7 +855,6 @@ input.scanned {
   position: absolute;
   top: 5px;
   white-space: nowrap;
-  cursor: pointer;
 }
 
 .knob-tick.middle .knob-tick-label {
@@ -785,15 +869,15 @@ input.scanned {
   right: calc(var(--_inset) * -1 + 2px);
 }
 
-.knob-tick.at .knob-tick-label {
+.knob-tick.at {
   color: var(--_fg);
 }
 
-.knob-tick-label.locked {
+.knob-tick.locked {
   cursor: default;
 }
 
-.knob-tick-label.crowded {
+.knob-tick.crowded .knob-tick-label {
   visibility: hidden;
 }
 
