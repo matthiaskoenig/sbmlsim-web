@@ -98,9 +98,6 @@ const NO_RENDERER = 'The population cannot be drawn in this page.'
 /** The namespace of the elements of an SVG. */
 const SVG = 'http://www.w3.org/2000/svg'
 
-/** The word of the readout of a knob whose value is unknown (`KnobControl.ce.vue`). */
-const UNKNOWN_WORD = 'unknown'
-
 /** The least width a spec is drawn at, in px. */
 const MIN_WIDTH = 160
 
@@ -210,14 +207,6 @@ const shownAxes = computed<PanelAxis[]>(() => {
 function isUnknown(axis: PanelAxis): boolean {
   return axis.optional === true && known.value[axis.id] !== true
 }
-
-/**
- * The texts the readout of every knob keeps its width for: the word `unknown` where a knob is
- * optional, so the sliders of a column of knobs end at one place whichever of them may be unknown.
- */
-const readoutRoom = computed<string[]>(() =>
-  shownAxes.value.some((one) => one.optional === true) ? [UNKNOWN_WORD] : [],
-)
 
 /** Whether every knob is at its default, an optional one unknown. */
 const pristine = computed(() =>
@@ -769,7 +758,6 @@ defineExpose({ activate, freeze, reset, result })
           :axis="axis"
           :value="ownValue(own, axis.id) ?? axis.default"
           :unknown="isUnknown(axis)"
-          :reserve="readoutRoom"
           :disabled="declaration === null"
           @input="onKnob(axis, $event, false)"
           @change="onKnob(axis, $event, true)"

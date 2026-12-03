@@ -26,8 +26,10 @@
  * An optional knob (a knob of a population panel whose value may not be known,
  * e.g. a liver volume which was not measured) draws a switch `unknown` on the
  * line of its label, beside its control: on, the default, the knob is unknown,
- * its control takes no movement and its readout says `unknown`; off, it is
- * known at the value of its control, its lower bound as any other. The switch
+ * its control takes no movement and its readout is empty, since the switch
+ * beside its label says `unknown` once; off, it is known at the value of its
+ * control, its lower bound as any other, which the readout shows in the room
+ * it kept, so nothing moves when the switch flips. The switch
  * is named by the label of the knob and the word `unknown`.
  *
  * A knob which names an icon (`PanelAxis.icon`, one of `KNOB_ICONS`) draws it
@@ -91,15 +93,11 @@ const props = defineProps({
    */
   more: { type: Array as PropType<number[]>, default: () => [] },
   /**
-   * Whether an optional knob is unknown: its control takes no movement and its readout says
-   * `unknown`. Ignored for a knob which is not optional, whose value is always known.
+   * Whether an optional knob is unknown: its control takes no movement and its readout is empty,
+   * the switch saying `unknown`. Ignored for a knob which is not optional, whose value is always
+   * known.
    */
   unknown: { type: Boolean, default: false },
-  /**
-   * Other texts the readout of a range knob keeps its width for, e.g. the word `unknown` in every
-   * knob of a panel which has an optional knob, so the sliders of a column end at one place.
-   */
-  reserve: { type: Array as PropType<string[]>, default: () => [] },
 })
 
 const emit = defineEmits<{
@@ -133,6 +131,14 @@ const locked = computed<boolean>(() => props.disabled || props.scanned || unknow
 const instead = computed<string>(() => (props.scanned ? SCANNED : unknownNow.value ? UNKNOWN : ''))
 
 /**
+ * What the readout of a range knob shows: `scanned` while the page scans the knob, nothing while
+ * an optional knob is unknown, which the switch beside its label says once, else the value.
+ */
+const readout = computed<string>(() =>
+  props.scanned ? SCANNED : unknownNow.value ? '' : readoutText(props.value, KNOB_DIGITS),
+)
+
+/**
  * Get the id of the control, which its label points at.
  *
  * @returns an id which is unique inside the shadow root it is drawn in, where
@@ -150,14 +156,13 @@ const stops = computed<PanelChoice[]>(() => stopsOf(props.axis))
  * unseen in the cell of its value (`knob-room`), so the readout is as wide as the widest of them
  * in the font it is drawn in, whatever that font is: the longest value it can show, written as
  * that many zeros, which are as wide as any figure in tabular figures and wider than a point or a
- * sign; `scanned` while the page scans the knob, `unknown` for an optional knob and the texts the
- * element reserves, so the slider keeps its width wherever its value moves.
+ * sign, and `scanned` while the page scans the knob, so the slider keeps its width wherever its
+ * value moves; an unknown optional knob shows nothing in that room, so the slider keeps its width
+ * when its switch flips.
  */
 const rooms = computed<string[]>(() => [
   '0'.repeat(readoutChars(props.axis, KNOB_DIGITS, props.more)),
   ...(props.scanned ? [SCANNED] : []),
-  ...(optional.value ? [UNKNOWN] : []),
-  ...props.reserve,
 ])
 
 /**
@@ -382,13 +387,7 @@ function key(event: KeyboardEvent): void {
             @keydown="key($event)"
           />
           <span class="knob-readout">
-            <output
-              class="knob-value"
-              :for="controlId()"
-              aria-live="off"
-              :class="{ unknown: unknownNow }"
-              >{{ instead !== '' ? instead : readoutText(props.value, KNOB_DIGITS) }}</output
-            >
+            <output class="knob-value" :for="controlId()" aria-live="off">{{ readout }}</output>
             <span v-for="room of rooms" :key="room" class="knob-room" aria-hidden="true">{{
               room
             }}</span>
@@ -488,11 +487,6 @@ input.scanned {
    to once a reader switches it known */
 .unknown .knob-row input {
   opacity: 0.4;
-}
-
-/* the readout of an unknown knob says `unknown` in place of a value, in the soft text */
-.knob-value.unknown {
-  color: var(--_fg-soft);
 }
 
 /*
