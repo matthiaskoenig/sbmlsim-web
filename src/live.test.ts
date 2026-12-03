@@ -103,3 +103,18 @@ describe('the spec of a live figure', () => {
     ])
   })
 })
+
+describe('the axes of a live figure', () => {
+  it('name no unit for a quantity without one', () => {
+    const spec = {
+      contract: 'figure/1',
+      plots: [
+        { id: 'p', x: { label: 'time', unit: 'h' }, y: { label: 'pH', unit: 'dimensionless' } },
+      ],
+    }
+    const filled = filledSpec(spec as unknown as Parameters<typeof filledSpec>[0], null)
+    const plot = (filled.plots as { x: { unit?: string }; y: { unit?: string } }[])[0]
+    expect(plot?.x.unit).toBe('h')
+    expect(plot?.y.unit).toBeUndefined()
+  })
+})
