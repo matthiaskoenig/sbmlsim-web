@@ -153,6 +153,7 @@
  * therefore read at those defaults, see the prop `fallback`.
  */
 
+import { unitLabel } from './units'
 import {
   computed,
   nextTick,
@@ -1216,7 +1217,7 @@ const xLabel = computed<string>(() => {
   const declared = declaration.value?.panel.x_label
   const label = declared === undefined || declared === '' ? 'time' : declared
   const unit = grid.value?.units.x
-  return unit === undefined || unit === null || unit === '' ? label : `${label} [${unit}]`
+  return unitLabel(label, unit)
 })
 
 /**
@@ -1658,12 +1659,7 @@ const drawnPlot = computed<PlotSpec | null>(() => {
       ? spec
       : {
           ...spec,
-          scan: {
-            shares: scan.shares,
-            labels: scan.labels,
-            // a compact card leaves the values to the legend of the scan of its page
-            ...(props.compact ? { named: false } : {}),
-          },
+          scan: { shares: scan.shares, labels: scan.labels },
         }
   const withFrozen = kept.length > 0 ? { ...withScan, frozen: kept } : withScan
   const points = drawnData.value

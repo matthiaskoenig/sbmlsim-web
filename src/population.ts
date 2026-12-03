@@ -30,6 +30,7 @@
  * draws no population (`drawsPopulations`, `NO_SUMMARIES`).
  */
 
+import { shownUnit } from './units'
 import { failureKind, failureReason, failureText } from './client'
 import type { FailureKind } from './client'
 import type {
@@ -648,7 +649,7 @@ function scanAxis(
   const last = values[values.length - 1] ?? 0
   const named = {
     label: knob?.label ?? declaration.scan.knob,
-    ...(knob?.unit === null || knob?.unit === undefined ? {} : { unit: knob.unit }),
+    ...(shownUnit(knob?.unit) === '' ? {} : { unit: shownUnit(knob?.unit) }),
   }
   if (first > 0 && last / first > DECADE) {
     return {
@@ -750,7 +751,7 @@ function valueAxis(
   stats: BoxStats[],
 ): Record<string, unknown> {
   const drawn = stats.flatMap((one) => [one.low_whisker, one.high_whisker, ...one.outliers])
-  const named = { label, ...(unit === null ? {} : { unit }) }
+  const named = { label, ...(shownUnit(unit) === '' ? {} : { unit: shownUnit(unit) }) }
   if (drawn.length === 0 && (plot.y_min === null || plot.y_max === null)) {
     const min = plot.y_min ?? (plot.y_max === null ? 0 : Math.min(0, plot.y_max - 1))
     const max = plot.y_max ?? Math.max(min + 1, 1)
