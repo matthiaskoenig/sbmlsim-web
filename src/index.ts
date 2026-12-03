@@ -139,6 +139,15 @@ export {
   registerEndpoint,
 } from './client'
 export type { EndpointFetch, FailureKind } from './client'
+export {
+  DRAWING_BINDINGS,
+  DRAWING_EFFECTS,
+  bindingStyle,
+  rampColour,
+  readBinding,
+  rotationRate,
+} from './drawing'
+export type { DrawingBinding, DrawingEffect, Stop } from './drawing'
 export { interpolate, interpolateBands } from './interpolate'
 export { filledSpec, fittedSpec } from './live'
 export {
