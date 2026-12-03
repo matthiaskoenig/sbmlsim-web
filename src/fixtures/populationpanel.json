@@ -17,7 +17,8 @@
         "max": 140,
         "steps": 5,
         "choices": [],
-        "default": 75
+        "default": 75,
+        "icon": "body-weight"
       },
       {
         "id": "age",
@@ -29,7 +30,8 @@
         "max": 84,
         "steps": 5,
         "choices": [],
-        "default": 50
+        "default": 50,
+        "icon": "age"
       },
       {
         "id": "liver_volume",
@@ -42,7 +44,8 @@
         "steps": 5,
         "choices": [],
         "default": 1500,
-        "optional": true
+        "optional": true,
+        "icon": "liver"
       },
       {
         "id": "resection",
@@ -54,7 +57,8 @@
         "max": 0.9,
         "steps": 5,
         "choices": [],
-        "default": 0.5
+        "default": 0.5,
+        "icon": "scalpel"
       }
     ],
     "simulation": {
@@ -267,7 +271,7 @@
   "answers": [
     {
       "contract": "populationresult/1",
-      "spec_hash": "a987d2ba6361f1279b004cf5f7445b5c59085efdb34bd6c0e1b8f2ab0ccf8d81",
+      "spec_hash": "10390a4d3988e0da35f41bfadd10e50ca6835ec7d6cef93e88da8433de64b9e1",
       "scan": 0.1,
       "scalars": {
         "R15": [
@@ -441,7 +445,7 @@
     },
     {
       "contract": "populationresult/1",
-      "spec_hash": "7504b22df7a6cc4d7d79c0ac74908bed1354764fd17a8b32d8e2a17844193f87",
+      "spec_hash": "a75492d79a6a1325cc9cdc6c7cd3e1d010367f7cd17df9b8ad8171e69e4eeeb0",
       "scan": 0.5,
       "scalars": {
         "R15": [
@@ -615,7 +619,7 @@
     },
     {
       "contract": "populationresult/1",
-      "spec_hash": "7717a6368379a9c5f5a444f9f2adf82868ed621e13a40271d1bab59e261ffb51",
+      "spec_hash": "2782aae900585af26d3de42cc6a5a422e8781321e0b6dcfe6b4892c13808d9a2",
       "scan": 0.9,
       "scalars": {
         "R15": [

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PanelClient } from './client'
 
-import { CONTRACTS, ContractError, checkContract, isBinding, kindOf } from './contract'
+import { CONTRACTS, ContractError, KNOB_ICONS, checkContract, isBinding, kindOf } from './contract'
 import type {
   AppDeclaration,
   AppFigure,
@@ -54,6 +54,8 @@ const declaration: PanelDeclaration = {
         { label: '25 mg', value: 25.0 },
       ],
       default: 25.0,
+      // a knob which names an icon, which a knob without one leaves out
+      icon: 'kidney',
     },
     {
       id: 'knobB',
@@ -639,6 +641,17 @@ describe('the payloads of the service', () => {
     for (const curve of served.panel.curves as { conversion: unknown }[]) {
       expect(curve.conversion === null || typeof curve.conversion === 'object').toBe(true)
     }
+  })
+
+  it('name an icon of the contract on a knob which names one and none on another', () => {
+    const axes = served.panel.axes as Record<string, unknown>[]
+    const named = axes.filter((one) => 'icon' in one)
+    expect(named.length).toBeGreaterThan(0)
+    for (const one of named) {
+      expect(KNOB_ICONS as readonly unknown[]).toContain(one.icon)
+    }
+    // a knob without an icon carries no key, not a `null`
+    expect(axes.every((one) => one.icon !== null)).toBe(true)
   })
 
   it('carry every field of the types of the contract and no other', () => {

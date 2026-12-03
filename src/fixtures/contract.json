@@ -159,7 +159,8 @@
                 "value": 1
               }
             ],
-            "default": 1
+            "default": 1,
+            "icon": "kidney"
           },
           "panels": [
             {
@@ -200,7 +201,8 @@
                 "value": 50
               }
             ],
-            "default": 25
+            "default": 25,
+            "icon": "pill"
           },
           "panels": [
             {
@@ -226,7 +228,8 @@
             "max": 50,
             "steps": 4,
             "choices": [],
-            "default": 25
+            "default": 25,
+            "icon": "pill"
           },
           "panels": [
             {
@@ -263,7 +266,8 @@
                 "value": 1
               }
             ],
-            "default": 1
+            "default": 1,
+            "icon": "kidney"
           },
           "panels": [
             {
@@ -310,7 +314,8 @@
                 "value": 10
               }
             ],
-            "default": 110
+            "default": 110,
+            "icon": "kidney"
           },
           "panels": [
             {
@@ -351,7 +356,8 @@
                 "value": 50
               }
             ],
-            "default": 25
+            "default": 25,
+            "icon": "pill"
           },
           "panels": [
             {
@@ -377,7 +383,8 @@
             "max": 50,
             "steps": 4,
             "choices": [],
-            "default": 25
+            "default": 25,
+            "icon": "pill"
           },
           "panels": [
             {
@@ -418,7 +425,8 @@
                 "value": 8
               }
             ],
-            "default": 24
+            "default": 24,
+            "icon": "clock"
           },
           "panels": [
             {
@@ -562,7 +570,8 @@
             "value": 1
           }
         ],
-        "default": 1
+        "default": 1,
+        "icon": "kidney"
       },
       {
         "id": "dose",
@@ -591,7 +600,8 @@
             "value": 50
           }
         ],
-        "default": 25
+        "default": 25,
+        "icon": "pill"
       }
     ],
     "curves": [
@@ -683,7 +693,7 @@
   },
   "run": {
     "contract": "panel/2",
-    "spec_hash": "f7e0f6cd723515ffee70cacaca48f568ffad5ba102946e3c7dde151f72c599a2",
+    "spec_hash": "152959be698b267c76d245514c31cb3a234ea6a5e76a2c608f6e6c859413dd7f",
     "x": [
       0,
       28.8,
@@ -759,7 +769,8 @@
         "max": 140,
         "steps": 5,
         "choices": [],
-        "default": 75
+        "default": 75,
+        "icon": "body-weight"
       },
       {
         "id": "age",
@@ -771,7 +782,8 @@
         "max": 84,
         "steps": 5,
         "choices": [],
-        "default": 50
+        "default": 50,
+        "icon": "age"
       },
       {
         "id": "liver_volume",
@@ -784,7 +796,8 @@
         "steps": 5,
         "choices": [],
         "default": 1500,
-        "optional": true
+        "optional": true,
+        "icon": "liver"
       },
       {
         "id": "resection",
@@ -796,7 +809,8 @@
         "max": 0.9,
         "steps": 5,
         "choices": [],
-        "default": 0.5
+        "default": 0.5,
+        "icon": "scalpel"
       }
     ],
     "simulation": {
@@ -1008,7 +1022,7 @@
   },
   "populationRun": {
     "contract": "populationresult/1",
-    "spec_hash": "a987d2ba6361f1279b004cf5f7445b5c59085efdb34bd6c0e1b8f2ab0ccf8d81",
+    "spec_hash": "10390a4d3988e0da35f41bfadd10e50ca6835ec7d6cef93e88da8433de64b9e1",
     "scan": 0.1,
     "scalars": {
       "R15": [

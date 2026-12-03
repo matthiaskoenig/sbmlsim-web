@@ -30,6 +30,14 @@
  * known at the value of its control, its lower bound as any other. The switch
  * is named by the label of the knob and the word `unknown`.
  *
+ * A knob which names an icon (`PanelAxis.icon`, one of `KNOB_ICONS`) draws it
+ * left of its label, in the colour of the label and as high as about its
+ * capitals, centred on them, so a reader sees what the knob changes - a liver,
+ * a pump - before reading it. The icon is an image named by its name, e.g.
+ * `blood flow`, which takes no focus and leaves the name of the control the
+ * label alone; a knob without an icon, or with a name this library does not
+ * know, draws its label as it always did, with no room kept for one.
+ *
  * It holds no state: it shows the value it is given and says what a reader did,
  * `input` while a slider is dragged and `change` when it is released or a
  * choice is picked, which is the difference between reading a grid and asking
@@ -40,6 +48,8 @@ import { computed } from 'vue'
 import type { PropType } from 'vue'
 
 import type { PanelAxis, PanelChoice } from './contract'
+import KnobIcon from './KnobIcon.ce.vue'
+import { iconOf } from './icons'
 import {
   KNOB_DIGITS,
   choiceAt,
@@ -100,6 +110,15 @@ const emit = defineEmits<{
   /** The switch of an optional knob was flipped: whether the knob is unknown now. */
   unknown: [on: boolean]
 }>()
+
+/**
+ * The accessible name of a control of a knob with an icon: its label. The image of the icon is in
+ * the label, which would add its name to the name of the control; the control is named by the
+ * label as it is written instead, as the control of a knob without an icon is.
+ */
+const controlName = computed<string | undefined>(() =>
+  iconOf(props.axis.icon) === null ? undefined : knobLabel(props.axis),
+)
 
 /** Whether the knob may be unknown, which draws the switch. */
 const optional = computed<boolean>(() => props.axis.optional === true)
@@ -306,9 +325,9 @@ function key(event: KeyboardEvent): void {
   <div class="knob" :class="{ stopped: stops.length > 0, unknown: unknownNow, optional }">
     <!-- the line of the label, with the switch of the unknown state of an optional knob -->
     <div v-if="optional" class="knob-head">
-      <label class="knob-label" :for="controlId()" @pointerenter="titleIfCut($event)">{{
-        knobLabel(props.axis)
-      }}</label>
+      <label class="knob-label" :for="controlId()" @pointerenter="titleIfCut($event)"
+        ><KnobIcon :name="props.axis.icon ?? null" />{{ knobLabel(props.axis) }}</label
+      >
       <label class="knob-unknown">
         <input
           :id="unknownId()"
@@ -322,7 +341,9 @@ function key(event: KeyboardEvent): void {
         <span aria-hidden="true">{{ UNKNOWN }}</span>
       </label>
     </div>
-    <label v-else class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
+    <label v-else class="knob-label" :for="controlId()"
+      ><KnobIcon :name="props.axis.icon ?? null" />{{ knobLabel(props.axis) }}</label
+    >
     <!-- the controls of the knob, under the line of its label -->
     <div class="knob-body">
       <template v-if="props.axis.kind === 'range'">
@@ -350,6 +371,7 @@ function key(event: KeyboardEvent): void {
             :min="props.axis.min ?? 0"
             :max="props.axis.max ?? 1"
             step="any"
+            :aria-label="controlName"
             :value="props.value"
             :class="{ scanned: props.scanned }"
             :aria-valuetext="instead !== '' ? instead : valueText"
@@ -378,6 +400,7 @@ function key(event: KeyboardEvent): void {
         :id="controlId()"
         class="knob-select"
         :value="instead !== '' ? instead : props.value"
+        :aria-label="controlName"
         :aria-describedby="props.describedBy"
         :disabled="locked"
         @change="say('change', $event)"

@@ -31,6 +31,34 @@ export const CONTRACTS = {
   populationResult: 'populationresult/1',
 } as const
 
+/**
+ * The names of the icons a knob may name (`PanelAxis.icon`), the list
+ * `KNOB_ICONS` of `sbmlsim.panel`, which refuses any other name in a
+ * declaration. A name is data, the drawing of each is this library's
+ * (`icons.ts`), and a name this library does not know draws no icon.
+ */
+export const KNOB_ICONS = [
+  'liver',
+  'kidney',
+  'heart',
+  'blood-flow',
+  'scalpel',
+  'body-weight',
+  'age',
+  'sex',
+  'pill',
+  'clock',
+  'food',
+  'drug-interaction',
+  'gene',
+  'temperature',
+  'pump',
+  'oxygen',
+] as const
+
+/** The name of an icon of a knob. */
+export type KnobIcon = (typeof KNOB_ICONS)[number]
+
 /** The version of one of the contracts, the `contract` of a payload. */
 export type ContractVersion = (typeof CONTRACTS)[keyof typeof CONTRACTS]
 
@@ -175,6 +203,13 @@ export interface PanelAxis {
    * value is always known.
    */
   optional?: boolean
+  /**
+   * The icon drawn left of the label, which says what the knob changes, e.g. `liver`: one of
+   * `KNOB_ICONS`. It is presentational: a reader which ignores it draws the same curves. Absent, as
+   * a dump of a knob without one leaves it out, for a knob without an icon; a name this library
+   * does not know draws none.
+   */
+  icon?: string | null
 }
 
 /** A curve of a panel: one output of its simulation over the time. */

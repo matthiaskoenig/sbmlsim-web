@@ -25,7 +25,8 @@
   "type": "module",
   "files": [
     "dist",
-    "!dist/types/*.ce.vue.d.ts"
+    "!dist/types/*.ce.vue.d.ts",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "main": "./dist/sbmlsim-web.umd.cjs",
   "module": "./dist/sbmlsim-web.js",
