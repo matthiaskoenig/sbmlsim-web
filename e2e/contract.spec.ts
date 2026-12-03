@@ -159,5 +159,40 @@ test('the population panel of the unit tests is the one the endpoint serves', as
   if (process.env.UPDATE_CONTRACT_FIXTURE === '1') {
     writeFileSync(POPULATION_FIXTURE, `${JSON.stringify(served, null, 2)}\n`)
   }
-  expect(served).toEqual(JSON.parse(readFileSync(POPULATION_FIXTURE, 'utf8')))
+  const fixture = JSON.parse(readFileSync(POPULATION_FIXTURE, 'utf8')) as typeof served
+  // the scalars read `exp` and `log`, whose last bits numpy computes by the instructions of the
+  // processor, so a runner of another processor answers them within `FUNCTION_ULPS` and not
+  // bitwise; every other number, the draws among them, is compared by its bits
+  for (const [k, answer] of answers.entries()) {
+    const scalars = answer.scalars as Record<string, (number | null)[]>
+    const fixed = (fixture.answers[k]?.scalars ?? {}) as Record<string, (number | null)[]>
+    expect(Object.keys(scalars)).toEqual(Object.keys(fixed))
+    for (const [id, values] of Object.entries(scalars)) {
+      const expected = fixed[id] ?? []
+      expect(values.length, id).toBe(expected.length)
+      for (const [i, value] of values.entries()) {
+        const other = expected[i] ?? null
+        expect(
+          value === null || other === null ? value === other : ulps(value, other) <= FUNCTION_ULPS,
+          `${id}[${String(i)}] ${String(value)} against ${String(other)}`,
+        ).toBe(true)
+      }
+    }
+    answer.scalars = fixed
+  }
+  expect(served).toEqual(fixture)
 })
+
+/** The ulps of the scalar formulas of a population which read `exp`, `log`, `sqrt` or `pow`. */
+const FUNCTION_ULPS = 4
+
+/** The distance of two finite doubles in units in the last place, the doubles between them. */
+function ulps(a: number, b: number): number {
+  const ordered = (value: number): bigint => {
+    const bits = new BigInt64Array(new Float64Array([value]).buffer)[0] ?? 0n
+    // the bits of a negative double count down from the sign, so they are mirrored to count up
+    return bits < 0n ? -(bits & 0x7fffffffffffffffn) : bits
+  }
+  const distance = ordered(a) - ordered(b)
+  return Number(distance < 0n ? -distance : distance)
+}
