@@ -694,9 +694,20 @@ describe('the declaration and the controls', () => {
     // the label reads as it did and names the control alone
     expect(textOf(element, 'label[for="knob-knobA"]')).toBe('knob A')
     expect(control(element, 'knobA').getAttribute('aria-label')).toBe('knob A')
-    // the knob without an icon draws none, keeps no room for one and is named by its label
-    expect(part(element, 'label[for="knob-knobB"]').querySelector('.knob-icon')).toBeNull()
+    // the knob without an icon draws none, keeps the room of one in the group of a knob with an
+    // icon, an empty gutter hidden from a screen reader, so the texts of the labels line up, and
+    // is named by its label
+    const gap = part(element, 'label[for="knob-knobB"]').querySelector('.knob-icon')
+    expect(gap?.classList.contains('knob-icon-gap')).toBe(true)
+    expect(gap?.getAttribute('aria-hidden')).toBe('true')
+    expect(gap?.querySelector('svg')).toBeNull()
+    expect(textOf(element, 'label[for="knob-knobB"]')).toBe('knob B')
     expect(control(element, 'knobB').hasAttribute('aria-label')).toBe(false)
+  })
+
+  it('keeps no gutter of an icon in a group of knobs none of which has one', async () => {
+    const element = await started()
+    expect(shadow(element).querySelector('.knob-icon')).toBeNull()
   })
 
   it('draws no icon for a name it does not know', async () => {
@@ -3509,7 +3520,8 @@ describe('the named stops of a range knob', () => {
     move(control(element, 'knobB'), '0.53764008888886', 'input')
     await nextTick()
     const slider = control(element, 'knobB')
-    const readout = slider.parentElement?.querySelector('.knob-value')?.textContent.trim() ?? ''
+    const readout =
+      slider.closest('.knob-row')?.querySelector('.knob-value')?.textContent.trim() ?? ''
     expect(slider.getAttribute('aria-valuetext')).toBe(readout)
     expect(readout.length).toBeLessThanOrEqual(6)
   })

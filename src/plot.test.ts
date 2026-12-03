@@ -3251,15 +3251,30 @@ describe('the scan of a page', () => {
     expect(paths.at(-1)).toContain('data-scan="0"')
   })
 
-  it('names the curves by their dash in a legend of a neutral colour', () => {
-    const svg = plotSvg(scanned())
+  it('names the values with their units in their colours, then the curves by their dash in a neutral colour', () => {
+    const scan = scanned()
+    const svg = plotSvg(scan)
     const entries = [...svg.matchAll(/<g class="legend-entry"[^>]*>(.*?)<\/g>/g)].map(
       (one) => one[1] ?? '',
     )
-    expect(entries).toHaveLength(2)
-    expect(entries[0]).not.toContain('dasharray')
-    expect(entries[1]).toContain('stroke-dasharray:5 3')
-    expect(entries.every((one) => one.includes('--sbmlsim-fg-soft'))).toBe(true)
+    const values = scan.scan?.labels ?? []
+    expect(entries).toHaveLength(values.length + 2)
+    values.forEach((label, index) => {
+      expect(entries[index]).toContain(label)
+      expect(entries[index]).not.toContain('dasharray')
+      expect(entries[index]).not.toContain('--sbmlsim-fg-soft')
+    })
+    const curves = entries.slice(values.length)
+    expect(curves[0]).not.toContain('dasharray')
+    expect(curves[1]).toContain('stroke-dasharray:5 3')
+    expect(curves.every((one) => one.includes('--sbmlsim-fg-soft'))).toBe(true)
+  })
+
+  it('names no value of a scan of more values than a legend lists', () => {
+    const shares = Array.from({ length: 11 }, (_, index) => index / 10)
+    const labels = shares.map((share) => `${String(share)} mg`)
+    const svg = plotSvg({ ...scanned(), scan: { shares, labels } })
+    expect(svg).not.toContain('0.5 mg')
   })
 
   it('draws no colour bar for many curves, whose colour is the value and not the curve', () => {

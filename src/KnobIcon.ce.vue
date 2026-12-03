@@ -10,7 +10,9 @@
  * once: an `aria-label` beside it would read the same words again as its
  * description. It draws nothing for a
  * knob without an icon and for a name this library does not know, and keeps no
- * room then.
+ * room then, but in a group of knobs some of which have an icon (`gutter`),
+ * where it keeps the room of one, so the texts of the labels of the group line
+ * up.
  *
  * It is a component of the element which draws it and no custom element of its
  * own, as the control of a knob is.
@@ -25,6 +27,11 @@ import type { IconShape } from './icons'
 const props = defineProps({
   /** The name of the icon, `null` or absent for none. */
   name: { type: String as PropType<string | null>, default: null },
+  /**
+   * Whether a knob without an icon keeps the room of one, the gutter of a group of knobs some of
+   * which have an icon (`iconGutter`), so the texts of their labels line up.
+   */
+  gutter: { type: Boolean, default: false },
 })
 
 /** The drawing of the icon, `null` for none. */
@@ -42,6 +49,7 @@ const spoken = computed<string>(() => (props.name ?? '').replaceAll('-', ' '))
         <circle v-else :cx="shape.cx" :cy="shape.cy" :r="shape.r" />
       </template></svg
   ></span>
+  <span v-else-if="props.gutter" class="knob-icon knob-icon-gap" aria-hidden="true"></span>
 </template>
 
 <style>

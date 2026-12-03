@@ -127,6 +127,18 @@ export const ICONS: Readonly<Record<KnobIcon, readonly IconShape[]>> = {
 }
 
 /**
+ * Get whether the labels of a group of knobs keep the room of an icon: where any knob of the group
+ * names an icon this library draws, every label of the group starts after the room of one, so the
+ * texts of the labels line up whether or not their knob has an icon; none where no knob has one.
+ *
+ * @param icons the names of the icons of the knobs of the group, `null` or absent for none
+ * @returns whether the labels keep the room of an icon
+ */
+export function iconGutter(icons: readonly (string | null | undefined)[]): boolean {
+  return icons.some((one) => iconOf(one ?? null) !== null)
+}
+
+/**
  * Get the drawing of the icon a knob names.
  *
  * @param name the `icon` of the declaration of a knob, `null` or absent for none

@@ -133,6 +133,52 @@ test('every icon the endpoint serves is a name of the contract', async ({ reques
   )
 })
 
+/** Get the left of the text of a label, in px of the page. */
+async function textStart(label: Locator): Promise<number> {
+  return label.evaluate((element) => {
+    const text = [...element.childNodes].find(
+      (one) => one.nodeType === Node.TEXT_NODE && (one.textContent ?? '').trim() !== '',
+    )
+    const range = document.createRange()
+    range.selectNodeContents(text ?? element)
+    return range.getBoundingClientRect().left
+  })
+}
+
+for (const width of [390, 1440]) {
+  test(`lines the labels of a group of knobs up, an icon or not, at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/demo/explorer.html')
+    const app = page.locator('sbmlsim-app')
+    await expect(app.locator('.knobs .knob-label')).toHaveCount(3)
+    // the card: the flow names the pump, the protocol and the fraction no icon; in a column the
+    // texts start together
+    const card = app.locator('.knobs')
+    const starts = await Promise.all(
+      ['flow', 'medium', 'fraction'].map((id) =>
+        textStart(card.locator(`label[for="knob-${id}"]`)),
+      ),
+    )
+    const lefts = await Promise.all(
+      ['flow', 'medium', 'fraction'].map(
+        async (id) => (await card.locator(`label[for="knob-${id}"]`).boundingBox())?.x ?? 0,
+      ),
+    )
+    for (const [index, start] of starts.entries()) {
+      expect(start - (lefts[index] ?? 0)).toBeCloseTo((starts[0] ?? 0) - (lefts[0] ?? 0), 0)
+    }
+    // the reservoir opens two knobs of no icon: no room kept for one
+    const figure = app.locator('sbmlsim-figure')
+    await figure.getByRole('button', { name: /^Settings: medium change/ }).click()
+    const medium = figure.locator('label[for="knob-medium"]')
+    await expect(medium).toBeVisible()
+    await expect(medium.locator('.knob-icon')).toHaveCount(0)
+    expect(await textStart(medium)).toBeCloseTo((await medium.boundingBox())?.x ?? -1, 0)
+  })
+}
+
 test('a knob which names an icon draws it and a knob which names none draws none', async ({
   page,
 }) => {
@@ -143,15 +189,14 @@ test('a knob which names an icon draws it and a knob which names none draws none
   await expect(interval.locator('.knob-icon')).toHaveCount(1)
   await expect(app.getByRole('img', { name: 'clock', exact: true }).first()).toBeVisible()
   await expect(app.getByRole('img', { name: 'pill', exact: true }).first()).toBeVisible()
-  // the days of dosing name no icon: no image and no room kept for one
-  await expect(days.locator('.knob-icon')).toHaveCount(0)
+  // the days of dosing name no icon: no image, but the room of one, since the other knobs of the
+  // card have one, so the texts of the labels of the card line up
+  await expect(days.getByRole('img')).toHaveCount(0)
+  await expect(days.locator('.knob-icon-gap')).toHaveCount(1)
   await expect(days).toHaveText(/^days of dosing/)
-  const indent = await days.evaluate((element) => {
-    const range = document.createRange()
-    range.selectNodeContents(element)
-    return range.getBoundingClientRect().left - element.getBoundingClientRect().left
-  })
-  expect(indent).toBe(0)
+  const indent = async (label: Locator): Promise<number> =>
+    (await textStart(label)) - ((await label.boundingBox())?.x ?? 0)
+  expect(await indent(days)).toBeCloseTo(await indent(interval), 0)
   // the icon takes no focus and leaves the name of the control the label alone
   await expect(app.locator('.knob-icon[tabindex], .knob-icon svg[tabindex]')).toHaveCount(0)
   await expect(app.getByRole('combobox', { name: 'dosing', exact: true }).first()).toBeVisible()

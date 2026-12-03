@@ -93,7 +93,8 @@
    line of the label of an optional knob asks for its width, and so does a line of options, which
    is as wide as its content */
 .control-row > .knob > .knob-label,
-.control-row > .knob > .knob-body {
+.control-row > .knob > .knob-body,
+.control-row > .knob.scannable:not(.optional) > .knob-head {
   contain: inline-size;
 }
 

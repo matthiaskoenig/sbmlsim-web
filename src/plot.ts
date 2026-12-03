@@ -129,6 +129,12 @@ export interface ScanLines {
   shares: number[]
   /** Every value as a reader reads it, e.g. `12.5 mg`, in the order of the scan. */
   labels: string[]
+  /**
+   * Whether the legend of the figure names the values, an entry of the colour of each; absent is
+   * yes. A compact card of a wall of readouts names none, which the legend of the scan of its
+   * page names once for every card.
+   */
+  named?: boolean
 }
 
 /**
@@ -3893,6 +3899,12 @@ function sideClashes(
 }
 
 /**
+ * The most values of a scan its legend names, one entry each, the rule of the legend of the scan
+ * of a page (`SCAN_LEGEND_LIMIT` of `scan.ts`), which draws a colour bar of more.
+ */
+const SCAN_VALUE_ENTRIES = 10
+
+/**
  * Lay a figure out, whatever was laid out before it.
  *
  * @param spec the figure
@@ -3938,6 +3950,18 @@ function layoutFor(spec: PlotSpec): Layout {
         ...(dash === '' ? {} : { dash }),
       })
     }
+  }
+  // a figure of a scan names its values with their units, an entry of the colour of each, which
+  // the curves of the figure are drawn in whatever their dash, up to the values a legend lists
+  if (scan !== undefined && scan.named !== false && scan.labels.length <= SCAN_VALUE_ENTRIES) {
+    curveEntries.unshift(
+      ...scan.labels.map((label, index) => ({
+        id: `scan-${String(index)}`,
+        label,
+        colour: rampColour(scan.shares[index] ?? 0),
+        shape: null,
+      })),
+    )
   }
   const pointEntries: Entry[] = declared.map((one, index) => ({
     id: one.id,

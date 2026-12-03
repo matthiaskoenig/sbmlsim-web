@@ -173,6 +173,7 @@ const app: AppDeclaration = {
       figure: false,
       shown: [],
       scan: [{ knob: 'knobA', values: [1, 2], on: true }],
+      controls: 'both',
     },
   ],
   variants: [],

@@ -40,17 +40,31 @@
  * label alone; a knob without an icon, or with a name this library does not
  * know, draws its label as it always did, with no room kept for one.
  *
+ * A knob a page may scan (`AppPage.scan`) draws a scan button at the end of the line of its label,
+ * an icon of curves which part (`ScanIcon.ce.vue`) named `scan` and the label of the knob, which
+ * says whether the scan is on (`aria-pressed`): a press switches the scan of the knob on, or off
+ * where it is on, and says so (`scan`); its owner decides what is scanned. While the page scans a
+ * range knob, its slider shows the values of the scan as marks on its track, each in the colour
+ * the figures draw the value in, in place of a thumb at a value no figure draws.
+ *
+ * Where its owner asks for them (`ticks`), the named stops of a range knob are ticks under its
+ * slider with their labels, which a click moves the knob to; a label which would run into the one
+ * before it is left out, its tick kept, and the select of the stops names every stop. The ticks
+ * are no control of their own for the keyboard or a screen reader, which reach the stops through
+ * the select.
+ *
  * It holds no state: it shows the value it is given and says what a reader did,
  * `input` while a slider is dragged and `change` when it is released or a
  * choice is picked, which is the difference between reading a grid and asking
  * for a run, and `unknown` when the switch of an optional knob is flipped.
  */
 
-import { computed } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import type { PropType } from 'vue'
 
 import type { PanelAxis, PanelChoice } from './contract'
 import KnobIcon from './KnobIcon.ce.vue'
+import ScanIcon from './ScanIcon.ce.vue'
 import { iconOf } from './icons'
 import {
   KNOB_DIGITS,
@@ -98,7 +112,29 @@ const props = defineProps({
    * known.
    */
   unknown: { type: Boolean, default: false },
+  /** Whether the page may scan the knob, which draws its scan button. */
+  scannable: { type: Boolean, default: false },
+  /**
+   * The values of the scan of the knob while it is on, each with the colour the figures draw it
+   * in, which the slider of a range knob shows as marks on its track; none without.
+   */
+  marks: { type: Array as PropType<ScanMark[]>, default: () => [] },
+  /** Whether the named stops of a range knob are drawn as ticks with labels under its slider. */
+  ticks: { type: Boolean, default: false },
+  /**
+   * Whether the label keeps the room of an icon where the knob has none: the knob is one of a
+   * group some knobs of which have an icon (`iconGutter`), so the texts of their labels line up.
+   */
+  gutter: { type: Boolean, default: false },
 })
+
+/** A value of a scan the slider marks: the value and its colour. */
+export interface ScanMark {
+  /** The value, in the unit of the knob. */
+  value: number
+  /** The colour the figures draw it in, any colour of CSS. */
+  colour: string
+}
 
 const emit = defineEmits<{
   /** The slider is being dragged to a value. */
@@ -107,7 +143,156 @@ const emit = defineEmits<{
   change: [value: number]
   /** The switch of an optional knob was flipped: whether the knob is unknown now. */
   unknown: [on: boolean]
+  /** The scan button was pressed: the scan of the knob on, or off where it is on. */
+  scan: []
 }>()
+
+/**
+ * Get the place of a value on the slider of the knob, from 0 at its minimum to 1 at its maximum,
+ * clamped, which a mark and a tick are drawn at.
+ *
+ * @param value the value
+ * @returns the share of the track
+ */
+function shareOf(value: number): number {
+  const low = props.axis.min ?? 0
+  const high = props.axis.max ?? 1
+  return high > low ? Math.min(1, Math.max(0, (value - low) / (high - low))) : 0
+}
+
+/**
+ * Get the style which places a mark or a tick on the track of the slider: the centre of the thumb
+ * at that value, which travels from the margin of the slider and half a thumb inside one end to
+ * as far inside the other (`--_inset`).
+ *
+ * @param value the value
+ * @returns the style
+ */
+function placed(value: number): Record<string, string> {
+  return {
+    left: `calc(var(--_inset) + (100% - 2 * var(--_inset)) * ${String(shareOf(value))})`,
+  }
+}
+
+/** The name of the scan button: `scan` and the label of the knob without its unit. */
+const scanName = computed<string>(() => `scan ${props.axis.label}`)
+
+/** The title of the scan button, which says what a press does. */
+const scanTitle = computed<string>(() =>
+  props.scanned
+    ? `Switch the scan of ${props.axis.label} off`
+    : `Scan ${props.axis.label}: a curve per value`,
+)
+
+/** Whether the line of the label is a head with a switch or a button beside the label. */
+const headed = computed<boolean>(() => props.axis.optional === true || props.scannable)
+
+/** The stops the slider draws as ticks, none where its owner does not ask for them. */
+const ticked = computed<PanelChoice[]>(() =>
+  props.ticks && props.axis.kind === 'range' ? stopsOf(props.axis) : [],
+)
+
+/** The box of the labels of the ticks, whose overlaps are measured. */
+const ticksBox = useTemplateRef<HTMLElement>('ticksBox')
+
+/**
+ * The positions of the labels of the ticks which are left out, since they would run into the
+ * label before them; a state of the control, so a render of its classes keeps it.
+ */
+const crowded = ref<number[]>([])
+
+/**
+ * Leave out the label of a tick which runs into the label before it, so the labels never overlap
+ * however narrow the slider is; the first label is always drawn. A label left out keeps its box,
+ * so the labels are measured whatever was left out before.
+ */
+function fitTicks(): void {
+  const box = ticksBox.value
+  if (box === null) {
+    return
+  }
+  let end = Number.NEGATIVE_INFINITY
+  const left: number[] = []
+  for (const [index, label] of box.querySelectorAll<HTMLElement>('.knob-tick-label').entries()) {
+    const rect = label.getBoundingClientRect()
+    if (rect.width === 0) {
+      // not laid out yet, e.g. in a page which is hidden: measured again when it is
+      return
+    }
+    if (rect.left < end + 4) {
+      left.push(index)
+    } else {
+      end = rect.right
+    }
+  }
+  if (left.join() !== crowded.value.join()) {
+    crowded.value = left
+  }
+}
+
+const ticksResized =
+  typeof ResizeObserver === 'undefined'
+    ? null
+    : new ResizeObserver(() => {
+        fitTicks()
+      })
+
+// other stops are other labels, and a font which arrives late another width of them
+watch(ticked, () => {
+  void nextTick(fitTicks)
+})
+
+watch(ticksBox, (box, before) => {
+  if (before) {
+    ticksResized?.unobserve(before)
+  }
+  if (box) {
+    ticksResized?.observe(box)
+    void nextTick(fitTicks)
+  }
+})
+
+onMounted(() => {
+  if (ticksBox.value !== null) {
+    ticksResized?.observe(ticksBox.value)
+    fitTicks()
+  }
+  // a font which arrives after the first layout is another width of the labels; a page whose
+  // document has no font set, or a stub of one, measures them as they are
+  const fonts = (document as { fonts?: { ready?: Promise<unknown> } }).fonts
+  if (ticked.value.length > 0 && fonts?.ready !== undefined) {
+    void fonts.ready.then(fitTicks)
+  }
+})
+
+onBeforeUnmount(() => {
+  ticksResized?.disconnect()
+})
+
+/**
+ * Get where the label of a tick is aligned to its tick: at its start at the minimum end of the
+ * track, at its end at the maximum end, centred anywhere else, so no label leaves the slider.
+ *
+ * @param value the value of the stop
+ * @returns the class of its alignment
+ */
+function tickAlign(value: number): string {
+  const share = shareOf(value)
+  return share <= 0.08 ? 'start' : share >= 0.92 ? 'end' : 'middle'
+}
+
+/**
+ * Move the knob to a stop a reader clicked under the slider.
+ *
+ * @param value the value of the stop
+ */
+function pickTick(value: number): void {
+  if (locked.value || sameValue(value, props.value)) {
+    return
+  }
+  emit('input', value)
+  emit('change', value)
+}
 
 /**
  * The accessible name of a control of a knob with an icon: its label. The image of the icon is in
@@ -327,13 +512,19 @@ function key(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="knob" :class="{ stopped: stops.length > 0, unknown: unknownNow, optional }">
-    <!-- the line of the label, with the switch of the unknown state of an optional knob -->
-    <div v-if="optional" class="knob-head">
+  <div
+    class="knob"
+    :class="{ stopped: stops.length > 0, unknown: unknownNow, optional, scannable }"
+  >
+    <!-- the line of the label, with the switch of the unknown state of an optional knob and the
+         scan button of a knob the page may scan -->
+    <div v-if="headed" class="knob-head">
       <label class="knob-label" :for="controlId()" @pointerenter="titleIfCut($event)"
-        ><KnobIcon :name="props.axis.icon ?? null" />{{ knobLabel(props.axis) }}</label
+        ><KnobIcon :name="props.axis.icon ?? null" :gutter="props.gutter" />{{
+          knobLabel(props.axis)
+        }}</label
       >
-      <label class="knob-unknown">
+      <label v-if="optional" class="knob-unknown">
         <input
           :id="unknownId()"
           type="checkbox"
@@ -345,9 +536,23 @@ function key(event: KeyboardEvent): void {
         />
         <span aria-hidden="true">{{ UNKNOWN }}</span>
       </label>
+      <button
+        v-if="props.scannable"
+        type="button"
+        class="knob-scan"
+        :aria-label="scanName"
+        :aria-pressed="props.scanned ? 'true' : 'false'"
+        :title="scanTitle"
+        :disabled="props.disabled"
+        @click="emit('scan')"
+      >
+        <span class="knob-scan-box"><ScanIcon /></span>
+      </button>
     </div>
     <label v-else class="knob-label" :for="controlId()"
-      ><KnobIcon :name="props.axis.icon ?? null" />{{ knobLabel(props.axis) }}</label
+      ><KnobIcon :name="props.axis.icon ?? null" :gutter="props.gutter" />{{
+        knobLabel(props.axis)
+      }}</label
     >
     <!-- the controls of the knob, under the line of its label -->
     <div class="knob-body">
@@ -369,28 +574,63 @@ function key(event: KeyboardEvent): void {
             </option>
           </select>
         </template>
-        <div class="knob-row">
-          <input
-            :id="controlId()"
-            type="range"
-            :min="props.axis.min ?? 0"
-            :max="props.axis.max ?? 1"
-            step="any"
-            :aria-label="controlName"
-            :value="props.value"
-            :class="{ scanned: props.scanned }"
-            :aria-valuetext="instead !== '' ? instead : valueText"
-            :aria-describedby="props.describedBy"
-            :disabled="locked"
-            @input="slide('input', $event)"
-            @change="slide('change', $event)"
-            @keydown="key($event)"
-          />
+        <div class="knob-row" :class="{ ticked: ticked.length > 0 }">
+          <span class="knob-track">
+            <input
+              :id="controlId()"
+              type="range"
+              :min="props.axis.min ?? 0"
+              :max="props.axis.max ?? 1"
+              step="any"
+              :aria-label="controlName"
+              :value="props.value"
+              :class="{ scanned: props.scanned }"
+              :aria-valuetext="instead !== '' ? instead : valueText"
+              :aria-describedby="props.describedBy"
+              :disabled="locked"
+              @input="slide('input', $event)"
+              @change="slide('change', $event)"
+              @keydown="key($event)"
+            />
+            <!-- the values of the scan of the knob on its track, in their colours -->
+            <span
+              v-if="props.scanned && props.marks.length > 0"
+              class="knob-marks"
+              aria-hidden="true"
+            >
+              <span class="knob-marks-line"></span>
+              <span
+                v-for="mark of props.marks"
+                :key="mark.value"
+                class="knob-mark"
+                :style="{ ...placed(mark.value), background: mark.colour }"
+              ></span>
+            </span>
+          </span>
           <span class="knob-readout">
             <output class="knob-value" :for="controlId()" aria-live="off">{{ readout }}</output>
             <span v-for="room of rooms" :key="room" class="knob-room" aria-hidden="true">{{
               room
             }}</span>
+          </span>
+          <!-- the named stops as ticks under the slider, a click on a label moves the knob there -->
+          <span v-if="ticked.length > 0" ref="ticksBox" class="knob-ticks" aria-hidden="true">
+            <span
+              v-for="(stop, index) of ticked"
+              :key="stop.label"
+              class="knob-tick"
+              :class="[tickAlign(stop.value), { at: sameValue(stop.value, props.value) }]"
+              :style="placed(stop.value)"
+            >
+              <span class="knob-tick-mark"></span>
+              <span
+                class="knob-tick-label"
+                :class="{ locked, crowded: crowded.includes(index) }"
+                :title="stop.label"
+                @click="pickTick(stop.value)"
+                >{{ stop.label }}</span
+              >
+            </span>
           </span>
         </div>
       </template>
@@ -422,6 +662,11 @@ function key(event: KeyboardEvent): void {
  * of a slider and its value are the control of a knob alone.
  */
 .knob-row {
+  /* the centre of the thumb of a range input of Chrome, Edge and Firefox at an end of its track:
+     the margin of the input, 2px, which the slider sets as the browsers do, and half the thumb,
+     16px wide */
+  --_inset: 10px;
+
   display: flex;
   gap: 8px;
   align-items: center;
@@ -430,13 +675,188 @@ function key(event: KeyboardEvent): void {
 
 .knob-row input {
   flex: 1 1 auto;
+  margin: 2px;
   min-width: 0;
   accent-color: var(--_accent);
 }
 
-/* the slider of a scanned knob keeps its room and draws no thumb at a value no figure draws */
+/* the track of the slider, which places the marks of a scan and the ticks of the stops on the
+   travel of its thumb (`--_inset`) */
+.knob-track {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+/* the slider of a scanned knob keeps its room and draws no thumb at a value no figure draws: its
+   track shows the values of the scan instead */
 input.scanned {
   visibility: hidden;
+}
+
+/* the marks of a scan, over the track; the ramp under the public names a mark writes
+   (`shareColour`), as the legend of the scan exports it, so a mark has the colour of its curves in
+   either scheme */
+.knob-marks {
+  --sbmlsim-ramp-1: var(--_ramp-1);
+  --sbmlsim-ramp-2: var(--_ramp-2);
+  --sbmlsim-ramp-3: var(--_ramp-3);
+  --sbmlsim-ramp-4: var(--_ramp-4);
+  --sbmlsim-ramp-5: var(--_ramp-5);
+  --sbmlsim-ramp-6: var(--_ramp-6);
+
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.knob-marks-line {
+  position: absolute;
+  top: 50%;
+  right: var(--_inset);
+  left: var(--_inset);
+  height: 2px;
+  border-radius: 1px;
+  background: var(--_line);
+  transform: translateY(-50%);
+}
+
+.knob-mark {
+  position: absolute;
+  top: 50%;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--_bg-card);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* a slider with ticks: the slider and its readout on a line, the ticks under the slider */
+.knob-row.ticked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 0;
+}
+
+.knob-ticks {
+  position: relative;
+  grid-column: 1;
+  height: 1.6em;
+  margin-top: -4px;
+  color: var(--_fg-soft);
+  font-size: var(--_font-size-small);
+  line-height: 1.2;
+}
+
+.knob-tick {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 0;
+}
+
+.knob-tick-mark {
+  width: 1px;
+  height: 4px;
+  background: currentColor;
+}
+
+.knob-tick-label {
+  position: absolute;
+  top: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.knob-tick.middle .knob-tick-label {
+  transform: translateX(-50%);
+}
+
+.knob-tick.start .knob-tick-label {
+  left: calc(var(--_inset) * -1 + 2px);
+}
+
+.knob-tick.end .knob-tick-label {
+  right: calc(var(--_inset) * -1 + 2px);
+}
+
+.knob-tick.at .knob-tick-label {
+  color: var(--_fg);
+}
+
+.knob-tick-label.locked {
+  cursor: default;
+}
+
+.knob-tick-label.crowded {
+  visibility: hidden;
+}
+
+/* the scan button at the end of the line of the label: a box of the icon of 20 px, reached on a
+   target of 24 px which the negative margins take back from the line, so the line of the label is
+   as high as the one of a knob without a button, in the colour of the label
+   while off and filled with the accent while the scan of the knob is on */
+.knob-scan {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  margin: -6px -2px -6px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--_fg-soft);
+  cursor: pointer;
+}
+
+.knob-scan-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--_line);
+  border-radius: 5px;
+  background: var(--_bg-card);
+}
+
+.knob-scan-box .scan-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.knob-scan:hover:not(:disabled, [aria-pressed='true']) .knob-scan-box {
+  border-color: var(--_accent);
+  color: var(--_accent);
+}
+
+.knob-scan[aria-pressed='true'] .knob-scan-box {
+  border-color: var(--_accent);
+  background: var(--_accent);
+  color: var(--_bg-card);
+}
+
+.knob-scan:focus-visible {
+  outline: none;
+}
+
+.knob-scan:focus-visible .knob-scan-box {
+  outline: 2px solid var(--_accent);
+  outline-offset: 1px;
+}
+
+.knob-scan:disabled {
+  cursor: default;
+  opacity: 0.6;
 }
 
 /* the line of the label of an optional knob: the label, and the switch of its unknown state at

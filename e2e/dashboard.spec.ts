@@ -24,6 +24,30 @@ const CURVES = 15
 /** The room the cards of the settings keep between two of their lines, in px, and a pixel. */
 const LINE_GAP = 8 + 1
 
+/** The labels of the knobs a page scans, by their ids, which name their scan buttons. */
+const SCAN_LABELS: Record<string, string> = {
+  flow: 'perfusate flow',
+  o2_in: 'inflow oxygen',
+  egfr: 'renal function',
+}
+
+/**
+ * Press the scan button of a knob of the card, by its id, or the button of the scan which is on
+ * for an empty id, which switches it off.
+ */
+async function scanKnob(page: Page, knob: string): Promise<void> {
+  const card = page.locator('sbmlsim-app').locator('.knobs')
+  if (knob === '') {
+    // no scan is on: nothing to switch off
+    const on = card.locator('.knob-scan[aria-pressed="true"]')
+    if ((await on.count()) > 0) {
+      await on.click()
+    }
+    return
+  }
+  await card.getByRole('button', { name: `scan ${SCAN_LABELS[knob] ?? knob}`, exact: true }).click()
+}
+
 /** The shell of the app. */
 function shell(page: Page): Locator {
   return page.locator('sbmlsim-app')
@@ -205,29 +229,32 @@ test.describe('the dashboard on a desktop', () => {
 })
 
 test.describe('the knobs of the dashboard', () => {
-  test('have one control each: a knob a region opens is in the drawing and not in the card', async ({
-    page,
-  }) => {
+  test('are in the card and in the regions of the drawing, one state', async ({ page }) => {
     await open(page, DESKTOP.width)
     const card = shell(page).locator('.knobs')
     await expect(card.locator('.knob:not(.scenario) .knob-label')).toHaveText([
+      'perfusate flow [ml/min]',
+      'inflow oxygen [mmol/l]',
       'oxygen uptake [nmol/min]',
     ])
     // the examples stay in the card
     await expect(card.getByRole('combobox', { name: 'Example' })).toBeVisible()
-    // the pump opens the control of the flow, which is on the page once
+    // the pump opens the control of the flow, which the card has as well, at its value
     const figure = shell(page).locator('sbmlsim-figure')
     await figure.getByRole('button', { name: 'Settings: perfusate flow' }).click()
-    await expect(shell(page).getByRole('slider', { name: /^perfusate flow/ })).toHaveCount(1)
-    await expect(shell(page).getByRole('slider', { name: /^inflow oxygen/ })).toHaveCount(0)
+    await expect(shell(page).getByRole('slider', { name: /^perfusate flow/ })).toHaveCount(2)
+    const inRegion = figure.getByRole('slider', { name: /^perfusate flow/ })
+    await inRegion.focus()
+    await inRegion.press('End')
+    await expect(card.locator('output[for="knob-flow"]')).toHaveText('2')
   })
 
   test('says in the drawing that the page scans a knob a region opens', async ({ page }) => {
     await open(page, DESKTOP.width)
     const figure = shell(page).locator('sbmlsim-figure')
-    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
+    await scanKnob(page, 'flow')
     await expect(figure.locator('[data-k="pump"] .k-value')).toHaveText('scanned')
-    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('')
+    await scanKnob(page, '')
     await expect(figure.locator('[data-k="pump"] .k-value')).toHaveText('1 ml/min')
   })
 
@@ -267,11 +294,11 @@ test.describe('the scan of the dashboard', () => {
     const chips = shell(page).locator('.scan-chip:visible')
     await expect(chips).toHaveCount(0)
     await expect(shell(page).locator('.scan-hint')).toBeVisible()
-    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('flow')
-    // the chips without the unit, which the select names
+    await scanKnob(page, 'flow')
+    // the chips without the unit, which the name of the knob before them carries
     await expect(chips).toHaveText(['0.5', '1', '2'])
     await expect(shell(page).locator('.scan-hint')).toHaveCount(0)
-    await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('')
+    await scanKnob(page, '')
     await expect(chips).toHaveCount(0)
   })
 
@@ -281,9 +308,8 @@ test.describe('the scan of the dashboard', () => {
     }) => {
       await open(page, width)
       const before = await gridTop(page)
-      const scan = shell(page).getByRole('combobox', { name: 'scan' })
       for (const knob of ['flow', 'o2_in', '']) {
-        await scan.selectOption(knob)
+        await scanKnob(page, knob)
         if (knob !== '') {
           await expect(shell(page).locator('.scan-legend:not(.hidden)')).toBeVisible()
         }
@@ -292,19 +318,10 @@ test.describe('the scan of the dashboard', () => {
           expect(gap).toBeLessThanOrEqual(LINE_GAP)
         }
       }
-      // the value the maps show is picked beside their time, in the map panel, whose slider keeps
-      // its width: the room of the select is kept while no scan is on
-      await scan.selectOption('')
+      // the map panel draws the small multiples of the scan below the cards, which hold still
       const map = shell(page).locator('sbmlsim-map-panel')
-      const slider = map.locator('input.slider')
-      const track = (await slider.boundingBox())?.width ?? 0
-      const cardHeight = (await map.boundingBox())?.height ?? 0
-      await scan.selectOption('flow')
-      await expect(map.getByRole('combobox', { name: 'maps at' })).toBeVisible()
-      expect((await slider.boundingBox())?.width).toBe(track)
-      expect((await map.boundingBox())?.height).toBe(cardHeight)
-      await map.getByRole('combobox', { name: 'maps at' }).selectOption('2')
-      await expect(map.getByRole('combobox', { name: 'maps at' })).toHaveValue('2')
+      await scanKnob(page, 'flow')
+      await expect(map.locator('[data-element="o2-2-map"] [data-index]')).toHaveCount(20)
       expect(await gridTop(page)).toBe(before)
     })
   }
@@ -316,7 +333,7 @@ test.describe('the chips of a scan on a phone', () => {
       page,
     }) => {
       await open(page, width)
-      await shell(page).getByRole('combobox', { name: 'scan' }).selectOption('o2_in')
+      await scanKnob(page, 'o2_in')
       const row = shell(page).locator('.scan-legend:not(.hidden)')
       await expect(row.locator('.scan-chip')).toHaveCount(4)
       const overflows = await row.evaluate((one) => one.scrollWidth > one.clientWidth + 1)
@@ -421,7 +438,7 @@ for (const width of WIDTHS) {
       }
       // the card of the settings holds no empty line, with a scan off and with each scan on
       for (const knob of ['', 'flow', 'o2_in']) {
-        await shell(page).getByRole('combobox', { name: 'scan' }).selectOption(knob)
+        await scanKnob(page, knob)
         for (const gap of await settingsGaps(page)) {
           expect(gap, `scan ${knob}`).toBeLessThanOrEqual(LINE_GAP)
         }

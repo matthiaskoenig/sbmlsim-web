@@ -37,6 +37,7 @@ export default defineConfig({
       `--model hctz_variants=examples.panels.hctz_variants:PROJECT_VARIANTS ` +
       // the map panel, the drawing of knobs and the live figure of a toy lobule
       `--model lobule=examples.panels.lobule:PROJECT ` +
+      `--model explorer=examples.panels.explorer:PROJECT ` +
       // the dashboards of the end to end tests, built of the toy lobule (`e2e/models/dashboard.py`)
       `--model dashboard=dashboard:PROJECT ` +
       // sixteen series of study data under one curve and the drawing of an information view
