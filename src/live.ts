@@ -9,6 +9,7 @@
  * draws stay as the experiment drew them.
  */
 
+import { shownUnit } from './units'
 import type { FigureSpec, LiveElement } from './contract'
 import { NARROW, drawnValue } from './map'
 
@@ -62,6 +63,15 @@ export function filledSpec(
   elements: Record<string, LiveElement> | null,
 ): FigureSpec {
   const copy = structuredClone(spec)
+  // an axis of a quantity without a unit names none, `pH` and not `pH [dimensionless]`
+  for (const plot of (copy.plots as Record<string, unknown>[] | undefined) ?? []) {
+    for (const key of ['x', 'y', 'x2', 'y2']) {
+      const axis = plot[key] as { unit?: unknown } | undefined
+      if (axis !== undefined && typeof axis.unit === 'string' && shownUnit(axis.unit) === '') {
+        delete axis.unit
+      }
+    }
+  }
   if (elements === null) {
     return copy
   }

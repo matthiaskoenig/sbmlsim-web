@@ -8,6 +8,7 @@
  * here, so a reader cannot tell from a control which element drew it.
  */
 
+import { NO_UNITS, unitLabel } from './units'
 import type { PanelAxis, PanelChoice, PanelDeclaration } from './contract'
 
 /** The significant digits the value of a knob is shown with. */
@@ -106,7 +107,7 @@ function isChoice(value: unknown): boolean {
 }
 
 /** The units which are no unit to a reader: a dimensionless number is written without one. */
-export const NO_UNITS: ReadonlySet<string> = new Set(['', 'dimensionless', '1'])
+export { NO_UNITS }
 
 /**
  * Get the label of a knob.
@@ -118,9 +119,7 @@ export const NO_UNITS: ReadonlySet<string> = new Set(['', 'dimensionless', '1'])
  *   of no unit or of a dimensionless one, which a reader reads as no unit
  */
 export function knobLabel(axis: PanelAxis): string {
-  return axis.kind === 'range' && axis.unit !== null && !NO_UNITS.has(axis.unit.trim())
-    ? `${axis.label} [${axis.unit}]`
-    : axis.label
+  return axis.kind === 'range' ? unitLabel(axis.label, axis.unit) : axis.label
 }
 
 /**

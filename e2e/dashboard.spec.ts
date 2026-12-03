@@ -307,6 +307,24 @@ test.describe('the knobs of the dashboard', () => {
 })
 
 test.describe('the scan of the dashboard', () => {
+  test('names the values with their unit in the legend of every panel, one of a lone curve too', async ({
+    page,
+  }) => {
+    await open(page, DESKTOP.width)
+    // a small panel of one curve and no data draws no legend
+    const lone = shell(page).locator('sbmlsim-panel').first()
+    await expect(lone.locator('.legend-entry')).toHaveCount(0)
+    await scanKnob(page, 'flow')
+    for (const panel of await shell(page).locator('sbmlsim-panel').all()) {
+      const entries = panel.locator('.legend-entry')
+      for (const value of ['0.5 ml/min', '1 ml/min', '2 ml/min']) {
+        await expect(entries.filter({ hasText: value })).toHaveCount(1)
+      }
+    }
+    await scanKnob(page, '')
+    await expect(lone.locator('.legend-entry')).toHaveCount(0)
+  })
+
   test('shows no chips while it is off, and says what a scan does instead', async ({ page }) => {
     await open(page, DESKTOP.width)
     const chips = shell(page).locator('.scan-chip:visible')

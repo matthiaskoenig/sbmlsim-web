@@ -12,6 +12,7 @@
  * JSON) is a polygon of the colour `missing`, never black and never transparent.
  */
 
+import { shownUnit } from './units'
 import type { ColorScale, MapDeclaration, MapReadout, PanelCurve } from './contract'
 
 /** The placeholder of the id of a template of a curve of a zone: the target of a readout. */
@@ -320,7 +321,7 @@ export function barLabel(
   while (first > 0 && sharesBar(scales, units, first - 1, columns)) {
     first -= 1
   }
-  const unit = units[index] ?? ''
+  const unit = shownUnit(units[index])
   const shown = unit === '' ? '' : `[${unit}]`
   if (first === index) {
     return shown
@@ -520,7 +521,7 @@ export function mapSpec(state: MapState): Record<string, unknown> {
   const plots = many
     ? readouts.flatMap((readout, index) => {
         const scale = specScale(scales[index] ?? scaleOf(readout, run))
-        const unit = units[index] ?? ''
+        const unit = shownUnit(units[index])
         // one colour bar per readout, right of the last map of its first row, which stands for
         // every map of the readout, since they share its scale over every value
         const last = Math.min(columns, multiples.runs.length) - 1
@@ -674,8 +675,8 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
     id: `zone-${String(index)}`,
     row: Math.floor(index / columns),
     column: index % columns,
-    x: { label: 'time', ...(xUnit === null ? {} : { unit: xUnit }) },
-    y: { label: labels[unit] ?? '', ...(unit === '' ? {} : { unit }) },
+    x: { label: 'time', ...(shownUnit(xUnit) === '' ? {} : { unit: shownUnit(xUnit) }) },
+    y: { label: labels[unit] ?? '', ...(shownUnit(unit) === '' ? {} : { unit: shownUnit(unit) }) },
     legend: true,
     legend_loc: 'best',
     elements: [

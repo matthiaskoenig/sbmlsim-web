@@ -73,6 +73,8 @@
  * is no point of its path, which starts again with an `M` after the gap.
  */
 
+import { unitLabel } from './units'
+
 /**
  * The band of a curve: a range drawn under it, point for point of the x of its
  * spec.
@@ -129,12 +131,6 @@ export interface ScanLines {
   shares: number[]
   /** Every value as a reader reads it, e.g. `12.5 mg`, in the order of the scan. */
   labels: string[]
-  /**
-   * Whether the legend of the figure names the values, an entry of the colour of each; absent is
-   * yes. A compact card of a wall of readouts names none, which the legend of the scan of its
-   * page names once for every card.
-   */
-  named?: boolean
 }
 
 /**
@@ -1794,7 +1790,7 @@ function widest(labels: string[], type: Lettering): number {
  * @returns the label with its unit
  */
 function axisLabel(label: string, unit: string | undefined): string {
-  return unit === undefined || unit === '' ? label : `${label} [${unit}]`
+  return unitLabel(label, unit)
 }
 
 /**
@@ -3953,7 +3949,7 @@ function layoutFor(spec: PlotSpec): Layout {
   }
   // a figure of a scan names its values with their units, an entry of the colour of each, which
   // the curves of the figure are drawn in whatever their dash, up to the values a legend lists
-  if (scan !== undefined && scan.named !== false && scan.labels.length <= SCAN_VALUE_ENTRIES) {
+  if (scan !== undefined && scan.labels.length <= SCAN_VALUE_ENTRIES) {
     curveEntries.unshift(
       ...scan.labels.map((label, index) => ({
         id: `scan-${String(index)}`,

@@ -3833,3 +3833,22 @@ describe('the place of the label of a reference band', () => {
     })
   })
 })
+
+describe('a quantity without a unit', () => {
+  it('labels its value axis and its legend without a bracketed unit', () => {
+    for (const unit of ['dimensionless', '1', '']) {
+      const svg = plotSvg(
+        spec(2, {
+          yLabel: 'pH',
+          series: [
+            { ...series(1), unit },
+            { ...series(2), unit },
+          ],
+        }),
+      )
+      expect(svg).toContain('>pH<')
+      expect(svg).not.toContain('[dimensionless]')
+      expect(svg).not.toContain('[1]')
+    }
+  })
+})
