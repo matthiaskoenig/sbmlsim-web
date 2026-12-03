@@ -21,6 +21,7 @@ import {
   histogramRange,
   labelWidth,
   plotRooms,
+  roomsExact,
   failedValues,
   markId,
   valueTicks,
@@ -655,6 +656,86 @@ describe('the drawing of a population', () => {
         rooms['box-R15'],
       )
     }
+  })
+
+  it('keeps the area and the panel of plots of five-digit labels on both axes', () => {
+    // a scalar of thousands, ticked `0` to `20000`, and draws of thousands on the axis x
+    const big = ANSWERS.map((answer) => ({
+      ...answer,
+      scalars: {
+        ...answer.scalars,
+        R15: (answer.scalars.R15 ?? []).map((one) => (one === null ? null : one * 20000)),
+      },
+      draws: Object.fromEntries(
+        Object.entries(answer.draws).map(([name, values]) => [
+          name,
+          values.map((one) => (one === null ? null : one * 1000)),
+        ]),
+      ),
+    }))
+    const rects = (spec: object): string[] =>
+      (plot.geometry?.(spec).plots ?? []).map((one) => JSON.stringify(one.rect))
+    for (const width of [390, 768, 1440]) {
+      const empty = populationSpec({ ...state([], width), running: true }, summaries())
+      const running = populationSpec(
+        { ...state([big[0] ?? null, null, null], width), running: true },
+        summaries(),
+      )
+      const done = populationSpec(state(big, width), summaries())
+      const labels = ((plotsOf(done)[0]?.y ?? {}) as { tick_labels?: string[] }).tick_labels ?? []
+      expect(labels).toContain('20000')
+      const drawsLabels = ((plotsOf(done)[2]?.x ?? {}) as { tick_labels?: string[] }).tick_labels
+      expect(drawsLabels?.some((one) => one.length >= 4)).toBe(true)
+      const next = populationSpec(
+        {
+          ...state([], width),
+          running: true,
+          previous: drawnAxes(done),
+          rooms: plotRooms(done),
+        },
+        summaries(),
+      )
+      for (const frame of [empty, running, next]) {
+        expect(axisLines(frame)).toEqual(axisLines(done))
+        expect(rects(frame)).toEqual(rects(done))
+      }
+    }
+  })
+
+  it('draws no population with a renderer whose room of the tick labels is not exact', () => {
+    expect(roomsExact(plot)).toBe(true)
+    expect(drawsPopulations(summaries())).toBe(true)
+    // a renderer before 0.66.0 refuses the room, the one of 0.66.0 lays it out 4 px short
+    const refusing = {
+      ...plot,
+      colors: plot.colors.bind(plot),
+      render: plot.render.bind(plot),
+      geometry: () => {
+        throw new Error('plots[0].y.tick_label_room: unknown field')
+      },
+    }
+    const short = {
+      colors: plot.colors.bind(plot),
+      render: plot.render.bind(plot),
+      geometry: (spec: object) => {
+        const y = (spec as { plots: { y: { tick_label_room?: number } }[] }).plots[0]?.y
+        const room = y?.tick_label_room
+        return {
+          plots: [
+            { id: 'm', rect: { x: room === undefined ? 20 : Math.max(20, 16 + room), width: 300 } },
+          ],
+        }
+      },
+    }
+    const without = { colors: plot.colors.bind(plot), render: plot.render.bind(plot) }
+    for (const old of [refusing, short, without]) {
+      expect(roomsExact(old)).toBe(false)
+      expect(drawsPopulations({ ...summaries(), plot: old })).toBe(false)
+      expect(() => populationSpec(state(ANSWERS), { ...summaries(), plot: old })).toThrow(
+        NO_SUMMARIES,
+      )
+    }
+    expect(NO_SUMMARIES).toContain('sbmlsim-core 0.66.1')
   })
 
   it('keeps the area of a plot of one declared limit which is no tick', () => {

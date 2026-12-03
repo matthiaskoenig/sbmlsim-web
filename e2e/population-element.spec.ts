@@ -103,6 +103,36 @@ async function layout(page: Page): Promise<{ height: number; axes: string[] }> {
   return { height, axes }
 }
 
+/**
+ * The contrast of the text of an element on the surface it is drawn on, as WCAG computes it: the
+ * colour of the text and the first opaque background of it or of an ancestor, across shadow roots.
+ */
+async function contrast(element: Locator): Promise<number> {
+  return element.evaluate((one) => {
+    const rgb = (text: string): number[] => (text.match(/[\d.]+/g) ?? []).map(Number)
+    const luminance = ([r = 0, g = 0, b = 0]: number[]): number => {
+      const channel = (value: number): number => {
+        const c = value / 255
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+      }
+      return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+    }
+    const text = getComputedStyle(one)
+    let surface: number[] = [255, 255, 255]
+    for (let at: Element | null = one; at !== null;) {
+      const background = rgb(getComputedStyle(at).backgroundColor)
+      if (background.length >= 3 && (background[3] ?? 1) >= 1) {
+        surface = background
+        break
+      }
+      const root = at.getRootNode()
+      at = at.parentElement ?? (root instanceof ShadowRoot ? root.host : null)
+    }
+    const [high, low] = [luminance(rgb(text.color)), luminance(surface)].sort((a, b) => b - a)
+    return (((high ?? 0) + 0.05) / ((low ?? 0) + 0.05)) * Number(text.opacity)
+  })
+}
+
 /** Open the page at a width with a gate in front of its runs. */
 async function open(page: Page, width: number, holding: number[], query = ''): Promise<Gate> {
   await page.setViewportSize({ width, height: 900 })
@@ -151,7 +181,8 @@ for (const width of WIDTHS) {
   test(`keeps the height of a failed state over the next state of a knob, at ${String(width)} px`, async ({
     page,
   }) => {
-    const one = await open(page, width, [])
+    // the phone in the dark scheme, the others in the light one
+    const one = await open(page, width, [], width === 390 ? '?theme=dark' : '?theme=light')
     one.refusing.set(0.9, 'a resection of 90 % leaves too little liver')
     await expect.poll(() => progress(page)).toMatch(/^2 of 3 values 1 value refused/)
     const failed = await layout(page)
@@ -166,6 +197,10 @@ for (const width of WIDTHS) {
     await expect.poll(() => progress(page)).toContain('simulating')
     await expect(population(page).locator('[part=foot] .error.kept')).toHaveCount(1)
     expect(await layout(page)).toEqual(failed)
+    // the kept line reads at a contrast of text on its surface
+    expect(
+      await contrast(population(page).locator('[part=foot] .error.kept')),
+    ).toBeGreaterThanOrEqual(4.5)
     await release(one, VALUES)
     await expect.poll(() => progress(page)).toMatch(/^2 of 3 values 1 value refused/)
     await expect(population(page).locator('[part=foot] .error.kept')).toHaveCount(0)

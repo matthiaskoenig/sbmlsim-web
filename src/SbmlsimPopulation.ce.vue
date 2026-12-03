@@ -555,7 +555,7 @@ async function simulate(): Promise<void> {
   const values = declared.scan.values
   const knobs = state.value
   const variant = props.variant
-  keptLines.value = failure.value === null ? failureLines.value : []
+  keptLines.value = failureLines.value
   slots.value = values.map(() => null)
   failure.value = null
   failedReason.value = null
@@ -885,9 +885,12 @@ defineExpose({ activate, freeze, reset, result })
   font-size: var(--_font-size-small);
 }
 
-/* the lines of the failures of the state before, while the next state runs */
+/* the lines of the failures of the state before, while the next state runs: in the soft text of
+   the scheme and in italics, which reads as of before at a contrast of text (4.5:1 and more in
+   either scheme), where an opacity of the colour of an error would fall below it */
 .error.kept {
-  opacity: 0.55;
+  color: var(--_fg-soft);
+  font-style: italic;
 }
 
 .progress.hidden,

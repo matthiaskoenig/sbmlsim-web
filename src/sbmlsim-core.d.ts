@@ -8,7 +8,7 @@ declare module 'sbmlsim-core/plot' {
   export function loadPlot(source: Uint8Array | ArrayBuffer | string | URL): Promise<{
     colors(request: { scale: object; values: (number | null)[]; missing?: string }): string[]
     render(spec: object): string
-    geometry(spec: object): { plots: { id: string; rect: { x: number } }[] }
+    geometry(spec: object): { plots: { id: string; rect: { x: number; width: number } }[] }
   }>
 }
 

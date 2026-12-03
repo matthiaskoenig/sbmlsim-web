@@ -34,7 +34,7 @@ export interface Plot {
    * The geometry of a spec, the rectangle of every plot, which a population panel measures its
    * tick labels with; absent in a renderer which carries none, whose labels are estimated.
    */
-  geometry?(spec: object): { plots: { id: string; rect: { x: number } }[] }
+  geometry?(spec: object): { plots: { id: string; rect: { x: number; width: number } }[] }
 }
 
 /** A drawn figure, the `FigureHandle` of `sbmlsim-core/figure` as far as this library calls it. */

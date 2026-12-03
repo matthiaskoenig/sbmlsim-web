@@ -1,6 +1,10 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { loadPlot } from 'sbmlsim-core/plot'
 import { boxStats, histogram } from 'sbmlsim-core/summary'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { FAILURE_MESSAGES } from './client'
@@ -17,6 +21,7 @@ import populationFixture from './fixtures/populationpanel.json'
 import { APP_TAG, POPULATION_TAG, register } from './index'
 import { FROZEN_RUNS } from './plot'
 import { registerRenderer, resetRenderer } from './renderer'
+import type { Plot } from './renderer'
 
 // The shell runs in a dom, which is `happy-dom` for this file alone. Nothing
 // here reaches the network: `fetch` is a stub which answers the routes of an
@@ -245,6 +250,14 @@ function headsOf(given: Given): AppDeclaration['heads'] {
     ]),
   )
 }
+
+/** The renderer of sbmlsim-core, which a population panel measures its tick labels with. */
+let realPlot: Plot
+
+beforeAll(async () => {
+  const path = fileURLToPath(import.meta.resolve('sbmlsim-core/runtime/plot.wasm'))
+  realPlot = await loadPlot(new Uint8Array(readFileSync(path)))
+})
 
 /** The app the stub answers, `null` for a request which cannot reach it. */
 let declared: Given | null = app()
@@ -3312,7 +3325,7 @@ describe('the map panels and live figures of a page', () => {
     kindsOf = { panelB: 'population' }
     // the renderer of the page with the summaries of a sample, which a population is drawn with
     registerRenderer({
-      plot: { colors: () => [], render: () => '' },
+      plot: realPlot,
       attachFigure: () => ({ update: () => undefined, dispose: () => undefined }),
       boxStats,
       histogram,
@@ -3373,7 +3386,7 @@ describe('the map panels and live figures of a page', () => {
   it('shows a refused value of a population in its card and keeps the page', async () => {
     kindsOf = { panelB: 'population' }
     registerRenderer({
-      plot: { colors: () => [], render: () => '' },
+      plot: realPlot,
       attachFigure: () => ({ update: () => undefined, dispose: () => undefined }),
       boxStats,
       histogram,

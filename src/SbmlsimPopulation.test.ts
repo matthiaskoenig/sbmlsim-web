@@ -19,6 +19,7 @@ import { FAILURE_MESSAGES, registerEndpoint } from './client'
 import { CONTRACTS } from './contract'
 import type { PopulationDeclaration, PopulationRequest, PopulationResponse } from './contract'
 import { POPULATION_TAG } from './index'
+import { NO_SUMMARIES } from './population'
 import type { SbmlsimPartHTMLElement } from './index'
 import { registerRenderer, resetRenderer } from './renderer'
 import type { FigureHandle, Plot } from './renderer'
@@ -58,6 +59,8 @@ let holding = false
 let held: (() => void)[] = []
 /** The values of the scan whose runs the gate refuses with a reason, by the value. */
 let refusing = new Map<number, string>()
+/** Whether no run reaches the endpoint, a failure of the network of every value. */
+let unreachable = false
 /** Changes every answer of the endpoint before the element gets it, `null` for none. */
 let changing: ((answer: PopulationResponse) => PopulationResponse) | null = null
 /** The specs the renderer was given, in their order. */
@@ -100,6 +103,12 @@ async function gate(url: string, init: RequestInit): Promise<Response> {
   }
   const body = JSON.parse(init.body as string) as PopulationRequest
   asked.push({ body, signal: init.signal ?? null })
+  if (unreachable) {
+    if (holding) {
+      await new Promise<void>((resolve) => held.push(resolve))
+    }
+    throw new TypeError('Failed to fetch')
+  }
   const reason = refusing.get(body.scan)
   const response =
     reason === undefined
@@ -172,6 +181,7 @@ afterEach(() => {
   }
   held = []
   refusing = new Map()
+  unreachable = false
   changing = null
   drawn = []
   resetRenderer()
@@ -621,5 +631,56 @@ describe('the population panel', () => {
       expect(one.getAttribute('opacity') ?? '1').not.toBe('0')
       expect(one.textContent).not.toBe('0.000')
     }
+  }, 60_000)
+
+  it('keeps the line of a failure of every value over the next state', async () => {
+    // no value of the scan reaches the endpoint: no value ran
+    unreachable = true
+    const element = await population()
+    await until(
+      () =>
+        root(element).querySelector('[part=foot] [role=alert]') !== null &&
+        !progress(element).includes('simulating'),
+      'the failure',
+    )
+    const line = (): Element | null => root(element).querySelector('[part=foot] .error')
+    const text = line()?.textContent.trim() ?? ''
+    expect(text).toContain(FAILURE_MESSAGES.network.replace(/\.$/, ''))
+    // the next state runs: the line stays, dimmed and hidden from a screen reader
+    holding = true
+    await moveKnob(element, 'bw', 140)
+    await until(() => held.length > 0, 'the requests of the next state')
+    await tick()
+    expect(line()?.textContent.trim()).toBe(text)
+    expect(line()?.classList.contains('kept')).toBe(true)
+    expect(line()?.getAttribute('aria-hidden')).toBe('true')
+  }, 60_000)
+
+  it('names sbmlsim-core 0.66.1 for a renderer which lays out no exact room', async () => {
+    // a renderer of sbmlsim-core before 0.66.0, which refuses the room of the tick labels
+    registerRenderer({
+      plot: {
+        colors: plot.colors.bind(plot),
+        render: plot.render.bind(plot),
+        geometry: () => {
+          throw new Error('plots[0].y.tick_label_room: unknown field')
+        },
+      },
+      attachFigure,
+      boxStats,
+      histogram,
+    })
+    const element = document.createElement(POPULATION_TAG)
+    element.setAttribute('endpoint', ENDPOINT)
+    element.setAttribute('model', 'population')
+    element.setAttribute('panel', 'risk')
+    element.setAttribute('auto', '')
+    document.body.append(element)
+    await until(() => root(element).querySelector('[role=alert]') !== null, 'the refusal')
+    const alert = root(element).querySelector('[role=alert]')?.textContent.trim()
+    expect(alert).toBe(NO_SUMMARIES)
+    expect(alert).toContain('sbmlsim-core 0.66.1')
+    // no run is sent for a figure the page cannot draw
+    expect(asked).toEqual([])
   }, 60_000)
 })

@@ -48,8 +48,8 @@ export const POPULATION_CONCURRENCY = 4
 
 /** Why a page whose renderer carries no summaries of a sample draws no population. */
 export const NO_SUMMARIES =
-  'The renderer of this page draws no population panel: it was registered without boxStats and ' +
-  'histogram of sbmlsim-core 0.66 or later.'
+  'The renderer of this page draws no population panel: it needs sbmlsim-core 0.66.1 or later, ' +
+  'registered with its boxStats and histogram.'
 
 /** The colours of a population, `#rrggbb`, which the renderer takes. */
 export interface PopulationColors {
@@ -136,11 +136,11 @@ const PLOT_FRAME = 80
 
 /**
  * The least room of the tick labels of an axis whose labels vary (`tick_label_room` of
- * `figure/1`): the width of a label of five characters, as wide as most labels of the ticks of a
- * population (`0.025`, `12.5`, `256`), so the area of a plot is the same with any of them, none
+ * `figure/1`): the width of a label of five figures, as wide as the labels of five characters of
+ * the ticks of a population (`0.025`, `12.5`, `20000`), so the area of a plot is the same with any of them, none
  * included, and the plots do not move when the boxes of a state arrive or are cleared.
  */
-export const ROOM_TEXT = '0.000'
+export const ROOM_TEXT = '00000'
 
 /** The width of a character of a tick label in font sizes, about, where nothing measures it. */
 const LABEL_EM = 0.6
@@ -347,13 +347,18 @@ export interface PopulationProgress {
 
 /**
  * Whether a renderer draws a population: whether the page registered the summaries of a sample
- * with it.
+ * with it, and its axes keep the room of their tick labels exactly (`roomsExact`, sbmlsim-core
+ * 0.66.1 and later).
  *
  * @param renderer the renderer of the page
- * @returns whether it carries `boxStats` and `histogram`
+ * @returns whether it carries `boxStats` and `histogram` and keeps the rooms exactly
  */
 export function drawsPopulations(renderer: Renderer): boolean {
-  return typeof renderer.boxStats === 'function' && typeof renderer.histogram === 'function'
+  return (
+    typeof renderer.boxStats === 'function' &&
+    typeof renderer.histogram === 'function' &&
+    roomsExact(renderer.plot)
+  )
 }
 
 /**
@@ -674,40 +679,132 @@ function tickText(tick: number): string {
   return String(Number(tick.toPrecision(12)))
 }
 
+/** The room of the probes of the room of an axis, in px, wider than any tick label. */
+const PROBE_ROOM = 100
+
+/** The title of the axis of the probes, which every axis of values of a population has. */
+const TITLE_PROBE = 'y'
+
+/** The renderers whose room of the tick labels is exact, probed once each (`roomsExact`). */
+const exact = new WeakMap<object, boolean>()
+
 /**
- * Get the width of a tick label as the renderer lays it out, in px: the margin its axis takes for
- * the label alone, measured with `geometry` of the renderer of the page, so a label is measured
- * as it is drawn, at the font of the ticks of the figure; an estimate of its characters where the
- * renderer has no geometry.
+ * Get the rectangle of the plot of a figure of one plot drawn with some axes, at a font of ticks.
+ *
+ * @param plot the renderer of the page, with its geometry
+ * @param size the size of the font of the ticks, in px
+ * @param axes the axes of the plot
+ * @returns the left and the right end of the plot, in px
+ * @throws Error of the renderer for axes it does not take
+ */
+function plotEnds(
+  plot: Renderer['plot'],
+  size: number,
+  axes: { y: Record<string, unknown>; y2?: Record<string, unknown> },
+): { left: number; right: number } {
+  const drawn = plot.geometry?.({
+    contract: 'figure/1',
+    width: 400,
+    height: 200,
+    fonts: { tick: size },
+    grid: { rows: 1, columns: 1, wspace: 0.3, hspace: 0.4 },
+    plots: [
+      {
+        id: 'm',
+        row: 0,
+        column: 0,
+        x: { min: 0, max: 1, ticks: [] },
+        ...axes,
+        elements:
+          axes.y2 === undefined ? [] : [{ id: 'c', kind: 'curve', axis: 'y2', x: [0], y: [0] }],
+      },
+    ],
+  })
+  const rect = drawn?.plots[0]?.rect
+  return { left: rect?.x ?? 0, right: (rect?.x ?? 0) + (rect?.width ?? 0) }
+}
+
+/**
+ * Get whether a renderer keeps the room of the tick labels exactly (`tick_label_room` of
+ * sbmlsim-core 0.66.1 and later): a room of `R` takes `R` pixels more than an axis of no tick
+ * label. A renderer before 0.66.0 refuses the field, and the one of 0.66.0 takes 4 pixels less, so
+ * the plots of a population would move by them.
+ *
+ * @param plot the renderer of the page
+ * @returns whether the room of its axes is exact
+ */
+export function roomsExact(plot: Renderer['plot']): boolean {
+  const known = exact.get(plot)
+  if (known !== undefined) {
+    return known
+  }
+  let holds = false
+  if (typeof plot.geometry === 'function') {
+    try {
+      const none = plotEnds(plot, 11, { y: { min: 0, max: 1, ticks: [] } }).left
+      const room = plotEnds(plot, 11, {
+        y: { min: 0, max: 1, ticks: [], tick_label_room: PROBE_ROOM },
+      }).left
+      holds = Math.abs(room - none - PROBE_ROOM) < 0.5
+    } catch {
+      holds = false
+    }
+  }
+  exact.set(plot, holds)
+  return holds
+}
+
+/**
+ * Get the room a tick label takes on an axis, in px, in the units of `tick_label_room`, measured
+ * with `geometry` of the renderer of the page at the font of the ticks of the figure, so a room of
+ * it is exactly the margin the label takes:
+ *
+ * - on the axis `y`, the margin of the label less the margin of a room less the room, `left(label)
+ *   - (left(room R) - R)`, the margin sbmlsim-core lays out for both;
+ * - on the axis `x`, the width of the label (`text_width` of sbmlsim-core), measured as the room
+ *   of the label on the right axis `y2`, which the renderer lays out by that width alone, so half
+ *   of it is the room right of the panel which the last label of an axis `x` takes.
+ *
+ * An estimate of its characters where the renderer has no geometry or refuses the axes.
  *
  * @param plot the renderer of the page
  * @param text the label
  * @param size the size of the font of the ticks, in px
- * @returns the width
+ * @param axis `y` for the label of an axis of values, `x` for one of an axis `x`
+ * @returns the room
  */
-export function labelWidth(plot: Renderer['plot'], text: string, size: number): number {
-  const key = `${String(size)}|${text}`
+export function labelWidth(
+  plot: Renderer['plot'],
+  text: string,
+  size: number,
+  axis: 'x' | 'y' = 'y',
+): number {
+  const key = `${axis}|${String(size)}|${text}`
   const known = measured.get(key)
   if (known !== undefined) {
     return known
   }
   let width = text.length * LABEL_EM * size
   if (typeof plot.geometry === 'function') {
-    const left = (y: Record<string, unknown>): number => {
-      const drawn = plot.geometry?.({
-        contract: 'figure/1',
-        width: 400,
-        height: 200,
-        fonts: { tick: size },
-        grid: { rows: 1, columns: 1, wspace: 0.3, hspace: 0.4 },
-        plots: [{ id: 'm', row: 0, column: 0, x: { min: 0, max: 1, ticks: [] }, y, elements: [] }],
-      })
-      return drawn?.plots[0]?.rect.x ?? 0
-    }
+    const empty = { min: 0, max: 1, ticks: [] }
+    const labelled = { min: 0, max: 1, ticks: [0.5], tick_labels: [text] }
+    const roomed = { min: 0, max: 1, ticks: [], tick_label_room: PROBE_ROOM }
     try {
-      width =
-        left({ min: 0, max: 1, ticks: [0.5], tick_labels: [text] }) -
-        left({ min: 0, max: 1, ticks: [] })
+      if (axis === 'y') {
+        // with the title every axis of a population has, which lays out its labels otherwise
+        // than an axis without one
+        const titled = (y: Record<string, unknown>): Record<string, unknown> => ({
+          ...y,
+          label: TITLE_PROBE,
+        })
+        const offset = plotEnds(plot, size, { y: titled(roomed) }).left - PROBE_ROOM
+        width = plotEnds(plot, size, { y: titled(labelled) }).left - offset
+      } else {
+        const right = (y2: Record<string, unknown>): number =>
+          plotEnds(plot, size, { y: empty, y2 }).right
+        const none = right(empty)
+        width = none - right(labelled) - (none - right(roomed) - PROBE_ROOM)
+      }
     } catch {
       // the estimate
     }
@@ -728,10 +825,20 @@ export function labelWidth(plot: Renderer['plot'], text: string, size: number): 
  * @param size the size of the font of the ticks, in px
  * @param labels the labels the axis shows and can show
  * @param before the room the axis had before, 0 for none
+ * @param axis `y` for an axis of values, `x` for an axis `x` (`labelWidth`)
  * @returns the room, in px
  */
-function labelRoom(plot: Renderer['plot'], size: number, labels: string[], before: number): number {
-  return Math.max(before, ...[ROOM_TEXT, ...labels].map((text) => labelWidth(plot, text, size)))
+function labelRoom(
+  plot: Renderer['plot'],
+  size: number,
+  labels: string[],
+  before: number,
+  axis: 'x' | 'y' = 'y',
+): number {
+  return Math.max(
+    before,
+    ...[ROOM_TEXT, ...labels].map((text) => labelWidth(plot, text, size, axis)),
+  )
 }
 
 /**
@@ -1018,7 +1125,10 @@ function plotOf(
     tickLabels(Array.isArray(axis.ticks) ? (axis.ticks as number[]) : [], state.running !== true)
   return {
     id,
-    x: roomedAxis(draws, labelRoom(renderer.plot, tick, shown(draws), state.rooms?.[id]?.x ?? 0)),
+    x: roomedAxis(
+      draws,
+      labelRoom(renderer.plot, tick, shown(draws), state.rooms?.[id]?.x ?? 0, 'x'),
+    ),
     y: roomedAxis(
       patients,
       labelRoom(renderer.plot, tick, shown(patients), state.rooms?.[id]?.y ?? 0),
@@ -1057,11 +1167,16 @@ function plotOf(
  * @param state what it is drawn of
  * @param renderer the renderer of the page, whose summaries compute the boxes and the bins
  * @returns the spec
- * @throws Error of `NO_SUMMARIES` for a renderer registered without the summaries of a sample
+ * @throws Error of `NO_SUMMARIES` for a renderer registered without the summaries of a sample or
+ *   whose room of the tick labels is not exact (`roomsExact`)
  */
 export function populationSpec(state: PopulationState, renderer: Renderer): object {
   const { boxStats, histogram } = renderer
-  if (typeof boxStats !== 'function' || typeof histogram !== 'function') {
+  if (
+    typeof boxStats !== 'function' ||
+    typeof histogram !== 'function' ||
+    !roomsExact(renderer.plot)
+  ) {
     throw new Error(NO_SUMMARIES)
   }
   const { declaration, width } = state
