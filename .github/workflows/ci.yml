@@ -32,12 +32,11 @@ env:
   # here, in the pull request which moves the pin to that head. The pin moves to
   # the head of develop with every release of this library as well. GitHub turns
   # the schedule of a repository off after 60 days without a commit, and says so.
-  # The pin is the head of the pull request of the icons of the knobs of sbmlsim
+  # The pin is the commit of the icons of the knobs on the develop branch of sbmlsim
   # (matthiaskoenig/sbmlsim#845), whose demos name icons (`Knob.icon`), which `e2e/icons.spec.ts`
-  # checks the elements draw; the head and not its first commit, which a rebase of the pull
-  # request left on no branch. It moves to the commit of the release 0.68.0 of sbmlsim, which
+  # checks the elements draw. It moves to the commit of the release 0.68.0 of sbmlsim, which
   # vendors this library with the icons.
-  SBMLSIM_REF: '324e35c317935b88cb7c8261cdc2b8ea22ba67d3'
+  SBMLSIM_REF: 'af5b9fc810b5751f67f960c9460e318126b5f806'
 
 jobs:
   build:
