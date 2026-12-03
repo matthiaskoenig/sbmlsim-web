@@ -212,11 +212,11 @@ function isUnknown(axis: PanelAxis): boolean {
 }
 
 /**
- * The characters the readout of every knob keeps: the word `unknown` where a knob is optional,
- * so the sliders of a column of knobs end at one place whichever of them may be unknown.
+ * The texts the readout of every knob keeps its width for: the word `unknown` where a knob is
+ * optional, so the sliders of a column of knobs end at one place whichever of them may be unknown.
  */
-const readoutRoom = computed<number>(() =>
-  shownAxes.value.some((one) => one.optional === true) ? UNKNOWN_WORD.length : 0,
+const readoutRoom = computed<string[]>(() =>
+  shownAxes.value.some((one) => one.optional === true) ? [UNKNOWN_WORD] : [],
 )
 
 /** Whether every knob is at its default, an optional one unknown. */
@@ -769,7 +769,7 @@ defineExpose({ activate, freeze, reset, result })
           :axis="axis"
           :value="ownValue(own, axis.id) ?? axis.default"
           :unknown="isUnknown(axis)"
-          :min-chars="readoutRoom"
+          :reserve="readoutRoom"
           :disabled="declaration === null"
           @input="onKnob(axis, $event, false)"
           @change="onKnob(axis, $event, true)"

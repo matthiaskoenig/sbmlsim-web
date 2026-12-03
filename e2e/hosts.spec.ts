@@ -208,7 +208,7 @@ test.describe('the slides', () => {
     // the slider moves freely and the knob puts it onto its ladder of 0.5 mg,
     // where its thumb is and which its value shows
     expect(Number(after) * 2).toBe(Math.round(Number(after) * 2))
-    await expect(knob.locator('xpath=following-sibling::output')).toHaveText(after)
+    await expect(page.locator('sbmlsim-panel output.knob-value').first()).toHaveText(after)
   })
 
   test('the panel is readable on a dark reveal theme', async ({ page }) => {

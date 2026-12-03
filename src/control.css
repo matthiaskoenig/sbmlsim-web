@@ -62,9 +62,19 @@
  * the bodies (`--_line-gap`), which the element of the row takes back under its
  * last line.
  */
+/*
+ * The columns of a row are at least 160px, which decides how many fit a line,
+ * and share the width of the row equally, as columns of one fraction each
+ * would, but for the column of an item which asks for more: the line of the
+ * label of an optional knob, its label and the switch of its unknown state on
+ * one line, which takes the width the row has beyond the least widths of the
+ * columns before the others share it, so a label is cut only where the row has
+ * no room for it. A control asks for nothing else (`contain: inline-size`),
+ * neither a slider, nor a select, nor a label, which wraps in its column.
+ */
 .control-row {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(160px, auto));
   grid-auto-rows: auto;
   column-gap: 16px;
   row-gap: 0;
@@ -76,6 +86,15 @@
   grid-row: span 2;
   grid-template-rows: subgrid;
   min-width: 0;
+}
+
+/* the label and the body of a control and not the control, whose rows are a subgrid, which lays
+   them out in the row and takes no containment of its own into the sizes of the columns; the
+   line of the label of an optional knob asks for its width, and so does a line of options, which
+   is as wide as its content */
+.control-row > .knob > .knob-label,
+.control-row > .knob > .knob-body {
+  contain: inline-size;
 }
 
 .control-row > :not([hidden]) > :last-child {

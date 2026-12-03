@@ -86,10 +86,10 @@ const props = defineProps({
    */
   unknown: { type: Boolean, default: false },
   /**
-   * The least characters the readout of a range knob keeps, e.g. the word `unknown` in every knob
-   * of a panel which has an optional knob, so the sliders of a column end at one place.
+   * Other texts the readout of a range knob keeps its width for, e.g. the word `unknown` in every
+   * knob of a panel which has an optional knob, so the sliders of a column end at one place.
    */
-  minChars: { type: Number, default: 0 },
+  reserve: { type: Array as PropType<string[]>, default: () => [] },
 })
 
 const emit = defineEmits<{
@@ -127,15 +127,19 @@ function controlId(): string {
 const stops = computed<PanelChoice[]>(() => stopsOf(props.axis))
 
 /**
- * The width of the readout of the value of a range knob, in characters of its monospaced font:
- * the longest value it can show, and `scanned` while the page scans the knob, so the slider
- * keeps its width wherever its value moves.
+ * The texts the readout of the value of a range knob keeps its width for, which it lays out
+ * unseen in the cell of its value (`knob-room`), so the readout is as wide as the widest of them
+ * in the font it is drawn in, whatever that font is: the longest value it can show, written as
+ * that many zeros, which are as wide as any figure in tabular figures and wider than a point or a
+ * sign; `scanned` while the page scans the knob, `unknown` for an optional knob and the texts the
+ * element reserves, so the slider keeps its width wherever its value moves.
  */
-const readoutWidth = computed<string>(
-  () =>
-    // a pixel more than the characters, which a text of their number never overruns by rounding
-    `calc(${String(Math.max(readoutChars(props.axis, KNOB_DIGITS, props.more), props.scanned ? SCANNED.length : 0, optional.value ? UNKNOWN.length : 0, props.minChars))}ch + 1px)`,
-)
+const rooms = computed<string[]>(() => [
+  '0'.repeat(readoutChars(props.axis, KNOB_DIGITS, props.more)),
+  ...(props.scanned ? [SCANNED] : []),
+  ...(optional.value ? [UNKNOWN] : []),
+  ...props.reserve,
+])
 
 /**
  * What the slider says to a screen reader: its value as the readout beside it writes it, and the
@@ -196,6 +200,26 @@ function unknownId(): string {
  */
 function unknownName(): string {
   return `${props.axis.label} ${UNKNOWN}`
+}
+
+/**
+ * Give the label of an optional knob its whole text as its title while the line of its label cuts
+ * it, which happens only where its column is narrower than the label and the switch beside it
+ * (`.control-row` of `control.css` gives the column the room the line asks for where the row has
+ * it), and no title where the whole label is shown, which would repeat it.
+ *
+ * @param event the `pointerenter` event of the label
+ */
+function titleIfCut(event: PointerEvent): void {
+  const label = event.currentTarget
+  if (!(label instanceof HTMLElement)) {
+    return
+  }
+  if (label.scrollWidth > label.clientWidth) {
+    label.title = label.textContent.trim()
+  } else {
+    label.removeAttribute('title')
+  }
 }
 
 /**
@@ -279,10 +303,12 @@ function key(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <div class="knob" :class="{ stopped: stops.length > 0, unknown: unknownNow }">
+  <div class="knob" :class="{ stopped: stops.length > 0, unknown: unknownNow, optional }">
     <!-- the line of the label, with the switch of the unknown state of an optional knob -->
     <div v-if="optional" class="knob-head">
-      <label class="knob-label" :for="controlId()">{{ knobLabel(props.axis) }}</label>
+      <label class="knob-label" :for="controlId()" @pointerenter="titleIfCut($event)">{{
+        knobLabel(props.axis)
+      }}</label>
       <label class="knob-unknown">
         <input
           :id="unknownId()"
@@ -333,14 +359,18 @@ function key(event: KeyboardEvent): void {
             @change="slide('change', $event)"
             @keydown="key($event)"
           />
-          <output
-            class="knob-value"
-            :for="controlId()"
-            aria-live="off"
-            :style="{ minWidth: readoutWidth }"
-            :class="{ unknown: unknownNow }"
-            >{{ instead !== '' ? instead : readoutText(props.value, KNOB_DIGITS) }}</output
-          >
+          <span class="knob-readout">
+            <output
+              class="knob-value"
+              :for="controlId()"
+              aria-live="off"
+              :class="{ unknown: unknownNow }"
+              >{{ instead !== '' ? instead : readoutText(props.value, KNOB_DIGITS) }}</output
+            >
+            <span v-for="room of rooms" :key="room" class="knob-room" aria-hidden="true">{{
+              room
+            }}</span>
+          </span>
         </div>
       </template>
       <select
@@ -442,17 +472,36 @@ input.scanned {
   color: var(--_fg-soft);
 }
 
-/* the readout of the value is as wide as the longest value it can show (`readoutWidth`), in
-   figures of one width, so the slider beside it never narrows as the value moves; a value of a
-   magnitude no known value has widens it rather than run out of it */
-.knob-value {
+/*
+ * The readout of the value of a range knob, of every kind of knob and in every element which
+ * draws one, in the font of the text of the element and its small size, as the label above it and
+ * the select beside it, in tabular figures, so a value does not jitter while it is dragged: every
+ * figure is as wide as every other. It is as wide as the widest text it keeps its width for
+ * (`rooms`), which it lays out unseen in the cell of its value, so the slider beside it never
+ * narrows as the value moves; a value of a magnitude no known value has widens it rather than run
+ * out of it.
+ */
+.knob-readout {
+  display: inline-grid;
   flex: none;
-  box-sizing: content-box;
+  justify-items: end;
   color: var(--_fg);
-  font-family: var(--_font-mono);
+  font-family: inherit;
   font-size: var(--_font-size-small);
   font-variant-numeric: tabular-nums;
-  text-align: right;
   white-space: nowrap;
+}
+
+.knob-readout > * {
+  grid-area: 1 / 1;
+}
+
+.knob-room {
+  visibility: hidden;
+}
+
+.knob-value {
+  font: inherit;
+  text-align: right;
 }
 </style>

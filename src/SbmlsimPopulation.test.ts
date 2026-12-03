@@ -426,6 +426,41 @@ describe('the population panel', () => {
     ).toBe(true)
   }, 60_000)
 
+  it('keeps the room of the word unknown in the readout of every knob', async () => {
+    const element = await population()
+    await until(() => asked.length === declaration.scan.values.length, 'the first state')
+    const readouts = [...root(element).querySelectorAll('.knob-readout')]
+    expect(readouts.length).toBeGreaterThan(1)
+    for (const readout of readouts) {
+      // the value alone is the text of the output, the rooms are unseen and unheard beside it
+      const rooms = [...readout.querySelectorAll('.knob-room')]
+      expect(rooms.map((one) => one.textContent)).toContain('unknown')
+      expect(rooms.every((one) => one.getAttribute('aria-hidden') === 'true')).toBe(true)
+    }
+    expect(root(element).querySelector('output[for="knob-bw"]')?.textContent).toBe('75')
+    expect(root(element).querySelector('output[for="knob-liver_volume"]')?.textContent).toBe(
+      'unknown',
+    )
+  }, 60_000)
+
+  it('titles the label of an optional knob with its text only while its line cuts it', async () => {
+    const element = await population()
+    const label = root(element).querySelector<HTMLElement>('.knob-head .knob-label')
+    if (label === null) {
+      throw new Error('no label of an optional knob')
+    }
+    const enter = (): void => {
+      label.dispatchEvent(new Event('pointerenter'))
+    }
+    Object.defineProperty(label, 'scrollWidth', { configurable: true, value: 120 })
+    Object.defineProperty(label, 'clientWidth', { configurable: true, value: 80 })
+    enter()
+    expect(label.title).toBe('liver volume [ml]')
+    Object.defineProperty(label, 'clientWidth', { configurable: true, value: 120 })
+    enter()
+    expect(label.hasAttribute('title')).toBe(false)
+  }, 60_000)
+
   it('a refusal shows its reason', async () => {
     const values = declaration.scan.values
     const refused = values[values.length - 1] ?? 0

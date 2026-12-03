@@ -44,6 +44,7 @@ import {
   populationSpec,
   requestValues,
   runQueue,
+  scanTicks,
 } from './population'
 import type { PopulationSlot, PopulationState, QueueSlot } from './population'
 import type { Plot, Renderer } from './renderer'
@@ -820,6 +821,37 @@ describe('the drawing of a population', () => {
     const sparse = populationSpec(state([null, null, refusal], 390), summaries())
     expect(elementsOf(sparse, 0).find((one) => one.kind === 'text')?.text).toBe('refused')
     expect(plot.render(dense)).toContain(MARK_GLYPH)
+  })
+
+  it('labels every value of a scan where the labels fit, else every second, third, ...', () => {
+    const values = [10, 20, 30, 40, 50, 60, 70, 80, 90]
+    const width = (label: string): number => label.length * 6.6
+    // nine labels of two figures over 240 px of data, 26.7 px apart: every one
+    expect(scanTicks(values, 5, 95, 240, width, 5.5)).toEqual(values)
+    // 120 px: every second, from the first, each at a box
+    expect(scanTicks(values, 5, 95, 120, width, 5.5)).toEqual([10, 30, 50, 70, 90])
+    // a width of no room keeps the first value
+    expect(scanTicks(values, 5, 95, 10, width, 5.5)).toEqual([10])
+    // uneven values are thinned where two of them crowd
+    expect(scanTicks([1, 2, 10], 0.5, 10.5, 60, width, 2)).toEqual([1, 10])
+    expect(scanTicks([0.5], 0.25, 0.75, 100, width, 2)).toEqual([0.5])
+  })
+
+  it('draws a box plot of nine values with a label at every box at the width of a phone', () => {
+    const nine = {
+      ...DECLARATION,
+      scan: { ...DECLARATION.scan, values: [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9] },
+    }
+    const answers = nine.scan.values.map((_, index) => slotOf(ANSWERS[index % ANSWERS.length]))
+    const spec = populationSpec({ declaration: nine, slots: answers, width: 358 }, summaries())
+    const x = plotsOf(spec)[0]?.x as { ticks: number[]; tick_labels: string[] }
+    expect(x.ticks).toEqual(nine.scan.values)
+    expect(x.tick_labels).toEqual(['0.1', '0.2', '0.3', '0.4', '0.5', '0.6', '0.7', '0.8', '0.9'])
+    // every label is drawn, none on another
+    const svg = plot.render(spec)
+    for (const label of x.tick_labels) {
+      expect(svg).toContain(`>${label}<`)
+    }
   })
 
   it('ticks the values of a box plot at least three times, from tick to tick', () => {
