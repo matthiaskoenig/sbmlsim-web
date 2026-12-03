@@ -426,21 +426,26 @@ describe('the population panel', () => {
     ).toBe(true)
   }, 60_000)
 
-  it('keeps the room of the word unknown in the readout of every knob', async () => {
+  it('says unknown once, by the switch, and shows no value of an unknown knob', async () => {
     const element = await population()
     await until(() => asked.length === declaration.scan.values.length, 'the first state')
     const readouts = [...root(element).querySelectorAll('.knob-readout')]
     expect(readouts.length).toBeGreaterThan(1)
     for (const readout of readouts) {
-      // the value alone is the text of the output, the rooms are unseen and unheard beside it
+      // the value alone is the text of the output, the rooms are unseen and unheard beside it,
+      // and no room is the word, which no readout shows
       const rooms = [...readout.querySelectorAll('.knob-room')]
-      expect(rooms.map((one) => one.textContent)).toContain('unknown')
+      expect(rooms.map((one) => one.textContent)).not.toContain('unknown')
       expect(rooms.every((one) => one.getAttribute('aria-hidden') === 'true')).toBe(true)
     }
     expect(root(element).querySelector('output[for="knob-bw"]')?.textContent).toBe('75')
-    expect(root(element).querySelector('output[for="knob-liver_volume"]')?.textContent).toBe(
-      'unknown',
-    )
+    expect(root(element).querySelector('output[for="knob-liver_volume"]')?.textContent).toBe('')
+    const knob = root(element).querySelector('#knob-liver_volume')?.closest('.knob')
+    expect(knob?.textContent.match(/unknown/g)).toHaveLength(1)
+    // known, the readout shows its value in the room it kept
+    unknownSwitch(element, 'liver_volume').click()
+    await tick()
+    expect(root(element).querySelector('output[for="knob-liver_volume"]')?.textContent).toBe('1500')
   }, 60_000)
 
   it('titles the label of an optional knob with its text only while its line cuts it', async () => {

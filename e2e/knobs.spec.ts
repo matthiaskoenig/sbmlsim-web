@@ -74,7 +74,8 @@ test('the readouts of every kind of knob of a population panel are of one style'
     timeout: 60_000,
   })
   const unknown = await readouts(page)
-  expect(unknown.find((one) => one.knob === 'knob-liver_volume')?.text).toBe('unknown')
+  // the switch says `unknown`, once: the readout of an unknown knob shows no value
+  expect(unknown.find((one) => one.knob === 'knob-liver_volume')?.text).toBe('')
   // the optional knob known prints its value as every other knob does
   await element.getByRole('switch', { name: 'liver volume unknown' }).click()
   await expect(element.locator('output[for="knob-liver_volume"]')).toHaveText('1500')
@@ -86,6 +87,35 @@ test('the readouts of every kind of knob of a population panel are of one style'
   const panel = await readouts(page)
   oneStyle([...known, ...panel])
 })
+
+for (const width of [390, 1440]) {
+  test(`an unknown optional knob says unknown once and keeps its slider in place at ${String(width)} px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/demo/population-local.html')
+    const element = page.locator('sbmlsim-population')
+    await expect(element.locator('[part=progress]')).toHaveText(/^3 of 3 values/, {
+      timeout: 60_000,
+    })
+    const knob = element.locator('.knob:has(#knob-liver_volume)')
+    await expect(knob).toHaveText(/unknown/)
+    const words = async (): Promise<number> =>
+      (await knob.innerText()).split(/\s+/).filter((one) => one === 'unknown').length
+    expect(await words()).toBe(1)
+    await expect(element.locator('output[for="knob-liver_volume"]')).toHaveText('')
+    const slider = element.locator('#knob-liver_volume')
+    const before = await slider.boundingBox()
+    await element.getByRole('switch', { name: 'liver volume unknown' }).click()
+    await expect(element.locator('output[for="knob-liver_volume"]')).toHaveText('1500')
+    expect(await words()).toBe(1)
+    // the readout kept the room of the value, so the slider does not move or change its width
+    expect(await slider.boundingBox()).toEqual(before)
+    await element.getByRole('switch', { name: 'liver volume unknown' }).click()
+    await expect(element.locator('output[for="knob-liver_volume"]')).toHaveText('')
+    expect(await slider.boundingBox()).toEqual(before)
+  })
+}
 
 test('the readouts of the knobs of an app and of a panel, with stops and without, are of one style', async ({
   page,
