@@ -1215,8 +1215,6 @@ export interface PopulationLimits {
   scalars: number
   /** The most values of a scan. */
   scan_values: number
-  /** The most simulations, the patients times the values of the scan. */
-  simulations: number
   /** The most coordinates of a multivariate normal. */
   coordinates: number
   /** The most bins of a histogram. */

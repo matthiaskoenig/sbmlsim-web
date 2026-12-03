@@ -348,7 +348,7 @@ describe('the drawing of a population', () => {
     expect(plotsOf(spec)[0]?.x).toEqual(plotsOf(all)[0]?.x)
     expect(elementsOf(all, 0)[0]?.positions).toEqual([0.1, 0.5, 0.9])
     // the limits a box plot declares are its axis
-    expect(plotsOf(all)[1]?.y).toMatchObject({ label: 'risk', min: 0, max: 1 })
+    expect(plotsOf(all)[1]?.y).toMatchObject({ label: 'risk of an outcome', min: 0, max: 1 })
     // a histogram of the draws of the last answered scan value
     const [bins] = elementsOf(spec, 2)
     expect(bins).toMatchObject({
@@ -487,10 +487,14 @@ describe('the drawing of a population', () => {
     // a label of its own wins, without the white space around it
     const box = DECLARATION.plots[0] as ScalarBoxPlot
     expect(boxTitle({ ...box, y_label: ' retention ' }, DECLARATION.scalars)).toBe('retention')
-    expect(boxTitle(box, [{ id: 'R15', formula: '', unit: null, label: ' retention ' }])).toBe(
-      'retention',
+    const unlabelled = { ...box, y_label: '' }
+    expect(boxTitle(DECLARATION.plots[0] as ScalarBoxPlot, DECLARATION.scalars)).toBe(
+      'retention after 15 min',
     )
-    expect(boxTitle(box, [{ id: 'R15', formula: '', unit: null, label: null }])).toBe('R15')
+    expect(
+      boxTitle(unlabelled, [{ id: 'R15', formula: '', unit: null, label: ' retention ' }]),
+    ).toBe('retention')
+    expect(boxTitle(unlabelled, [{ id: 'R15', formula: '', unit: null, label: null }])).toBe('R15')
     const bins = DECLARATION.plots[2] as DrawHistogram
     expect(histogramTitle({ ...bins, x_label: ' uptake ' })).toBe('uptake')
   })
@@ -501,13 +505,13 @@ describe('the drawing of a population', () => {
     // a box plot: the slots of the scan on x, an axis of values without a visible tick, and a soft
     // `simulating`
     expect(plots[0]?.x).toMatchObject({ label: 'resection', ticks: DECLARATION.scan.values })
-    expect(plots[0]?.y).toMatchObject({ label: 'R15', min: 0, max: 1 })
+    expect(plots[0]?.y).toMatchObject({ label: 'retention after 15 min', min: 0, max: 1 })
     expect(visibleTicks(plots[0]?.y)).toEqual([])
     expect(elementsOf(spec, 0)).toEqual([
       expect.objectContaining({ kind: 'text', text: WAITING, coordinates: 'axes' }),
     ])
     // a histogram: its draw named on x, no visible tick on either axis
-    expect(plots[2]?.x).toMatchObject({ label: 'FUPTAKE' })
+    expect(plots[2]?.x).toMatchObject({ label: 'uptake factor' })
     expect(visibleTicks(plots[2]?.x)).toEqual([])
     expect(plots[2]?.y).toMatchObject({ label: COUNT_LABEL })
     expect(visibleTicks(plots[2]?.y)).toEqual([])

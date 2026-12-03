@@ -307,7 +307,6 @@ const population: PopulationDeclaration = {
     draws: 256,
     scalars: 8,
     scan_values: 16,
-    simulations: 4096,
     coordinates: 3,
     bins: 100,
     knobs: 16,

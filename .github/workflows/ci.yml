@@ -37,7 +37,7 @@ env:
   # (`examples.panels.population:PROJECT`) and exports its bundle as panelbundle/5, the contracts
   # this library reads alone. It moves to the commit of the release 0.67.0 of sbmlsim in the
   # integration of the population panels.
-  SBMLSIM_REF: 'a96066384539b0bb8af2ebbec6f21f31e5c7ff22'
+  SBMLSIM_REF: '53840a1e78913048213df88dc19c443fccab1a4c'
 
 jobs:
   build:
