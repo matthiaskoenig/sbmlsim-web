@@ -10,8 +10,14 @@
  *
  * The functions here cut a text into the pieces the template draws: a url
  * into the segments between which it may break, after a slash or a dot, which
- * the template separates with `<wbr>`, and a title into its words, which the
- * template keeps whole and separates with a space.
+ * the template separates with `<wbr>`, a title into its words, which the
+ * template keeps whole and separates with a space, and a license into its scope
+ * and its name, whose words the template keeps whole.
+ *
+ * A url and the name of a license are each one token of their line (`WrappedText`): the line
+ * breaks before or after them and never inside, and moves a token which does not fit to the
+ * next line whole. Only a token longer than a whole line breaks inside, a url after a slash or a
+ * dot and a name between its words.
  */
 
 /** A piece of a text: plain text, or a url drawn in its segments. */
@@ -20,6 +26,11 @@ export interface TextPiece {
   text: string
   /** The segments of a url, which join to its text, or `null` for plain text. */
   segments: string[] | null
+  /**
+   * The punctuation right after a url which ends its sentence, e.g. its full stop, which is no
+   * part of the url but stays on its line, so a line never starts with it; empty without.
+   */
+  tail?: string
 }
 
 /** A url in a text, up to the first space. */
@@ -30,6 +41,9 @@ const HOST = /^[a-z][a-z\d+.-]*:\/\/[^/]*/i
 
 /** The punctuation which ends a sentence after a url and is no part of it. */
 const TRAILING = /[.,;:!?)\]}'"]+$/
+
+/** The punctuation at the start of a text, which ends the sentence of a url before it. */
+const LEADING = /^[.,;:!?)\]}'"]+/
 
 /** Whether a character is a decimal digit. */
 function isDigit(char: string | undefined): boolean {
@@ -93,6 +107,63 @@ export function textPieces(text: string): TextPiece[] {
     pieces.push({ text: text.slice(start), segments: null })
   }
   return pieces
+}
+
+/**
+ * Give the punctuation which ends the sentence of a url to the url, as its `tail`: the url is
+ * one token of its line (`WrappedText`), and a line may break after a token, so a full stop of
+ * its own would start the next line where the url ends a line.
+ *
+ * @param pieces the pieces of a text (`textPieces`)
+ * @returns the pieces, every url with the punctuation after it as its tail, which join to the
+ *   text with their tails
+ */
+export function tailedPieces(pieces: readonly TextPiece[]): TextPiece[] {
+  const out: TextPiece[] = []
+  for (const piece of pieces) {
+    const last = out[out.length - 1]
+    const tail = piece.segments === null ? (LEADING.exec(piece.text)?.[0] ?? '') : ''
+    if (last !== undefined && last.segments !== null && tail !== '') {
+      out[out.length - 1] = { ...last, tail }
+      if (piece.text.length > tail.length) {
+        out.push({ text: piece.text.slice(tail.length), segments: null })
+      }
+    } else {
+      out.push(piece)
+    }
+  }
+  return out
+}
+
+/** A license as the template draws it: its scope, which wraps as text, and its name. */
+export interface LicensePieces {
+  /** The scope, up to and with the colon and the space after it, e.g. `Models: `; empty without. */
+  scope: string
+  /** The words of the name, e.g. `CC`, `BY-SA` and `4.0`, which the template keeps whole. */
+  words: string[]
+}
+
+/**
+ * Cut a license into its scope and the words of its name, at the last colon followed by a space:
+ * `Models: CC BY-SA 4.0` is the scope `Models: ` and the name `CC BY-SA 4.0`, a license without
+ * a scope its name alone. The name is one token of its line, never broken at its hyphen (`CC BY-`
+ * and `SA 4.0`), and breaks between its words only where it is longer than a whole line.
+ *
+ * @param license the license, e.g. an entry of the licenses of an app
+ * @returns the scope and the words of the name, which join with single spaces to the license
+ *   without its white space at the ends
+ */
+export function licensePieces(license: string): LicensePieces {
+  const text = license.trim()
+  const colon = text.lastIndexOf(': ')
+  const scope = colon < 0 ? '' : text.slice(0, colon + 2)
+  return {
+    scope,
+    words: text
+      .slice(scope.length)
+      .split(/\s+/)
+      .filter((word) => word !== ''),
+  }
 }
 
 /**
