@@ -177,8 +177,12 @@ const PX_PER_TICK = 60
 /** The width of a box, a share of the least distance of two values of the scan. */
 const BOX_SHARE = 0.5
 
-/** The most values of a scan whose every value is a tick of its axis. */
-const TICKED = 8
+/**
+ * The least room between the labels of two neighbouring values of a scan on its axis, in font
+ * sizes of the ticks: the labels of every value are drawn where they keep it, else of every
+ * second, third, ... value (`scanTicks`).
+ */
+const TICK_GAP_EM = 0.5
 
 /**
  * The ratio of the largest to the smallest value of a scan of positive values from which its axis
@@ -568,15 +572,70 @@ export function markId(scalar: string, index: number): string {
 }
 
 /**
+ * Get the ticks of the linear axis of the values of a scan: every value, where the labels of
+ * neighbouring values keep `gap` between them at the width of the data of the plot, else every
+ * second value, every third, ..., the first that do, so every box carries the label of its value
+ * where the labels fit and a label always sits at a box. The axis of the renderer would tick round
+ * values of its own, e.g. 20, 40, 60 and 80 of a scan of 10 to 90 at the width of a phone, where
+ * the nine labels fit.
+ *
+ * @param values the values of the scan, distinct and in increasing order
+ * @param min the lower end of the axis
+ * @param max the upper end of the axis
+ * @param dataPx the width of the data of the plot, in px
+ * @param width the width of a label, in px
+ * @param gap the least room between two labels, in px
+ * @returns the ticks, a subset of the values which keeps the first
+ */
+export function scanTicks(
+  values: readonly number[],
+  min: number,
+  max: number,
+  dataPx: number,
+  width: (label: string) => number,
+  gap: number,
+): number[] {
+  if (values.length <= 1 || !(max > min)) {
+    return [...values]
+  }
+  const px = (value: number): number => ((value - min) / (max - min)) * dataPx
+  const widths = values.map((value) => width(tickText(value)))
+  for (let every = 1; every < values.length; every += 1) {
+    const picked = values.flatMap((_, index) => (index % every === 0 ? [index] : []))
+    const fits = picked.every((index, at) => {
+      const before = picked[at - 1]
+      if (before === undefined) {
+        return true
+      }
+      const room = px(values[index] ?? 0) - px(values[before] ?? 0)
+      return ((widths[before] ?? 0) + (widths[index] ?? 0)) / 2 + gap <= room
+    })
+    if (fits) {
+      return picked.map((index) => values[index] ?? 0)
+    }
+  }
+  return values.slice(0, 1)
+}
+
+/**
  * Get the axis of the values of a scan: the slots of all values, whichever have answered, so a
  * box stays where it is when the others arrive. A scan of positive values over more than `DECADE`
  * is an axis of equal slots, a category per value in increasing order; any other a linear axis
- * from half the least spacing of the values below the first to as much above the last.
+ * from half the least spacing of the values below the first to as much above the last, whose
+ * ticks are the values whose labels fit (`scanTicks`).
  *
  * @param declaration the population panel
+ * @param dataPx the width of the data of the plot, in px, which the ticks of a linear axis read
+ * @param width the width of a tick label, in px
+ * @param gap the least room between two tick labels, in px
  * @returns the axis, the width of a box and the position of every value of the scan
  */
-function scanAxis(declaration: PopulationDeclaration): {
+function scanAxis(
+  declaration: PopulationDeclaration,
+  dataPx: number,
+  width: (label: string) => number,
+  gap: number,
+): {
   axis: Record<string, unknown>
   width: number
   position: (value: number) => number
@@ -617,12 +676,21 @@ function scanAxis(declaration: PopulationDeclaration): {
   }
   const min = first - spacing / 2
   const max = last + spacing / 2
+  const ticks = scanTicks(
+    values.filter((value, index) => value !== values[index - 1]),
+    min,
+    max,
+    dataPx,
+    width,
+    gap,
+  )
   return {
     axis: {
       ...named,
       min,
       max,
-      ...(values.length <= TICKED ? { ticks: values } : {}),
+      ticks,
+      tick_labels: ticks.map(tickText),
     },
     width: spacing * BOX_SHARE,
     position: (value) => value,
@@ -1039,10 +1107,16 @@ function plotOf(
     const scalar = declaration.scalars.find((one) => one.id === plot.scalar)
     const label = boxTitle(plot, declaration.scalars)
     const unit = answers.find((one) => one !== null)?.units[plot.scalar] ?? scalar?.unit ?? null
-    const { axis, width, position, fraction, slot } = scanAxis(declaration)
+    const dataPx = Math.max(0, plotWidth - PLOT_FRAME)
+    const { axis, width, position, fraction, slot } = scanAxis(
+      declaration,
+      dataPx,
+      (text) => labelWidth(renderer.plot, text, tick, 'x'),
+      TICK_GAP_EM * tick,
+    )
     // a slot narrower than the word of a mark takes its glyph, so the words of neighbouring
     // failed values never cover each other or a box
-    const slotPx = slot * Math.max(0, plotWidth - PLOT_FRAME)
+    const slotPx = slot * dataPx
     const positions: number[] = []
     const stats: BoxStats[] = []
     declaration.scan.values.forEach((value, index) => {

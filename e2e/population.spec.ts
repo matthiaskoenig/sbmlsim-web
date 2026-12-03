@@ -82,11 +82,19 @@ async function binTicks(page: Page, draw: string): Promise<string[]> {
     .allTextContents()
 }
 
+/**
+ * The text Chrome logs for a response of the status 503: the service admits eight requests of one
+ * model at once and sheds more with a 503 and a `Retry-After`, which the client sends again
+ * (`src/client.ts`), so a shed request is no error of the page; the tests of the service run at
+ * once, and their runs exceed the bound now and then.
+ */
+const SHED = 'the server responded with a status of 503 (Service Unavailable)'
+
 /** The errors of the console of a page and its uncaught exceptions, from now on. */
 function consoleErrors(page: Page): string[] {
   const errors: string[] = []
   page.on('console', (message) => {
-    if (message.type() === 'error') {
+    if (message.type() === 'error' && !message.text().includes(SHED)) {
       errors.push(message.text())
     }
   })
@@ -381,6 +389,158 @@ for (const host of HOSTS) {
     }
   })
 }
+
+/** The route of the bundle of the population the page answers itself from. */
+const BUNDLE = '**/population/bundle.json'
+/** The page of the population answered inside the page from its bundle. */
+const LOCAL = '/demo/population-local.html'
+
+/** The declaration of the population panel and the recipe of its runs, as a bundle has them. */
+interface BundledPopulation {
+  declaration: {
+    axes: { id: string; label: string; unit: string | null }[]
+    scan: { values: number[] }
+  }
+  run: { scan: { values: number[] } }
+}
+
+/**
+ * Serve the bundle of the population with its declaration and the recipe of its runs changed, of
+ * the empty key and of the key of the model alike, so the endpoint inside the page runs what the
+ * element is told.
+ */
+async function bundleWith(page: Page, edit: (one: BundledPopulation) => void): Promise<void> {
+  await page.route(BUNDLE, async (route) => {
+    const response = await route.fetch()
+    const bundle = (await response.json()) as {
+      answers: Record<string, { populations?: Record<string, BundledPopulation> }>
+    }
+    for (const answers of Object.values(bundle.answers)) {
+      const risk = answers.populations?.risk
+      if (risk !== undefined) {
+        edit(risk)
+      }
+    }
+    await route.fulfill({ response, json: bundle })
+  })
+}
+
+/** Name the optional knob of the population, the liver volume, otherwise. */
+function relabelled(label: string, unit: string): (one: BundledPopulation) => void {
+  return (one) => {
+    const knob = one.declaration.axes.find((axis) => axis.id === 'liver_volume')
+    if (knob === undefined) {
+      throw new Error('the population has no knob liver_volume')
+    }
+    knob.label = label
+    knob.unit = unit
+  }
+}
+
+/** How the label of an optional knob is laid out on the line of its switch. */
+async function headOf(
+  page: Page,
+  knob: string,
+): Promise<{ cut: boolean; asks: number; row: number; columns: number; title: string | null }> {
+  const label = population(page).locator(`label.knob-label[for="knob-${knob}"]`)
+  await label.hover()
+  return label.evaluate((one) => {
+    const head = one.parentElement
+    const row = head?.closest('.control-row')
+    if (head === null || row === null || row === undefined) {
+      throw new Error('the label is on no line of a row')
+    }
+    const style = getComputedStyle(head)
+    const gap = Number.parseFloat(style.columnGap)
+    const unknown = head.querySelector('.knob-unknown')?.getBoundingClientRect().width ?? 0
+    // the width the line asks for: the whole label, the gap and the switch
+    const range = document.createRange()
+    range.selectNodeContents(one)
+    const asks = range.getBoundingClientRect().width + gap + unknown
+    const columns = getComputedStyle(row).gridTemplateColumns.split(' ').length
+    return {
+      cut: one.scrollWidth > one.clientWidth,
+      asks,
+      row: row.getBoundingClientRect().width,
+      columns,
+      title: one.getAttribute('title'),
+    }
+  })
+}
+
+test.describe('the controls and the axis of the scan of a population', () => {
+  // at 820 px the row has room the columns of equal width would not give the label, at 1440 px
+  // as well on the line of every knob
+  for (const width of [820, 1440]) {
+    test(`shows the whole label of an optional knob where the row has room for it, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 })
+      await bundleWith(page, relabelled('hepatic blood flow', 'ml/min'))
+      await page.goto(LOCAL)
+      await done(page)
+      const head = await headOf(page, 'liver_volume')
+      expect(head.cut).toBe(false)
+      expect(head.title).toBeNull()
+      if (width === 820) {
+        // the row has the room, but columns of equal width would not give it to the label: four
+        // columns of the three knobs and the Reset, 16 px apart, of at least 160 px each
+        expect(head.columns).toBe(4)
+        expect(head.asks).toBeGreaterThan((head.row - 3 * 16) / 4)
+        expect(head.asks + 3 * 160 + 3 * 16).toBeLessThanOrEqual(head.row)
+      }
+    })
+  }
+
+  test('cuts the label of an optional knob only where the row has no room, and titles it with its text', async ({
+    page,
+  }) => {
+    // a phone, whose row of two columns of at least 160 px has no room for the label and the
+    // switch in a column
+    await page.setViewportSize({ width: 390, height: 844 })
+    const label = 'hepatic blood flow of the patient before the resection of the liver'
+    await bundleWith(page, relabelled(label, 'ml/min'))
+    await page.goto(LOCAL)
+    await done(page)
+    const head = await headOf(page, 'liver_volume')
+    expect(head.cut).toBe(true)
+    expect(head.asks).toBeGreaterThan(head.row - 16 - 160)
+    expect(head.title).toBe(`${label} [ml/min]`)
+  })
+
+  for (const scheme of ['light', 'dark'] as const) {
+    test(`labels every box of a scan of nine values at 390 px, in the ${scheme} scheme`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const values = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
+      await bundleWith(page, (one) => {
+        one.declaration.scan.values = values
+        one.run.scan.values = values
+      })
+      await page.goto(`${LOCAL}?theme=${scheme}`)
+      await done(page, values.length)
+      for (const box of BOXES) {
+        const ticks = population(page).locator(
+          `[data-plot="box-${box}"] [data-axis="x"] .charton-tick-label text`,
+        )
+        await expect(ticks).toHaveText(values.map(String))
+        // and no label covers another: each ends before the next begins
+        const boxes = await ticks.evaluateAll((all) =>
+          all.map((one) => {
+            const rect = one.getBoundingClientRect()
+            return { left: rect.left, right: rect.right }
+          }),
+        )
+        for (const [k, one] of boxes.entries()) {
+          if (k > 0) {
+            expect(one.left).toBeGreaterThan(boxes[k - 1]?.right ?? 0)
+          }
+        }
+      }
+    })
+  }
+})
 
 test('the bundle draws the boxes and histograms the service draws', async ({ browser }) => {
   const drawn: string[][] = []
