@@ -3725,6 +3725,13 @@ describe('the map panels and live figures of a page', () => {
     declared = pumped('small', [])
     const element = await shell()
     expect(part(element, '.stage').classList.contains('dashboard')).toBe(true)
+    // its card of every knob after the drawing, as on an explorer, its layout the band of a
+    // dashboard
+    const figure = part(element, 'sbmlsim-figure')
+    expect(
+      part(element, '.knobs').compareDocumentPosition(figure) & Node.DOCUMENT_POSITION_PRECEDING,
+    ).toBeTruthy()
+    expect(part(element, '.stage').classList.contains('explorer')).toBe(false)
     declared = pumped('regular', [])
     const regular = await shell()
     expect(part(regular, '.stage').classList.contains('dashboard')).toBe(false)

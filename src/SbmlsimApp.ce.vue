@@ -1653,6 +1653,14 @@ const explorer = computed<boolean>(
 )
 
 /**
+ * Whether the card of the knobs comes after the drawing: on every page of the figure whose card
+ * holds the knobs of its regions, an explorer and a dashboard alike, so the column of a phone
+ * shows the drawing and the card under it, in the order of the keyboard; the layouts beside the
+ * drawing place the card by their areas whatever its place.
+ */
+const cardAfter = computed<boolean>(() => figure.value !== null && controls.value !== 'figure')
+
+/**
  * Whether the examples of the page are the first line of the card of the settings and not a card
  * of their own: on a dashboard whose every knob a region of the drawing opens, where a card of one
  * select would be one card more to read in the band.
@@ -2679,7 +2687,7 @@ onBeforeUnmount(() => {
         :class="{ figured: figure !== null, dashboard: dashboard, bare: !knobsCard, explorer }"
       >
         <div
-          v-if="knobsCard && !explorer"
+          v-if="knobsCard && !cardAfter"
           class="knobs"
           role="group"
           aria-label="Simulation settings of the page"
@@ -2739,10 +2747,11 @@ onBeforeUnmount(() => {
           @sbmlsim-figure-knob="moveFromFigure"
           @sbmlsim-figure-scan="scanFromFigure"
         ></component>
-        <!-- the card of an explorer, under the drawing in the column of a phone and beside it
-             where both fit, so it comes after the drawing for the keyboard as on the screen -->
+        <!-- the card of a page whose card holds the knobs of the regions, under the drawing in
+             the column of a phone and beside it where both fit, so it comes after the drawing for
+             the keyboard as on the screen -->
         <div
-          v-if="knobsCard && explorer"
+          v-if="knobsCard && cardAfter"
           class="knobs"
           role="group"
           aria-label="Simulation settings of the page"

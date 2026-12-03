@@ -258,6 +258,24 @@ test.describe('the knobs of the dashboard', () => {
     await expect(figure.locator('[data-k="pump"] .k-value')).toHaveText('1 ml/min')
   })
 
+  for (const width of [390, DESKTOP.width]) {
+    test(`put the card under the drawing on a phone and beside it on a desktop, at ${String(width)} px`, async ({
+      page,
+    }) => {
+      await open(page, width)
+      const figure = await shell(page).locator('sbmlsim-figure').boundingBox()
+      const card = await shell(page).locator('.knobs').boundingBox()
+      if (figure === null || card === null) {
+        throw new Error('no drawing or no card')
+      }
+      if (width < 848) {
+        expect(card.y).toBeGreaterThanOrEqual(figure.y + figure.height - 1)
+      } else {
+        expect(card.x).toBeGreaterThanOrEqual(figure.x + figure.width - 1)
+      }
+    })
+  }
+
   test('keep the track of a slider still while its value moves across its range', async ({
     page,
   }) => {
