@@ -33,11 +33,14 @@
 import { failureKind, failureReason, failureText } from './client'
 import type { FailureKind } from './client'
 import type {
+  DrawHistogram,
   PanelAxis,
+  PanelScalar,
   PopulationDeclaration,
   PopulationPlot,
   PopulationRequest,
   PopulationResponse,
+  ScalarBoxPlot,
 } from './contract'
 import { NARROW, fontsOf } from './map'
 import type { BoxStats, Renderer } from './renderer'
@@ -189,6 +192,35 @@ const LABEL_DIGITS = 6
 
 /** The label of the axis of the counts of a histogram, which counts patients. */
 export const COUNT_LABEL = 'patients'
+
+/**
+ * The title of the value axis of a box plot: its `y_label`, else the label of its scalar, else the
+ * id of the scalar, each taken only when it is more than white space, so the axis is never untitled,
+ * also for an endpoint which sends an empty label.
+ */
+export function boxTitle(plot: ScalarBoxPlot, scalars: readonly PanelScalar[]): string {
+  const scalar = scalars.find((one) => one.id === plot.scalar)
+  return filled(plot.y_label) ?? filled(scalar?.label) ?? plot.scalar
+}
+
+/**
+ * The title of the value axis of a histogram: its `x_label`, else the name of its draw, the label
+ * taken only when it is more than white space.
+ */
+export function histogramTitle(plot: DrawHistogram): string {
+  return filled(plot.x_label) ?? plot.draw
+}
+
+/** The title of the axis of the counts of a histogram: the label the page gives, else `COUNT_LABEL`. */
+export function countTitle(countLabel: string | undefined): string {
+  return filled(countLabel) ?? COUNT_LABEL
+}
+
+/** A label without the white space around it, `undefined` for none or one of white space only. */
+function filled(label: string | null | undefined): string | undefined {
+  const text = label?.trim() ?? ''
+  return text !== '' ? text : undefined
+}
 
 /** The most ticks of the axis of the counts of a histogram. */
 const COUNT_TICKS = 6
@@ -1005,7 +1037,7 @@ function plotOf(
   const tick = fontsOf(state.width).tick
   if (plot.kind === 'box') {
     const scalar = declaration.scalars.find((one) => one.id === plot.scalar)
-    const label = plot.y_label !== '' ? plot.y_label : (scalar?.label ?? plot.scalar)
+    const label = boxTitle(plot, declaration.scalars)
     const unit = answers.find((one) => one !== null)?.units[plot.scalar] ?? scalar?.unit ?? null
     const { axis, width, position, fraction, slot } = scanAxis(declaration)
     // a slot narrower than the word of a mark takes its glyph, so the words of neighbouring
@@ -1096,7 +1128,7 @@ function plotOf(
   }
   const drawn = [...answers].reverse().find((one) => one !== null) ?? null
   const bins = drawn === null ? null : histogram(drawn.draws[plot.draw] ?? [], plot.bins)
-  const label = plot.x_label !== '' ? plot.x_label : plot.draw
+  const label = histogramTitle(plot)
   const counts = bins === null ? null : countTicks(Math.max(0, ...bins.counts))
   const most = Math.min(MOST_TICKS, Math.max(LEAST_TICKS, Math.floor(plotWidth / PX_PER_TICK)))
   const id = `histogram-${plot.draw}`
@@ -1116,7 +1148,7 @@ function plotOf(
           ticks: valueTicks(bins.edges[0] ?? 0, bins.edges.at(-1) ?? 0, most),
         })
   const patients: Record<string, unknown> = kept?.y ?? {
-    label: state.countLabel ?? COUNT_LABEL,
+    label: countTitle(state.countLabel),
     ...(counts === null
       ? { min: 0, max: 1, ticks: [] }
       : { min: 0, max: counts[counts.length - 1], ticks: counts }),

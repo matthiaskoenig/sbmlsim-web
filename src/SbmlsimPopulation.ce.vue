@@ -69,8 +69,10 @@ import {
   drawnAxes,
   plotRooms,
   WAITING,
+  boxTitle,
   drawsPopulations,
   failedValues,
+  histogramTitle,
   markId,
   populationProgress,
   populationRequest,
@@ -334,16 +336,10 @@ const figureName = computed<string>(() => {
       ? (names[0] ?? '')
       : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1] ?? ''}`
   const boxes = declared.plots.flatMap((one) =>
-    one.kind === 'box'
-      ? [
-          one.y_label !== ''
-            ? one.y_label
-            : (declared.scalars.find((scalar) => scalar.id === one.scalar)?.label ?? one.scalar),
-        ]
-      : [],
+    one.kind === 'box' ? [boxTitle(one, declared.scalars)] : [],
   )
   const bins = declared.plots.flatMap((one) =>
-    one.kind === 'histogram' ? [one.x_label !== '' ? one.x_label : one.draw] : [],
+    one.kind === 'histogram' ? [histogramTitle(one)] : [],
   )
   return [
     ...(boxes.length > 0 ? [`Boxes of ${list(boxes)} over ${scanLabel.value}`] : []),

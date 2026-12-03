@@ -6,11 +6,20 @@ import { loadPlot } from 'sbmlsim-core/plot'
 import { boxStats, histogram } from 'sbmlsim-core/summary'
 
 import { PanelRequestError } from './client'
-import type { PanelAxis, PopulationDeclaration, PopulationResponse } from './contract'
+import type {
+  DrawHistogram,
+  PanelAxis,
+  PopulationDeclaration,
+  PopulationResponse,
+  ScalarBoxPlot,
+} from './contract'
 import fixture from './fixtures/populationpanel.json'
 import { NARROW, fontsOf } from './map'
 import {
   COUNT_LABEL,
+  boxTitle,
+  countTitle,
+  histogramTitle,
   MARK_GLYPH,
   ROOM_TEXT,
   TWO_COLUMNS,
@@ -456,6 +465,34 @@ describe('the drawing of a population', () => {
     })
     const named = populationSpec({ ...state(ANSWERS), countLabel: 'Patienten' }, summaries())
     expect(plotsOf(named)[2]?.y).toMatchObject({ label: 'Patienten' })
+  })
+
+  it('titles every axis, also when an endpoint sends empty labels', () => {
+    // an endpoint which is not sbmlsim may send `label: ""` and labels of white space
+    const declaration: PopulationDeclaration = {
+      ...DECLARATION,
+      scalars: DECLARATION.scalars.map((one) => ({ ...one, label: one.id === 'R15' ? '' : ' ' })),
+      plots: DECLARATION.plots.map((one) =>
+        one.kind === 'box' ? { ...one, y_label: '  ' } : { ...one, x_label: ' ' },
+      ),
+    }
+    const spec = populationSpec({ ...state(ANSWERS), declaration, countLabel: ' ' }, summaries())
+    const plots = plotsOf(spec)
+    expect(plots[0]?.y).toMatchObject({ label: 'R15' })
+    expect(plots[1]?.y).toMatchObject({ label: 'p' })
+    expect(plots[2]?.x).toMatchObject({ label: 'FUPTAKE' })
+    expect(plots[2]?.y).toMatchObject({ label: COUNT_LABEL })
+    expect(countTitle('')).toBe(COUNT_LABEL)
+    expect(countTitle(undefined)).toBe(COUNT_LABEL)
+    // a label of its own wins, without the white space around it
+    const box = DECLARATION.plots[0] as ScalarBoxPlot
+    expect(boxTitle({ ...box, y_label: ' retention ' }, DECLARATION.scalars)).toBe('retention')
+    expect(boxTitle(box, [{ id: 'R15', formula: '', unit: null, label: ' retention ' }])).toBe(
+      'retention',
+    )
+    expect(boxTitle(box, [{ id: 'R15', formula: '', unit: null, label: null }])).toBe('R15')
+    const bins = DECLARATION.plots[2] as DrawHistogram
+    expect(histogramTitle({ ...bins, x_label: ' uptake ' })).toBe('uptake')
   })
 
   it('draws an empty frame before the first answer, without the axes of no data', () => {
