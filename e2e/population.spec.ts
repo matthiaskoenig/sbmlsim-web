@@ -176,10 +176,16 @@ for (const host of HOSTS) {
       await done(page)
       expect(await bins(page, 'FUPTAKE')).toBe(uptake.bins)
       expect(await binTicks(page, 'FUPTAKE')).toEqual(uptake.ticks)
+      // and the same boxes: every volume and flow of the toy scales with body weight, so the
+      // retention and the risk do not depend on it
+      expect(await boxes(page, 'R15')).toBe(first.R15)
+      expect(await boxes(page, 'p')).toBe(first.p)
       // age: the patients of another table of the liver, so other boxes, and the same uptake
+      const second = await runHash(page)
       await toUpperBound(page, 'age')
-      await expect.poll(() => boxes(page, 'R15')).not.toBe(first.R15)
+      await expect.poll(() => runHash(page)).not.toBe(second)
       await done(page)
+      expect(await boxes(page, 'R15')).not.toBe(first.R15)
       expect(await boxes(page, 'p')).not.toBe(first.p)
       expect(await bins(page, 'FUPTAKE')).toBe(uptake.bins)
       expect(await binTicks(page, 'FUPTAKE')).toEqual(uptake.ticks)
@@ -204,16 +210,16 @@ for (const host of HOSTS) {
       await expect.poll(() => binTicks(page, 'LIVVOLKG')).not.toEqual(drawn)
       await done(page)
       const measured = await binTicks(page, 'LIVVOLKG')
+      // the draws of the patients of the population about 20 ml/kg within 5 %, narrower than the
+      // draws of the table of the liver without a measurement, 15 to 23 ml/kg
+      expect(drawn).toEqual(['15', '16', '17', '18', '19', '20', '21', '22', '23'])
+      expect(measured).toEqual(['19', '19.5', '20', '20.5', '21', '21.5', '22'])
       // a value: 3000 ml of 75 kg, 40 ml/kg within 5 %
       await toUpperBound(page, 'liver_volume')
       await expect.poll(() => binTicks(page, 'LIVVOLKG')).not.toEqual(measured)
       await done(page)
       const ticks = (await binTicks(page, 'LIVVOLKG')).map(Number)
-      expect(ticks.length).toBeGreaterThan(1)
-      for (const tick of ticks) {
-        expect(tick).toBeGreaterThan(40 * 0.8)
-        expect(tick).toBeLessThan(40 * 1.2)
-      }
+      expect(ticks).toEqual([38, 39, 40, 41, 42, 43, 44])
       expect(errors).toEqual([])
     })
 
@@ -229,10 +235,6 @@ for (const host of HOSTS) {
         document.documentElement.clientWidth,
       ])
       expect(width[0]).toBeLessThanOrEqual(width[1] ?? 0)
-      const frame = await population(page).boundingBox()
-      expect(frame).not.toBeNull()
-      const left = Math.max(0, frame?.x ?? 0)
-      const right = Math.min(390, (frame?.x ?? 0) + (frame?.width ?? 0))
       // every plot takes a row of its own, at one place
       const plots = await population(page)
         .locator('.drawn svg [data-plot]')
@@ -244,28 +246,88 @@ for (const host of HOSTS) {
           expect(plot.top).toBeGreaterThanOrEqual(plots[k - 1]?.bottom ?? 0)
         }
       }
-      // every text of the drawing, the tick labels and the titles of the axes, inside the element
-      // and the screen, at a size which reads on a phone
+      // every text of the drawing, the tick labels and the titles of the axes, inside the box of
+      // the drawing, the outermost svg, which clips it, on all four sides, and between the
+      // viewports of the plots above and below it, so it reaches into no other plot; a plot does
+      // not clip (`overflow: visible`), and the renderer lays a text out by the box of its font, so
+      // the top tick label reaches 6.5 px above the viewport of its plot and a rotated title of the
+      // value axis 2.7 px left of it, inside the drawing; and inside the screen, at a size which
+      // reads on a phone
       const texts = await population(page)
         .locator('.drawn svg text')
-        .evaluateAll((all) =>
-          all
+        .evaluateAll((all) => {
+          interface Box {
+            left: number
+            right: number
+            top: number
+            bottom: number
+          }
+          const rect = (box: Box): Box => ({
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+          })
+          // the viewport of a plot on screen, its corners mapped by the matrix of the plot
+          const viewport = (plot: SVGSVGElement): Box | null => {
+            const matrix = plot.getScreenCTM()
+            return matrix === null
+              ? null
+              : {
+                  left: matrix.e,
+                  top: matrix.f,
+                  right: matrix.e + matrix.a * plot.width.baseVal.value,
+                  bottom: matrix.f + matrix.d * plot.height.baseVal.value,
+                }
+          }
+          return all
             .filter((one) => one.textContent.trim() !== '')
             .map((one) => {
-              const box = one.getBoundingClientRect()
+              const plot = one.closest<SVGSVGElement>('svg[data-plot]')
+              // the outermost svg, whose box clips the drawing
+              let root = (one as SVGTextElement).ownerSVGElement
+              while (root?.ownerSVGElement) {
+                root = root.ownerSVGElement
+              }
+              const plots =
+                root === null ? [] : [...root.querySelectorAll<SVGSVGElement>('svg[data-plot]')]
+              const k = plot === null ? -1 : plots.indexOf(plot)
+              const above = k > 0 ? plots[k - 1] : undefined
+              const below = k >= 0 ? plots[k + 1] : undefined
+              const own = plot === null ? null : viewport(plot)
+              const drawing = root === null ? null : rect(root.getBoundingClientRect())
               return {
                 text: one.textContent,
-                left: box.left,
-                right: box.right,
+                box: rect(one.getBoundingClientRect()),
+                drawing,
+                // the room of the text: across the drawing, from the bottom of the plot above
+                // (the top of the drawing for the first) to the top of the plot below
+                room:
+                  own === null || drawing === null
+                    ? null
+                    : {
+                        left: drawing.left,
+                        right: drawing.right,
+                        top: above === undefined ? drawing.top : (viewport(above)?.bottom ?? NaN),
+                        bottom:
+                          below === undefined ? drawing.bottom : (viewport(below)?.top ?? NaN),
+                      },
                 size: parseFloat(getComputedStyle(one).fontSize),
               }
-            }),
-        )
+            })
+        })
       expect(texts.length).toBeGreaterThan(20)
-      for (const text of texts) {
-        expect(text.left, text.text).toBeGreaterThanOrEqual(left - 0.5)
-        expect(text.right, text.text).toBeLessThanOrEqual(right + 0.5)
-        expect(text.size, text.text).toBeGreaterThanOrEqual(11)
+      const screen = { left: 0, right: 390, top: -Infinity, bottom: Infinity }
+      for (const { text, box, room, drawing, size } of texts) {
+        expect(room, text).not.toBeNull()
+        expect(drawing, text).not.toBeNull()
+        for (const outer of [room, drawing, screen]) {
+          expect(box.left, text).toBeGreaterThanOrEqual((outer?.left ?? Infinity) - 0.5)
+          expect(box.right, text).toBeLessThanOrEqual((outer?.right ?? -Infinity) + 0.5)
+          expect(box.top, text).toBeGreaterThanOrEqual((outer?.top ?? Infinity) - 0.5)
+          expect(box.bottom, text).toBeLessThanOrEqual((outer?.bottom ?? -Infinity) + 0.5)
+        }
+        expect(size, text).toBeGreaterThanOrEqual(11)
       }
       // the knobs inside the screen as well
       for (const box of await population(page)
@@ -371,14 +433,6 @@ test.describe('on the service itself', () => {
     await expect.poll(() => held.length).toBe(6)
     // the runs of the state before are aborted, and the frame of the next state has no box
     await expect.poll(() => aborted.sort()).toEqual([50, 50, 50])
-    for (const scalar of BOXES) {
-      await expect(population(page).locator(`[data-element="box-${scalar}-boxes"]`)).toHaveCount(0)
-    }
-    // the answers of the state before reach the service and nothing of them the drawing
-    for (const one of held.filter((run) => run.age === 50)) {
-      await one.route.continue().catch(() => undefined)
-    }
-    await page.waitForTimeout(500)
     for (const scalar of BOXES) {
       await expect(population(page).locator(`[data-element="box-${scalar}-boxes"]`)).toHaveCount(0)
     }

@@ -160,22 +160,31 @@ test('the population panel of the unit tests is the one the endpoint serves', as
     writeFileSync(POPULATION_FIXTURE, `${JSON.stringify(served, null, 2)}\n`)
   }
   const fixture = JSON.parse(readFileSync(POPULATION_FIXTURE, 'utf8')) as typeof served
-  // the scalars read `exp` and `log`, whose last bits numpy computes by the instructions of the
-  // processor, so a runner of another processor answers them within `FUNCTION_ULPS` and not
-  // bitwise; every other number, the draws among them, is compared by its bits
+  // the scalars are compared by the parity rule of what their formula reads (`SCALAR_RULES`), the
+  // formulas of the declaration being the ones of the rules; every other number of the answers,
+  // the draws among them, is compared by its bits
+  const formulas = Object.fromEntries(
+    (declaration.scalars as { id: string; formula: string }[]).map((one) => [one.id, one.formula]),
+  )
+  expect(formulas).toEqual(
+    Object.fromEntries(Object.entries(SCALAR_RULES).map(([id, rule]) => [id, rule.formula])),
+  )
   for (const [k, answer] of answers.entries()) {
     const scalars = answer.scalars as Record<string, (number | null)[]>
     const fixed = (fixture.answers[k]?.scalars ?? {}) as Record<string, (number | null)[]>
     expect(Object.keys(scalars)).toEqual(Object.keys(fixed))
     for (const [id, values] of Object.entries(scalars)) {
       const expected = fixed[id] ?? []
+      const rule = SCALAR_RULES[id]
+      expect(rule, `a rule of the scalar ${id}`).toBeDefined()
       expect(values.length, id).toBe(expected.length)
       for (const [i, value] of values.entries()) {
         const other = expected[i] ?? null
-        expect(
-          value === null || other === null ? value === other : ulps(value, other) <= FUNCTION_ULPS,
-          `${id}[${String(i)}] ${String(value)} against ${String(other)}`,
-        ).toBe(true)
+        const close =
+          value === null || other === null
+            ? value === other
+            : Math.abs(value - other) <= (rule?.tolerance(other, fixed, i) ?? 0)
+        expect(close, `${id}[${String(i)}] ${String(value)} against ${String(other)}`).toBe(true)
       }
     }
     answer.scalars = fixed
@@ -183,16 +192,51 @@ test('the population panel of the unit tests is the one the endpoint serves', as
   expect(served).toEqual(fixture)
 })
 
-/** The ulps of the scalar formulas of a population which read `exp`, `log`, `sqrt` or `pow`. */
-const FUNCTION_ULPS = 4
+/** The relative bound of the loglinear reductions of a scalar formula, the parity rule of the plan. */
+const LOGLINEAR_RTOL = 1e-12
+/** The spacing of the doubles at 1, the rounding of one operation relative to its result. */
+const EPSILON = Number.EPSILON
+/**
+ * The largest magnitude of the logarithm of a positive double, of the smallest subnormal: the
+ * bound of `max |log C|` of the slope rule for any concentration, since an answer carries no curve.
+ */
+const MAX_LOG = 745
 
-/** The distance of two finite doubles in units in the last place, the doubles between them. */
-function ulps(a: number, b: number): number {
-  const ordered = (value: number): bigint => {
-    const bits = new BigInt64Array(new Float64Array([value]).buffer)[0] ?? 0n
-    // the bits of a negative double count down from the sign, so they are mirrored to count up
-    return bits < 0n ? -(bits & 0x7fffffffffffffffn) : bits
-  }
-  const distance = ordered(a) - ordered(b)
-  return Number(distance < 0n ? -distance : distance)
+/**
+ * The absolute tolerance of a scalar of a patient against the fixture, from the value of the
+ * fixture, the scalars of the fixture of the same answer and the index of the patient.
+ */
+type Tolerance = (expected: number, fixed: Record<string, (number | null)[]>, i: number) => number
+
+/**
+ * The parity rule of every scalar of the toy population (`examples/panels/population.py`), by what
+ * its formula reads. A scalar which only reduces the output of the engine is compared by its bits,
+ * since the integration is bitwise; a loglinear reduction within the bounds of the plan, which one
+ * ulp of a logarithm of the fit moves by several ulps of the result; a function of such a scalar
+ * within the bound its derivative carries over, plus the ulps of its own `exp`.
+ */
+const SCALAR_RULES: Record<string, { formula: string; tolerance: Tolerance }> = {
+  // `at` reads a row of the output, bitwise; the intercept is within relative 1e-12, which the
+  // quotient keeps, plus the rounding of the division
+  R15: {
+    formula: 'at(C, 15) / loglinear_intercept(C, 2, 15)',
+    tolerance: (expected) => Math.abs(expected) * (LOGLINEAR_RTOL + EPSILON),
+  },
+  // the slope rule: 1e-12 * max(|a|, |b|) + 1e-12 * max |log C| / (t_last - t_first), the window of
+  // the formula from 2 to 15 and `max |log C|` bounded by `MAX_LOG`
+  pdr: {
+    formula: '-loglinear_slope(C, 2, 15)',
+    tolerance: (expected) =>
+      LOGLINEAR_RTOL * Math.abs(expected) + (LOGLINEAR_RTOL * MAX_LOG) / (15 - 2),
+  },
+  // dp/dR15 = 4 p (1 - p), so a relative error e of R15 moves p relatively by 4 (1 - p) R15 e,
+  // at most 4 R15 e, plus the ulps of `exp` and of the operations of the formula
+  p: {
+    formula: '1/(1 + exp(-4*(R15 - 0.3)))',
+    tolerance: (expected, fixed, i) =>
+      Math.abs(expected) *
+      (4 * Math.abs(fixed.R15?.[i] ?? 1) * (LOGLINEAR_RTOL + EPSILON) + 8 * EPSILON),
+  },
+  // the largest row of the output, bitwise
+  cmax: { formula: 'max(C)', tolerance: () => 0 },
 }
