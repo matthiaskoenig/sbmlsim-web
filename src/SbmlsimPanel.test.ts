@@ -681,8 +681,9 @@ describe('the declaration and the controls', () => {
     const label = part(element, 'label[for="knob-knobA"]')
     const icon = label.querySelector('.knob-icon')
     expect(icon?.getAttribute('role')).toBe('img')
-    expect(icon?.getAttribute('aria-label')).toBe('blood flow')
+    // named by its title, its tooltip, and by nothing else, which a reader would hear twice
     expect(icon?.getAttribute('title')).toBe('blood flow')
+    expect(icon?.hasAttribute('aria-label')).toBe(false)
     expect(label.firstElementChild).toBe(icon)
     // the icon takes no focus, and its drawing is no image of its own
     expect(icon?.hasAttribute('tabindex')).toBe(false)

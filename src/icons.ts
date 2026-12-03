@@ -44,9 +44,9 @@ export const ICONS: Readonly<Record<KnobIcon, readonly IconShape[]>> = {
   // drawn for sbmlsim-web: a kidney and its ureter
   kidney: [
     path(
-      'M8.5 3C5.2 3 3 6.5 3 11s2 10 5.8 10c2.4 0 3.7-1.6 3.7-3.4 0-2.2-2-3-2-6.6s2-4.4 2-6.6C12.5 4.4 11.2 3 8.5 3Z',
+      'M12 3c-5 0-8 4-8 9s3 9 8 9c2.5 0 3.5-1.5 3.5-3 0-2-2.5-3.5-2.5-6s2.5-4 2.5-6c0-1.5-1-3-3.5-3Z',
     ),
-    path('M10.5 11H15a3 3 0 0 1 3 3v7'),
+    path('M13.5 12c3 0 5 2 5 5v4'),
   ],
   // Lucide `heart`
   heart: [
@@ -74,17 +74,13 @@ export const ICONS: Readonly<Record<KnobIcon, readonly IconShape[]>> = {
       'M6.5 8a2 2 0 0 0-1.905 1.46L2.1 18.5A2 2 0 0 0 4 21h16a2 2 0 0 0 1.925-2.54L19.4 9.5A2 2 0 0 0 17.48 8Z',
     ),
   ],
-  // Lucide `cake`
+  // Lucide `cake`, with one candle for the three, which are too fine at the size of a label
   age: [
     path('M20 21v-8a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8'),
     path('M4 16s.5-1 2-1 2.5 2 4 2 2.5-2 4-2 2.5 2 4 2 2-1 2-1'),
     path('M2 21h20'),
-    path('M7 8v3'),
-    path('M12 8v3'),
-    path('M17 8v3'),
-    path('M7 4h.01'),
-    path('M12 4h.01'),
-    path('M17 4h.01'),
+    path('M12 7v4'),
+    path('M12 3h.01'),
   ],
   // Lucide `venus-and-mars`
   sex: [
@@ -125,7 +121,7 @@ export const ICONS: Readonly<Record<KnobIcon, readonly IconShape[]>> = {
   // Lucide `thermometer`
   temperature: [path('M14 4v10.54a4 4 0 1 1-4 0V4a2 2 0 0 1 4 0')],
   // drawn for sbmlsim-web: a centrifugal pump, its inlet at the hub and its outlet on top
-  pump: [circle(11, 14, 7), path('M11 7h10v4'), path('M2 14h2'), circle(11, 14, 1.5)],
+  pump: [circle(11, 13, 7), path('M11 6h10v4'), path('M2 13h2'), circle(11, 13, 1.5)],
   // drawn for sbmlsim-web: O2
   oxygen: [circle(8.5, 10.5, 6.5), path('M16 16.2a2.5 2.5 0 1 1 4.3 1.8L16 21h5')],
 }

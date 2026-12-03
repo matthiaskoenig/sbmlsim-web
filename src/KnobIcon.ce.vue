@@ -5,7 +5,10 @@
  * colour of the label and a little taller than it, centred on its capitals, so
  * it sits on the first line of the label wherever the label wraps. It is an
  * image named by its name with spaces for its hyphens, e.g. `blood flow`, which
- * takes no focus; its drawing is no image of its own. It draws nothing for a
+ * takes no focus; its drawing is no image of its own. The name is its `title`,
+ * which a pointer shows as its tooltip and a screen reader reads as its name,
+ * once: an `aria-label` beside it would read the same words again as its
+ * description. It draws nothing for a
  * knob without an icon and for a name this library does not know, and keeps no
  * room then.
  *
@@ -32,7 +35,7 @@ const spoken = computed<string>(() => (props.name ?? '').replaceAll('-', ' '))
 </script>
 
 <template>
-  <span v-if="shapes !== null" class="knob-icon" role="img" :aria-label="spoken" :title="spoken"
+  <span v-if="shapes !== null" class="knob-icon" role="img" :title="spoken"
     ><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
       <template v-for="(shape, index) of shapes" :key="index">
         <path v-if="shape.tag === 'path'" :d="shape.d" />
