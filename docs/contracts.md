@@ -49,16 +49,16 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 
 `values` are the knobs by id in the units of the knobs (a knob left out runs at its default), `grid` the points of the knobs a run grids over (a knob of the grid takes no value), and `variant` the variant to simulate. The points of a knob of the grid are a count, whose values are the ones a grid over the knob runs, or, since sbmlsim 0.62 and sbmlsim-core 0.56, the values themselves, `{ "grid": { "crcl": [110, 45, 10] } }`, each a value of the knob and given once: this is how a panel runs the values of a scan of its page, one request for every value. The elements grid over one knob per request. The answer is a `SimulateResponse`:
 
-| field        | what it is                                                                                                                     |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `contract`   | `"panel/2"`                                                                                                                    |
-| `dims`       | the axes of the grid, each `id`, `label`, `unit` and the `values` it covered; empty for a run of one point                     |
-| `x`          | the output times of every row                                                                                                  |
-| `curves`     | the rows of every curve by its id, one row per point of `dims` in C order (the last axis fastest), `null` where a point failed |
-| `status`     | `ok`, the number of `points` and the flat indices of the points which `failed`                                                 |
-| `units`      | the unit of every curve and, under `x`, of the times; `null` for no unit                                                       |
-| `spec_hash`  | the sha256 of the resolved request, an opaque string which identifies what was simulated                                       |
-| `provenance` | `model`, `panel`, `model_sha256` of the SBML, `variant` (resolved), `engine`, `sbmlsim` (its version), `seconds` and `created` |
+| field        | what it is                                                                                                                                                                                                        |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contract`   | `"panel/2"`                                                                                                                                                                                                       |
+| `dims`       | the axes of the grid, each `id`, `label`, `unit` and the `values` it covered; empty for a run of one point                                                                                                        |
+| `x`          | the output times of every row                                                                                                                                                                                     |
+| `curves`     | the rows of every curve by its id, one row per point of `dims` in C order (the last axis fastest), `null` where a point failed                                                                                    |
+| `status`     | `ok`, the number of `points` and the flat indices of the points which `failed`                                                                                                                                    |
+| `units`      | the unit of every curve and, under `x`, of the times; `null` for no unit                                                                                                                                          |
+| `spec_hash`  | the sha256 of the resolved request, an opaque string which identifies what was simulated                                                                                                                          |
+| `provenance` | `model`, `panel`, `model_sha256` of the SBML (empty for an answer which simulated none, e.g. a live figure of study data alone), `variant` (resolved), `engine`, `sbmlsim` (its version), `seconds` and `created` |
 
 `interpolate(grid, at)` of the library reads a position between the points of such a grid, multilinear over its axes and clamped to their ends; a failed point gives `NaN` for the positions it bounds and touches no neighbour it does not bound.
 

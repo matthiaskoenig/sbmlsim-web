@@ -888,6 +888,41 @@ describe('the shell of an app', () => {
     expect(text).not.toContain('cccccccc')
   })
 
+  it('names no model of an answer which simulated none, a live figure of study data alone', async () => {
+    const element = await shell()
+    // a live figure without simulations answers with an empty `model_sha256`, the endpoint of
+    // the service and the inline endpoint alike, since no SBML ran
+    part(element, '.grid').dispatchEvent(
+      new CustomEvent('sbmlsim-result', {
+        detail: { provenance: { ...run({}).provenance, panel: 'dataOnly', model_sha256: '' } },
+        bubbles: true,
+        composed: true,
+      }),
+    )
+    await settled()
+    const text = await versions(element)
+    expect(text.trim()).toMatch(/model cccccccc$/)
+  })
+
+  it('names no model at all when no answer simulated one', async () => {
+    const element = await shell()
+    const empty = (panel: string): CustomEvent =>
+      new CustomEvent('sbmlsim-result', {
+        detail: { provenance: { ...run({}).provenance, panel, model_sha256: '' } },
+        bubbles: true,
+        composed: true,
+      })
+    const panels = [...element.shadowRoot.querySelectorAll('sbmlsim-panel')]
+    expect(panels.length).toBeGreaterThan(0)
+    for (const one of panels) {
+      one.dispatchEvent(empty(one.getAttribute('panel') ?? ''))
+    }
+    await settled()
+    const text = await versions(element)
+    expect(text).toContain('sbmlsim 1.2.3')
+    expect(text).not.toContain('model')
+  })
+
   it('places the panels under the tag register was called with', async () => {
     try {
       expect(register('x-panel', 'x-app')).toBe(true)

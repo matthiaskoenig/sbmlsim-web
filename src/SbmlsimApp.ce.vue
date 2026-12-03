@@ -1775,7 +1775,11 @@ function separatedParts(line: string): string[] {
   return line === '' ? [] : line.split(SEPARATOR)
 }
 
-/** The versions which simulated what the page shows, empty before the first answer. */
+/**
+ * The versions which simulated what the page shows, empty before the first answer. An answer
+ * which simulated no model, a live figure of study data alone, has an empty `model_sha256` and
+ * names no model, and the line names none when no answer simulated one.
+ */
 const simulated = computed<string>(() => {
   const latest = Object.values(answers.value)
   if (latest.length === 0) {
@@ -1783,11 +1787,17 @@ const simulated = computed<string>(() => {
   }
   const versions = [...new Set(latest.map((one) => `sbmlsim ${one.sbmlsim}`))]
   const engines = [...new Set(latest.map((one) => one.engine))]
-  const models = [...new Set(latest.map((one) => one.model_sha256.slice(0, HASH_LENGTH)))]
+  const models = [
+    ...new Set(
+      latest
+        .filter((one) => one.model_sha256 !== '')
+        .map((one) => one.model_sha256.slice(0, HASH_LENGTH)),
+    ),
+  ]
   return [
     `Simulated with ${versions.join(', ')}`,
     engines.join(', '),
-    `model ${models.join(', ')}`,
+    ...(models.length === 0 ? [] : [`model ${models.join(', ')}`]),
   ].join(SEPARATOR)
 })
 
