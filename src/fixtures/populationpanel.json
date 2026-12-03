@@ -225,14 +225,14 @@
       {
         "kind": "box",
         "scalar": "R15",
-        "y_label": "",
+        "y_label": "retention after 15 min",
         "y_min": null,
         "y_max": null
       },
       {
         "kind": "box",
         "scalar": "p",
-        "y_label": "",
+        "y_label": "risk of an outcome",
         "y_min": 0,
         "y_max": 1
       },
@@ -240,26 +240,25 @@
         "kind": "histogram",
         "draw": "FUPTAKE",
         "bins": 20,
-        "x_label": ""
+        "x_label": "uptake factor"
       },
       {
         "kind": "histogram",
         "draw": "LIVVOLKG",
         "bins": 20,
-        "x_label": ""
+        "x_label": "liver volume [ml/kg]"
       },
       {
         "kind": "histogram",
         "draw": "LIVBFKG",
         "bins": 20,
-        "x_label": ""
+        "x_label": "hepatic blood flow [ml/min/kg]"
       }
     ],
     "limits": {
       "draws": 256,
       "scalars": 8,
       "scan_values": 16,
-      "simulations": 4096,
       "coordinates": 3,
       "bins": 100,
       "knobs": 16
@@ -268,7 +267,7 @@
   "answers": [
     {
       "contract": "populationresult/1",
-      "spec_hash": "9eba6f0957ae788e626c55eea6d8ebe1a994cea57b9f79a5e271ae100528ddff",
+      "spec_hash": "a987d2ba6361f1279b004cf5f7445b5c59085efdb34bd6c0e1b8f2ab0ccf8d81",
       "scan": 0.1,
       "scalars": {
         "R15": [
@@ -442,7 +441,7 @@
     },
     {
       "contract": "populationresult/1",
-      "spec_hash": "140d224e7886cb23a8f4b79d74e689e714a038e24d06e3933b2830a7b43d942e",
+      "spec_hash": "7504b22df7a6cc4d7d79c0ac74908bed1354764fd17a8b32d8e2a17844193f87",
       "scan": 0.5,
       "scalars": {
         "R15": [
@@ -616,7 +615,7 @@
     },
     {
       "contract": "populationresult/1",
-      "spec_hash": "d63c3c32c330218770a84a0043ce14a166bcaf03506fadfc7f8c67bb6c6fa0d2",
+      "spec_hash": "7717a6368379a9c5f5a444f9f2adf82868ed621e13a40271d1bab59e261ffb51",
       "scan": 0.9,
       "scalars": {
         "R15": [

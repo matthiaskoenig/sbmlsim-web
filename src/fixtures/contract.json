@@ -683,7 +683,7 @@
   },
   "run": {
     "contract": "panel/2",
-    "spec_hash": "0671bb73d13e948945562821a777e6ef169fb2559a57e7415b7a5c9ac6e7bcee",
+    "spec_hash": "f7e0f6cd723515ffee70cacaca48f568ffad5ba102946e3c7dde151f72c599a2",
     "x": [
       0,
       28.8,
@@ -967,14 +967,14 @@
       {
         "kind": "box",
         "scalar": "R15",
-        "y_label": "",
+        "y_label": "retention after 15 min",
         "y_min": null,
         "y_max": null
       },
       {
         "kind": "box",
         "scalar": "p",
-        "y_label": "",
+        "y_label": "risk of an outcome",
         "y_min": 0,
         "y_max": 1
       },
@@ -982,26 +982,25 @@
         "kind": "histogram",
         "draw": "FUPTAKE",
         "bins": 20,
-        "x_label": ""
+        "x_label": "uptake factor"
       },
       {
         "kind": "histogram",
         "draw": "LIVVOLKG",
         "bins": 20,
-        "x_label": ""
+        "x_label": "liver volume [ml/kg]"
       },
       {
         "kind": "histogram",
         "draw": "LIVBFKG",
         "bins": 20,
-        "x_label": ""
+        "x_label": "hepatic blood flow [ml/min/kg]"
       }
     ],
     "limits": {
       "draws": 256,
       "scalars": 8,
       "scan_values": 16,
-      "simulations": 4096,
       "coordinates": 3,
       "bins": 100,
       "knobs": 16
@@ -1009,7 +1008,7 @@
   },
   "populationRun": {
     "contract": "populationresult/1",
-    "spec_hash": "9eba6f0957ae788e626c55eea6d8ebe1a994cea57b9f79a5e271ae100528ddff",
+    "spec_hash": "a987d2ba6361f1279b004cf5f7445b5c59085efdb34bd6c0e1b8f2ab0ccf8d81",
     "scan": 0.1,
     "scalars": {
       "R15": [
