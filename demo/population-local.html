@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- no icon, so the page requests none and its console stays empty -->
+    <link rel="icon" href="data:," />
+    <title>sbmlsim-web population panel in the page</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 16px;
+        background: light-dark(#ffffff, #0d1117);
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      The population panel of the toy clearance of a dye of sbmlsim (`examples/panels/population.py`)
+      on its own, or in the app of its model with `?app`, answered inside the page: the endpoint
+      `local:population` is `createPanelEndpoint` of sbmlsim-core on the bundle the service exported
+      (`../population/`, staged by `scripts/stage-demo.mjs`), whose patients run on the engine of
+      sbmlsim-core in Web Workers, and the drawing is the renderer of sbmlsim-core with its summaries
+      of a sample. `?theme=dark` and `?theme=light` set the scheme.
+    -->
+    <script src="../dist/sbmlsim-web.iife.js"></script>
+    <script type="module">
+      import { loadPlot } from '../node_modules/sbmlsim-core/plot.mjs'
+      import { attachFigure } from '../node_modules/sbmlsim-core/figure.mjs'
+      import { boxStats, histogram } from '../node_modules/sbmlsim-core/summary.mjs'
+      import { createPanelEndpoint } from '../node_modules/sbmlsim-core/panels.mjs'
+
+      sbmlsimWeb.registerEndpoint(
+        'local:population',
+        createPanelEndpoint({ bundle: new URL('../population/bundle.json', import.meta.url) }),
+      )
+      sbmlsimWeb.registerRenderer(
+        loadPlot(new URL('../node_modules/sbmlsim-core/runtime/plot.wasm', import.meta.url)).then(
+          (plot) => ({ plot, attachFigure, boxStats, histogram }),
+        ),
+      )
+      const query = new URLSearchParams(location.search)
+      const element = document.createElement(
+        query.has('app') ? 'sbmlsim-app' : 'sbmlsim-population',
+      )
+      element.setAttribute('endpoint', 'local:population')
+      element.setAttribute('model', 'population')
+      if (!query.has('app')) {
+        element.setAttribute('panel', 'risk')
+        element.setAttribute('auto', '')
+      }
+      const theme = query.get('theme')
+      if (theme !== null) {
+        document.documentElement.style.colorScheme = theme
+        element.setAttribute('theme', theme)
+      }
+      document.body.append(element)
+    </script>
+  </body>
+</html>

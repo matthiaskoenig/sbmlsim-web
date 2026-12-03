@@ -45,6 +45,8 @@ export default defineConfig({
       // two live figures of one plot in the cards of a row and a dashboard whose knobs its
       // drawing opens (`e2e/models/figures.py`)
       `--model figures=figures:PROJECT ` +
+      // the population panel of a toy clearance of a dye, whose payloads the contract fixture holds
+      `--model population=examples.panels.population:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +
       `--static "${process.cwd()}/.site"`,
     url: `http://127.0.0.1:${PORT}/healthz`,

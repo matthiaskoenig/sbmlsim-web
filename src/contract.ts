@@ -1,6 +1,6 @@
 /**
  * The wire contracts of an sbmlsim endpoint: `panel/2`, `paneldata/1`, `app/1`,
- * `mappanel/1` and `livefigure/2`.
+ * `mappanel/1`, `livefigure/2`, `populationpanel/1` and `populationresult/1`.
  *
  * This module is the only place in this library which knows the shape of a
  * payload, and it knows nothing else: it imports nothing, it names no model and
@@ -27,6 +27,8 @@ export const CONTRACTS = {
   app: 'app/1',
   map: 'mappanel/1',
   live: 'livefigure/2',
+  population: 'populationpanel/1',
+  populationResult: 'populationresult/1',
 } as const
 
 /** The version of one of the contracts, the `contract` of a payload. */
@@ -165,6 +167,14 @@ export interface PanelAxis {
   choices: PanelChoice[]
   /** The value the knob starts at. */
   default: number
+  /**
+   * Whether the value of the knob may be unknown, e.g. a liver volume which was not measured: a
+   * knob of a population panel, which sets no target and which a request sends as `null` while it
+   * is unknown; the formulas of the population then read its `default` and its flag of being
+   * unknown. Absent, as on every knob of a panel, a map panel and a live figure, for a knob whose
+   * value is always known.
+   */
+  optional?: boolean
 }
 
 /** A curve of a panel: one output of its simulation over the time. */
@@ -865,8 +875,8 @@ export interface PanelSummary {
   /** The question the panel answers. */
   subtitle: string
   /**
-   * What the id names: a panel of curves (`panel`), a map panel (`map`) or a live figure
-   * (`figure`).
+   * What the id names: a panel of curves (`panel`), a map panel (`map`), a live figure
+   * (`figure`) or a population panel (`population`).
    */
   kind: PartKind
   /**
@@ -879,7 +889,7 @@ export interface PanelSummary {
 }
 
 /** What a part of a page is, which decides the element a shell places for it. */
-export type PartKind = 'panel' | 'map' | 'figure'
+export type PartKind = 'panel' | 'map' | 'figure' | 'population'
 
 /**
  * Get what a part of a page is.
@@ -889,7 +899,7 @@ export type PartKind = 'panel' | 'map' | 'figure'
  */
 export function kindOf(head: PanelSummary | undefined): PartKind {
   const kind = head?.kind
-  return kind === 'map' || kind === 'figure' ? kind : 'panel'
+  return kind === 'map' || kind === 'figure' || kind === 'population' ? kind : 'panel'
 }
 
 /**
@@ -1059,6 +1069,239 @@ export interface LiveSimulateResponse {
   provenance: Provenance
   /** Whether every simulation ran, how many did and the keys of the ones which failed. */
   status: { ok: boolean; simulations: number; failed: string[] }
+}
+
+/**
+ * A parameter of a distribution of a population: a number, or a formula of the knobs, which the
+ * endpoint evaluates and a renderer never does.
+ */
+export type PopulationParameter = number | string
+
+/** A normal distribution of a drawn quantity of a population, `mean + sd * z`. */
+export interface NormalDraw {
+  /** `normal`. */
+  kind: 'normal'
+  /** The name of the drawn quantity. */
+  name: string
+  /** The mean. */
+  mean: PopulationParameter
+  /** The standard deviation. */
+  sd: PopulationParameter
+}
+
+/** A log-normal distribution of a drawn quantity, in the convention of scipy: `scale * exp(s * z)`. */
+export interface LogNormalDraw {
+  /** `lognormal`. */
+  kind: 'lognormal'
+  /** The name of the drawn quantity. */
+  name: string
+  /** The standard deviation of the logarithm. */
+  s: PopulationParameter
+  /** The median. */
+  scale: PopulationParameter
+}
+
+/** The mean and the covariance of a multivariate normal. */
+export interface PopulationTable {
+  /** The means of the coordinates. */
+  mean: number[]
+  /** The covariance matrix, square and symmetric. */
+  covariance: number[][]
+}
+
+/** The tables of a multivariate normal by the class of a knob. */
+export interface PopulationLookup {
+  /** The id of the knob the class is looked up by. */
+  knob: string
+  /** The upper bounds of the classes, right-closed; the last class is everything above. */
+  edges: number[]
+  /** One table per class, one more than the edges. */
+  tables: PopulationTable[]
+}
+
+/** A multivariate normal of several drawn quantities, of one table or of a lookup of tables. */
+export interface MultivariateNormalDraw {
+  /** `multivariate_normal`. */
+  kind: 'multivariate_normal'
+  /** The names of the coordinates, in their order. */
+  names: string[]
+  /** The tables by the class of a knob, `null` for one table. */
+  by: PopulationLookup | null
+  /** The one table, `null` for a lookup. */
+  table: PopulationTable | null
+}
+
+/** A distribution the patients of a population are drawn from. */
+export type PopulationDraw = NormalDraw | LogNormalDraw | MultivariateNormalDraw
+
+/** A drawn quantity which is known with an error when the optional knob its value reads is known. */
+export interface PopulationMeasured {
+  /** The name of the drawn quantity. */
+  name: string
+  /** The known value, a formula of the knobs. */
+  value: string
+  /** The coefficient of variation of the measurement. */
+  cv: number
+}
+
+/** The virtual patients of a population panel: their number, their seed and their draws. */
+export interface PanelPopulation {
+  /** The patients. */
+  n: number
+  /** The seed of the scores of the patients, so every reader draws the same patients. */
+  seed: number
+  /** The distributions the patients are drawn from. */
+  draws: PopulationDraw[]
+  /** The quantities which are known with an error when their optional knob is known. */
+  measured: PopulationMeasured[]
+  /** The formula of every target of the model, by the target. */
+  targets: Record<string, string>
+}
+
+/** The scan of a population panel: the values of one of its range knobs, one request each. */
+export interface PanelScanAxis {
+  /** The id of the knob, a range knob of the panel which is not optional. */
+  knob: string
+  /** The values of the scan, in the unit of the knob. */
+  values: number[]
+}
+
+/** A scalar of a population panel: one value per patient of a run. */
+export interface PanelScalar {
+  /** The id of the scalar, the key of its values in an answer. */
+  id: string
+  /** Its formula, which the endpoint evaluates and a renderer never does. */
+  formula: string
+  /** The unit it is delivered in, `null` for its derived unit. */
+  unit: string | null
+  /** The scalar as it is shown, `null` for its id. */
+  label: string | null
+}
+
+/** The box plot of a scalar of a population panel, one box per value of its scan. */
+export interface ScalarBoxPlot {
+  /** `box`. */
+  kind: 'box'
+  /** The id of the scalar. */
+  scalar: string
+  /** The label of the value axis, `''` for the label of the scalar. */
+  y_label: string
+  /** The lower limit of the value axis, `null` to fit it. */
+  y_min: number | null
+  /** The upper limit of the value axis, `null` to fit it. */
+  y_max: number | null
+}
+
+/** The histogram of a drawn quantity of the patients of a population panel. */
+export interface DrawHistogram {
+  /** `histogram`. */
+  kind: 'histogram'
+  /** The name of the drawn quantity. */
+  draw: string
+  /** The bins, of equal width over the range of the drawn values. */
+  bins: number
+  /** The label of the axis of the values, `''` for the name of the draw. */
+  x_label: string
+}
+
+/** A plot of a population panel. */
+export type PopulationPlot = ScalarBoxPlot | DrawHistogram
+
+/** The limits of a population panel, which a renderer reads instead of carrying its own. */
+export interface PopulationLimits {
+  /** The most patients. */
+  draws: number
+  /** The most scalars. */
+  scalars: number
+  /** The most values of a scan. */
+  scan_values: number
+  /** The most simulations, the patients times the values of the scan. */
+  simulations: number
+  /** The most coordinates of a multivariate normal. */
+  coordinates: number
+  /** The most bins of a histogram. */
+  bins: number
+  /** The most knobs. */
+  knobs: number
+}
+
+/**
+ * The declaration of a population panel, the payload `populationpanel/1`.
+ *
+ * Every value of the scan is simulated with the same patients: their scores are fixed by the seed,
+ * so their draws are the same at every value of the scan as long as no distribution reads the knob
+ * of the scan (a parameter of a draw or the knob of a lookup), which the histograms of a renderer
+ * assume when they show the draws of one answered value.
+ */
+export interface PopulationDeclaration {
+  /** The version of the payload, `CONTRACTS.population`. */
+  contract: string
+  /** Its id and texts. */
+  panel: { id: string; title: string; subtitle: string }
+  /** Its knobs, the knob of the scan and the optional knobs among them. */
+  axes: PanelAxis[]
+  /** The simulation of every patient. */
+  simulation: PanelSimulation
+  /** Its virtual patients. */
+  population: PanelPopulation
+  /** The scan of one of its knobs. */
+  scan: PanelScanAxis
+  /** Its scalars, in their order. */
+  scalars: PanelScalar[]
+  /** Its plots, in their order. */
+  plots: PopulationPlot[]
+  /** The limits of a population. */
+  limits: PopulationLimits
+}
+
+/** A request of a run of a population panel at one value of its scan. */
+export interface PopulationRequest {
+  /**
+   * The value of a knob by its id, in the unit of the knob: `null` for an optional knob which is
+   * unknown; a knob left out runs at its default, an optional one unknown. The knob of the scan
+   * takes no value.
+   */
+  values?: Record<string, number | null>
+  /** The value of the knob of the scan, one of the values of the scan. */
+  scan: number
+  /** The variant of the model to simulate; the default one without. */
+  variant?: string
+}
+
+/** The outcome of a run of a population panel. */
+export interface PopulationStatus {
+  /** Whether every patient integrated. */
+  ok: boolean
+  /** The patients of the run. */
+  patients: number
+  /** The indices of the patients the engine refused, whose scalars and draws are `null`. */
+  failed: number[]
+}
+
+/**
+ * The answer of a run of a population panel, the payload `populationresult/1`.
+ *
+ * A value which is no finite number is `null`: every one of a patient in `status.failed`, and a
+ * scalar of a patient which integrated whose reduction is undefined, so `null` alone never means
+ * that a patient failed.
+ */
+export interface PopulationResponse {
+  /** The version of the payload, `CONTRACTS.populationResult`. */
+  contract: string
+  /** The sha256 of the resolved request. */
+  spec_hash: string
+  /** The value of the knob of the scan. */
+  scan: number
+  /** The value of every patient by the id of the scalar, in the unit `units` names. */
+  scalars: Record<string, (number | null)[]>
+  /** The drawn value of every patient by the name of the draw. */
+  draws: Record<string, (number | null)[]>
+  /** The unit of every scalar by its id, `null` for one which carries none. */
+  units: Record<string, string | null>
+  /** Where the values come from. */
+  provenance: Provenance
+  /** The outcome of the run. */
+  status: PopulationStatus
 }
 
 /** The panels a model declares, in the order it declares them. */

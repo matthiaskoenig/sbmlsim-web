@@ -475,8 +475,9 @@ export function controlValue(event: Event): number | null {
  * decides on the target - reveal.js skips a key whose active element is an
  * `input` - sees the element and not the knob, and a deck would turn the slide
  * under a reader who moves a knob with the arrow keys. The event stops here
- * instead, at the knob, and only for the keys the knob uses: every other key
- * reaches the host as it does without the element.
+ * instead, at the knob, and only for the keys the knob uses (the arrows and the
+ * keys of a page of a slider and a select, Space of the switch of an unknown
+ * knob): every other key reaches the host as it does without the element.
  *
  * @param event the `keydown` event of the controls
  */
@@ -485,7 +486,10 @@ export function keepControlKeys(event: KeyboardEvent): void {
   const isControl =
     target instanceof HTMLSelectElement ||
     (target instanceof HTMLInputElement && target.type === 'range')
-  if (isControl && CONTROL_KEYS.has(event.key)) {
+  // the switch of the unknown state of an optional knob flips on Space, which a deck reads as
+  // the next slide
+  const isSwitch = target instanceof HTMLInputElement && target.type === 'checkbox'
+  if ((isControl && CONTROL_KEYS.has(event.key)) || (isSwitch && event.key === ' ')) {
     event.stopPropagation()
   }
 }

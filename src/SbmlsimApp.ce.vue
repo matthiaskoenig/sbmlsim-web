@@ -228,7 +228,13 @@ import {
   validValue,
 } from './knob'
 import { FROZEN_RUNS, frozenDash } from './plot'
-import { placedFigureTag, placedLiveTag, placedMapTag, placedPanelTag } from './tags'
+import {
+  placedFigureTag,
+  placedLiveTag,
+  placedMapTag,
+  placedPanelTag,
+  placedPopulationTag,
+} from './tags'
 import { allowZoom } from './viewport'
 
 /** Which values of the design tokens the element asks for. */
@@ -640,10 +646,17 @@ const variantOfPanels = computed<string>(() =>
 const sharedKnobs = computed<SharedKnob[]>(() => {
   const page = current.value
   // a knob whose control cannot be built is left out, as a panel leaves it out
-  // of its own controls (`drawableKnob`), and the rest of the page is drawn
+  // of its own controls (`drawableKnob`), and the rest of the page is drawn; a
+  // population panel owns its knobs, so it is no panel a shared knob sets,
+  // which a service never names, and a knob of populations alone is none
   return page === null
     ? []
-    : (app.value?.shared[page.id] ?? []).filter((one) => drawableKnob(one.knob))
+    : (app.value?.shared[page.id] ?? []).flatMap((one) => {
+        const panels = one.panels.filter(
+          (panel) => kindOf(heads.value.get(panel.id)) !== 'population',
+        )
+        return drawableKnob(one.knob) && panels.length > 0 ? [{ ...one, panels }] : []
+      })
 })
 
 /**
@@ -1049,6 +1062,10 @@ function clearSelection(): void {
  *   attribute
  */
 function valuesOf(id: string): string | undefined {
+  // a population panel owns its knobs: the shell gives it none
+  if (kindOf(heads.value.get(id)) === 'population') {
+    return undefined
+  }
   // the scanned knob of a live figure, which runs one state, is at the value the maps show; a
   // panel and a map run the values of the scan, which their attribute `scan` names, so the value
   // of the knob they are given does not move with the value the maps show and runs nothing
@@ -1064,6 +1081,19 @@ function valuesOf(id: string): string | undefined {
     ])
   // built of entries, so every knob id is a property of its own, `__proto__` among them
   return given.length === 0 ? undefined : JSON.stringify(Object.fromEntries(given))
+}
+
+/**
+ * Get the attribute `scan` of a part of the page.
+ *
+ * @param id the id of the part
+ * @returns the scan which is on for a panel and a map, which run its values; `undefined` for a
+ *   live figure, which runs the value the maps show, and for a population panel, which owns its
+ *   knobs and scans one of them itself
+ */
+function scanOf(id: string): string | undefined {
+  const kind = kindOf(heads.value.get(id))
+  return kind === 'figure' || kind === 'population' ? undefined : scanAttribute.value
 }
 
 /**
@@ -1483,10 +1513,11 @@ const panelTag = placedPanelTag()
 const figureTag = placedFigureTag()
 const mapTag = placedMapTag()
 const liveTag = placedLiveTag()
+const populationTag = placedPopulationTag()
 
 /**
- * Get the tag of the element of a part of the page: a map panel, a live figure or a panel of
- * curves, as the app names its kind in the heads of the page.
+ * Get the tag of the element of a part of the page: a map panel, a live figure, a population
+ * panel or a panel of curves, as the app names its kind in the heads of the page.
  *
  * @param id the id of the part
  * @returns the tag
@@ -1497,6 +1528,8 @@ function tagOf(id: string): string {
       return mapTag
     case 'figure':
       return liveTag
+    case 'population':
+      return populationTag
     default:
       return panelTag
   }
@@ -1947,7 +1980,11 @@ async function switchTo(variant: string): Promise<void> {
 function shownPanels(): HTMLElement[] {
   return grid.value === null
     ? []
-    : [...grid.value.querySelectorAll<HTMLElement>(`${panelTag}, ${mapTag}, ${liveTag}`)]
+    : [
+        ...grid.value.querySelectorAll<HTMLElement>(
+          `${panelTag}, ${mapTag}, ${liveTag}, ${populationTag}`,
+        ),
+      ]
 }
 
 /**
@@ -2807,7 +2844,7 @@ onBeforeUnmount(() => {
               :scan-texts.camel.prop="scanTexts"
               :variant="variantOfPanels"
               :values.attr="valuesOf(one)"
-              :scan.attr="kindOf(heads.get(one)) === 'figure' ? undefined : scanAttribute"
+              :scan.attr="scanOf(one)"
               :head.attr="headOf(one)"
               :inert="switching"
               :aria-hidden.attr="switching ? 'true' : undefined"

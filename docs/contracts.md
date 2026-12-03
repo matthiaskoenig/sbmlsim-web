@@ -1,12 +1,16 @@
 # Contracts
 
-The elements read three versioned JSON contracts and nothing else. `src/contract.ts` of the library is the only place which knows the shape of a payload, and the service of sbmlsim writes them ([The contracts](https://matthiaskoenig.github.io/sbmlsim/serve/#the-contracts) of its documentation).
+The elements read seven versioned JSON contracts and nothing else. `src/contract.ts` of the library is the only place which knows the shape of a payload, and the service of sbmlsim writes them ([The contracts](https://matthiaskoenig.github.io/sbmlsim/serve/#the-contracts) of its documentation).
 
-| contract      | payloads                                                                                     |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `panel/2`     | the declaration of a panel (`PanelDeclaration`) and the answer of a run (`SimulateResponse`) |
-| `paneldata/1` | the study data drawn under its curves (`PanelDataResponse`)                                  |
-| `app/1`       | the pages of the panels of a model (`AppDeclaration`)                                        |
+| contract             | payloads                                                                                              |
+| -------------------- | ----------------------------------------------------------------------------------------------------- |
+| `panel/2`            | the declaration of a panel (`PanelDeclaration`) and the answer of a run (`SimulateResponse`)          |
+| `paneldata/1`        | the study data drawn under its curves (`PanelDataResponse`)                                           |
+| `app/1`              | the pages of the panels of a model (`AppDeclaration`)                                                 |
+| `mappanel/1`         | the declaration of a map panel (`MapDeclaration`)                                                     |
+| `livefigure/2`       | the declaration of a live figure (`LiveDeclaration`) and the answer of a run (`LiveSimulateResponse`) |
+| `populationpanel/1`  | the declaration of a population panel (`PopulationDeclaration`)                                       |
+| `populationresult/1` | the answer of a run of its patients at one value of its scan (`PopulationResponse`)                   |
 
 ## What a reader may rely on
 
@@ -80,7 +84,7 @@ A knob (`PanelAxis`) is `id`, `label`, `target` (the entity it sets, `null` for 
 
 Since sbmlsim 0.62 a page may carry `scan`, the knobs a reader may scan on it, each the `knob` (a knob of `shared` of the page), its `values` (in the unit of the knob and in the order their curves are coloured; the service resolves the stops of the knob or a count of points over its range into them) and `on` (true for the scan the page opens with, absent otherwise); a page without a scan carries no `scan`.
 
-`shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app. Since sbmlsim 0.60 a head carries the `kind` of its part, `panel`, `map` or `figure`, which decides the element the shell places (a head without one is a panel), and the figure of the app carries `knobs` (the ids of the knobs a region opens, by the key of the region) and `values` (the knob whose value is printed beside a region).
+`shared` and `heads` are derived by the service from the declarations of the panels and are no part of the declaration of the app. Since sbmlsim 0.60 a head carries the `kind` of its part, `panel`, `map`, `figure` or `population`, which decides the element the shell places (a head without one is a panel), and the figure of the app carries `knobs` (the ids of the knobs a region opens, by the key of the region) and `values` (the knob whose value is printed beside a region).
 
 ## `mappanel/1`
 
@@ -91,3 +95,11 @@ Since sbmlsim 0.62 a page may carry `scan`, the knobs a reader may scan on it, e
 The version 2 adds the bindings over points; a body of `livefigure/1` is refused with a `ContractError` naming both versions.
 
 `GET /api/models/{model}/figures/{figure}?variant=` answers the declaration of a live figure: `figure` (`id`, `title`), the `spec` (`figure/1`, whose bound elements carry no data), the `bindings` (each `element`, `x`, `y`, `unit`, `yerr` and either a `simulation`, the key of the simulation which draws the element, or, with `simulation: null`, `points`, a non-empty list of keys, and `at`, a finite time: the element is then one curve over the points, a value of each simulation read at that time), the `simulations` by their keys, the knobs as `axes` and the `limits`. `POST .../figures/{figure}/simulate` with `{ values?, variant? }` answers `{ contract, spec_hash, elements, provenance, status }`: per bound element the `simulation` (`null` for a curve over points, with its `points`), its `x` and `y` (`null` for a value which is no finite number), `x_unit` and `unit`, and `status` `{ ok, simulations, failed }`, the keys of the simulations which did not run.
+
+## `populationpanel/1` and `populationresult/1`
+
+`GET /api/models/{model}/populations/{id}?variant=` answers the declaration of a population panel (`PopulationDeclaration`): `panel` (`id`, `title`, `subtitle`), the knobs as `axes`, of which a knob with `optional: true` may be unknown (a knob which is not optional carries no `optional`, as on every other contract), the `simulation` of every patient, the `population` (`n` patients of a `seed`, their `draws`, the `measured` quantities and the formulas of the `targets`), the `scan` (`knob`, a range knob, and its `values`), the `scalars` (`id`, `formula`, `unit`, `label`), the `plots` (a box plot `{ kind: 'box', scalar, y_label, y_min, y_max }` of a scalar over the values of the scan, a histogram `{ kind: 'histogram', draw, bins, x_label }` of a draw) and the `limits`. The formulas are evaluated by the endpoint and never by the library.
+
+`POST .../populations/{id}/simulate` with `{ values?, scan, variant? }` runs the patients at one value of the scan, so a page sends one request per value, at most `POPULATION_CONCURRENCY` (4) at once, and draws the values which have answered. An optional knob which is unknown is sent as `null`, a knob left out runs at its default (an optional one unknown), and the knob of the scan takes no value. The answer, of the contract `populationresult/1`, is `{ contract, spec_hash, scan, scalars, draws, units, provenance, status }`: the value of every patient per scalar and per draw, the unit of every scalar and `status` `{ ok, patients, failed }`. A patient in `failed` is one the engine refused, `null` in every scalar and draw; a patient which integrated may still be `null` in a scalar whose reduction is undefined for it, which is no failure.
+
+A box is drawn over the finite values of its scalar, a value of the scan without one leaves its slot empty, and the failed patients are counted from `status.failed` alone. Every value of the scan is a slot of its own: a request which fails marks its slot with the reason the endpoint gave and leaves it empty, while the other values keep arriving and drawing; only a new state of the knobs stops every request, and no answer of a stopped state is drawn. The histograms show the draws of the last answered value, which are the draws of every value as long as no distribution of the population reads the knob of the scan.

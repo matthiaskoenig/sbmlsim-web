@@ -8,7 +8,12 @@
  * `local:<name>`, and the app of a model which sbmlsim writes does so from the bytes it embeds:
  *
  *     sbmlsimWeb.registerRenderer(
- *       sbmlsimCore.loadPlot(bytes).then((plot) => ({ plot, attachFigure: sbmlsimCore.attachFigure })),
+ *       sbmlsimCore.loadPlot(bytes).then((plot) => ({
+ *         plot,
+ *         attachFigure: sbmlsimCore.attachFigure,
+ *         boxStats: sbmlsimCore.boxStats,
+ *         histogram: sbmlsimCore.histogram,
+ *       })),
  *     )
  *
  * An element which needs it waits for the registration as long as its timeout lets it, so the
@@ -25,6 +30,11 @@ export interface Plot {
   colors(request: { scale: object; values: (number | null)[]; missing?: string }): string[]
   /** The SVG of a spec. */
   render(spec: object): string
+  /**
+   * The geometry of a spec, the rectangle of every plot, which a population panel measures its
+   * tick labels with; absent in a renderer which carries none, whose labels are estimated.
+   */
+  geometry?(spec: object): { plots: { id: string; rect: { x: number; width: number } }[] }
 }
 
 /** A drawn figure, the `FigureHandle` of `sbmlsim-core/figure` as far as this library calls it. */
@@ -35,7 +45,33 @@ export interface FigureHandle {
   dispose(): void
 }
 
-/** What a page registers: the renderer and the function which attaches a figure. */
+/**
+ * The statistics of the box of a sample, the `BoxStats` of the mark `box` of the spec `figure/1`,
+ * as `boxStats` of `sbmlsim-core/summary` gives them.
+ */
+export interface BoxStats {
+  /** The lower whisker. */
+  low_whisker: number
+  /** The first quartile. */
+  q1: number
+  /** The median. */
+  median: number
+  /** The third quartile. */
+  q3: number
+  /** The upper whisker. */
+  high_whisker: number
+  /** The values beyond the whiskers, in the order of the sample. */
+  outliers: number[]
+}
+
+/**
+ * What a page registers: the renderer, the function which attaches a figure and the summaries of
+ * a sample which a population panel draws.
+ *
+ * The summaries are optional, so a page which registered the renderer before population panels
+ * (sbmlsim-core 0.64 and earlier) keeps working: its panels, map panels and live figures draw, and
+ * a population panel shows the reason it does not.
+ */
 export interface Renderer {
   /** The renderer, `loadPlot(...)` of `sbmlsim-core/plot`. */
   plot: Plot
@@ -46,6 +82,19 @@ export interface Renderer {
     spec: object,
     options?: Record<string, unknown>,
   ) => FigureHandle
+  /**
+   * `boxStats` of `sbmlsim-core/summary` (0.65.0 and later): the box of a sample whose values
+   * which are not finite are left out, `null` for a sample without a finite value.
+   */
+  boxStats?: (values: (number | null)[]) => BoxStats | null
+  /**
+   * `histogram` of `sbmlsim-core/summary` (0.65.0 and later): `bins` bins of equal width over
+   * the range of the finite values of a sample, `null` for a sample without one.
+   */
+  histogram?: (
+    values: (number | null)[],
+    bins?: number,
+  ) => { edges: number[]; counts: number[] } | null
 }
 
 /** The id of the stylesheet the interaction layer of sbmlsim-core puts into the document. */

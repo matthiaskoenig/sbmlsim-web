@@ -1,5 +1,10 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+
+import { loadPlot } from 'sbmlsim-core/plot'
+import { boxStats, histogram } from 'sbmlsim-core/summary'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { nextTick } from 'vue'
 
 import { FAILURE_MESSAGES } from './client'
@@ -12,8 +17,11 @@ import type {
   SimulateRequest,
   SimulateResponse,
 } from './contract'
-import { APP_TAG, register } from './index'
+import populationFixture from './fixtures/populationpanel.json'
+import { APP_TAG, POPULATION_TAG, register } from './index'
 import { FROZEN_RUNS } from './plot'
+import { registerRenderer, resetRenderer } from './renderer'
+import type { Plot } from './renderer'
 
 // The shell runs in a dom, which is `happy-dom` for this file alone. Nothing
 // here reaches the network: `fetch` is a stub which answers the routes of an
@@ -199,6 +207,10 @@ function sharedOf(given: Given, variant: string | null = null): AppDeclaration['
       const first = new Map<string, PanelAxis>()
       const declaring = new Map<string, string[]>()
       for (const id of page.panels) {
+        // a population panel owns its knobs, which no other part of a page shares
+        if (kindsOf[id] === 'population' && !populationsShared) {
+          continue
+        }
         const own = variant === null ? undefined : variantKnobs[variant]?.[id]
         for (const knob of own ?? knobsOf[id] ?? panelDeclaration(id).axes) {
           if (!first.has(knob.id)) {
@@ -239,6 +251,14 @@ function headsOf(given: Given): AppDeclaration['heads'] {
   )
 }
 
+/** The renderer of sbmlsim-core, which a population panel measures its tick labels with. */
+let realPlot: Plot
+
+beforeAll(async () => {
+  const path = fileURLToPath(import.meta.resolve('sbmlsim-core/runtime/plot.wasm'))
+  realPlot = await loadPlot(new Uint8Array(readFileSync(path)))
+})
+
 /** The app the stub answers, `null` for a request which cannot reach it. */
 let declared: Given | null = app()
 
@@ -248,8 +268,14 @@ let subtitlesOf: Record<string, string> = {}
 /** The columns of plots the heads name a live figure with, by its id, where they name them. */
 let columnsOf: Record<string, number> = {}
 
-/** The kind the heads name a part by its id, for a map panel or a live figure. */
-let kindsOf: Record<string, 'panel' | 'map' | 'figure'> = {}
+/** The kind the heads name a part by its id, for a map panel, a live figure or a population. */
+let kindsOf: Record<string, 'panel' | 'map' | 'figure' | 'population'> = {}
+
+/** The values of the scan of a population the stub refuses, with the detail of the refusal. */
+let populationRefusing = new Map<number, string>()
+
+/** Whether the stub names a population among the panels of a shared knob, which no service does. */
+let populationsShared = false
 
 /** The knobs of a panel by its id, for a panel which declares others than `knobA`. */
 let knobsOf: Record<string, PanelAxis[]> = {}
@@ -380,6 +406,8 @@ beforeEach(() => {
   appGate = null
   subtitlesOf = {}
   kindsOf = {}
+  populationsShared = false
+  populationRefusing = new Map()
   columnsOf = {}
   calls = []
   hang = null
@@ -410,6 +438,26 @@ beforeEach(() => {
             })
       const gate = variant === null ? null : appGate
       return gate === null ? Promise.resolve(answer) : gate.then(() => answer)
+    }
+    // a population panel: the declaration and the answers of the fixture of the service
+    if (path.includes('/populations/')) {
+      const answers = populationFixture.answers as { scan: number }[]
+      const scan = (body as { scan?: number } | null)?.scan
+      if (path.endsWith('/simulate') && scan !== undefined && populationRefusing.has(scan)) {
+        return Promise.resolve({
+          ok: false,
+          status: 422,
+          json: () => Promise.resolve({ detail: populationRefusing.get(scan) }),
+        } as unknown as Response)
+      }
+      return Promise.resolve(
+        json(
+          path.endsWith('/simulate')
+            ? (answers.find((one) => one.scan === (body as { scan?: number } | null)?.scan) ??
+                answers[0])
+            : populationFixture.declaration,
+        ),
+      )
     }
     if (path.endsWith('/simulate')) {
       if (hang !== null && init?.signal) {
@@ -448,6 +496,7 @@ afterEach(() => {
   document.removeEventListener('sbmlsim-scale', noteScale)
   vi.useRealTimers()
   document.body.innerHTML = ''
+  resetRenderer()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -3270,6 +3319,110 @@ describe('the map panels and live figures of a page', () => {
     kindsOf = {}
     const before = await shell({ page: 'pageA' })
     expect(before.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelA')
+  })
+
+  it('a population part is placed and its knobs are not shared', async () => {
+    kindsOf = { panelB: 'population' }
+    // the renderer of the page with the summaries of a sample, which a population is drawn with
+    registerRenderer({
+      plot: realPlot,
+      attachFigure: () => ({ update: () => undefined, dispose: () => undefined }),
+      boxStats,
+      histogram,
+    })
+    const element = await shell({ page: 'pageB' })
+    const placed = element.shadowRoot.querySelector(POPULATION_TAG)
+    expect(placed?.getAttribute('panel')).toBe('panelB')
+    expect(element.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelC')
+    // the knobs of a population are its own: no value and no scan of the shell reach it, and the
+    // shell draws no control of them
+    expect(placed?.hasAttribute('values')).toBe(false)
+    expect(placed?.hasAttribute('scan')).toBe(false)
+    expect(element.shadowRoot.querySelector('[part=settings] #knob-knobA')).toBeNull()
+    expect(placed?.getAttribute('head')).toContain('Title of panelB')
+    // the population draws its own knobs and runs a request per value of its scan
+    expect(placed?.shadowRoot?.querySelector('#knob-bw')).not.toBeNull()
+    expect(calls.filter((one) => one.url.includes('/populations/panelB/simulate'))).toHaveLength(
+      populationFixture.declaration.scan.values.length,
+    )
+    // Space on a focused unknown switch stops at the element (only its propagation is checked: a
+    // synthetic key flips no switch), and every other key reaches the page
+    const seen: string[] = []
+    document.addEventListener('keydown', (event) => seen.push(event.key))
+    const toggle = placed?.shadowRoot?.querySelector<HTMLInputElement>('#knob-liver_volume-unknown')
+    expect(toggle).toBeTruthy()
+    toggle?.focus()
+    for (const key of [' ', 'ArrowRight', 'n']) {
+      toggle?.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, composed: true }))
+    }
+    expect(seen).toEqual(['ArrowRight', 'n'])
+    // the shell kept its page
+    expect(element.shadowRoot.querySelector(POPULATION_TAG)).toBe(placed)
+    // an app which names a population among the panels of a shared knob gives it no value either
+    populationsShared = true
+    declared = app({
+      pages: [
+        {
+          id: 'pageB',
+          title: 'Page B',
+          panels: ['panelA', 'panelB', 'panelC'],
+          scenarios: [],
+          size: 'regular',
+          figure: false,
+          shown: [],
+        },
+      ],
+    })
+    const mixed = await shell({ page: 'pageB' })
+    expect(mixed.shadowRoot.querySelector(POPULATION_TAG)?.hasAttribute('values')).toBe(false)
+    expect(
+      JSON.parse(
+        mixed.shadowRoot.querySelector('sbmlsim-panel[panel=panelC]')?.getAttribute('values') ??
+          '{}',
+      ),
+    ).toEqual({ knobA: 1 })
+  })
+
+  it('shows a refused value of a population in its card and keeps the page', async () => {
+    kindsOf = { panelB: 'population' }
+    registerRenderer({
+      plot: realPlot,
+      attachFigure: () => ({ update: () => undefined, dispose: () => undefined }),
+      boxStats,
+      histogram,
+    })
+    populationRefusing.set(0.9, 'ValueError: a resection of 90 % leaves too little liver')
+    const errors: { kind: string; reason: string | null }[] = []
+    const results: string[] = []
+    document.addEventListener('sbmlsim-error', (event) => {
+      errors.push((event as CustomEvent<{ kind: string; reason: string | null }>).detail)
+    })
+    document.addEventListener('sbmlsim-result', (event) => {
+      results.push((event as CustomEvent<{ panel: string }>).detail.panel)
+    })
+    const element = await shell({ page: 'pageB' })
+    const placed = element.shadowRoot.querySelector(POPULATION_TAG)
+    const card = placed?.shadowRoot
+    // the card names the refused value and its reason in its foot, in plain words
+    expect(card?.querySelector('[part=foot] .error')?.textContent.trim()).toBe(
+      'resection 0.9: The simulation endpoint refused the request: a resection of 90 % leaves too little liver.',
+    )
+    expect(card?.querySelector('ul.visually-hidden li')?.textContent).toContain(
+      'resection 0.9 refused',
+    )
+    expect(card?.querySelector('[part=progress]')?.textContent).toContain('1 value refused')
+    // one error of the state, after the answers of the other values, which the shell took
+    expect(errors).toEqual([
+      expect.objectContaining({
+        kind: 'http',
+        reason: 'a resection of 90 % leaves too little liver',
+      }),
+    ])
+    expect(results.filter((one) => one === 'panelB')).toHaveLength(2)
+    // the shell keeps its page and the population its place, and the panel beside it runs
+    expect(element.shadowRoot.querySelector(POPULATION_TAG)).toBe(placed)
+    expect(element.shadowRoot.querySelector('sbmlsim-panel')?.getAttribute('panel')).toBe('panelC')
+    expect(part(element, '.tab[aria-current=page]').textContent).toContain('Page B')
   })
 
   it('leaves the settings of the plots of panels of curves out of a page of figures', async () => {

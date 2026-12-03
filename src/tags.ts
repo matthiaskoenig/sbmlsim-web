@@ -1,5 +1,5 @@
 /**
- * The tags of the three elements and the one a shell places its panels under.
+ * The tags of the elements and the ones a shell places its parts under.
  *
  * It is a module of its own because both `index.ts`, which registers the
  * elements, and the shell, which places the panels, need it, and the shell
@@ -108,4 +108,28 @@ export function placedLiveTag(): string {
  */
 export function placeLiveTag(tagName: string): void {
   placedLive = tagName
+}
+
+/** The tag a population panel is registered under by default. */
+export const POPULATION_TAG = 'sbmlsim-population'
+
+/** The tag the shells place a population panel under. */
+let placedPopulation: string = POPULATION_TAG
+
+/**
+ * Get the tag a shell places a population panel under, which `register` set.
+ *
+ * @returns the tag
+ */
+export function placedPopulationTag(): string {
+  return placedPopulation
+}
+
+/**
+ * Set the tag a shell places a population panel under.
+ *
+ * @param tagName the tag
+ */
+export function placePopulationTag(tagName: string): void {
+  placedPopulation = tagName
 }

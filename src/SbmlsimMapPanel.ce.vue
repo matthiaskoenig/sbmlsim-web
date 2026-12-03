@@ -672,21 +672,36 @@ async function simulate(): Promise<void> {
     const variant = props.variant === '' ? {} : { variant: props.variant }
     // a scan is one request of a grid of its values over its knob, a row per value, as a panel
     // runs it; every other knob at the value it has
-    const scan = scanned.value
+    const sent = scanned.value
+    const sentKey = scanKey.value
     const body =
-      scan === null
+      sent === null
         ? { values, ...variant }
         : {
             values: Object.fromEntries(
-              Object.entries(values).filter(([knob]) => knob !== scan.knob),
+              Object.entries(values).filter(([knob]) => knob !== sent.knob),
             ),
-            grid: { [scan.knob]: [...scan.values] },
+            grid: { [sent.knob]: [...sent.values] },
             ...variant,
           }
     const ran = await client.value.simulateMap(props.model, props.panel, body, controller.signal)
     if (flight !== controller) {
       return
     }
+    // the value the maps show is the one shown now: a reader may have picked another value of
+    // the same scan while the run was on its way, on these maps (`runScan`, also where the page
+    // does not give the pick back) or on another map of the page (`scan`, which `showRun` takes
+    // into `runScan` as well), which a run of the knobs the request was sent with does not undo
+    const now = scanned.value
+    const current = sent !== null && now !== null && scanKey.value === sentKey ? now : sent
+    const shownNow = runScan.value
+    const scan =
+      current !== null &&
+      shownNow !== null &&
+      shownNow.knob === current.knob &&
+      JSON.stringify(shownNow.values) === JSON.stringify(current.values)
+        ? shownNow
+        : current
     // the run of every value of a scan, one row each of every curve
     const answers =
       scan === null

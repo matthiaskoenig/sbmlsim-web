@@ -1585,7 +1585,7 @@ describe('a failure never reaches the page', () => {
       })
       await element.activate()
       await nextTick()
-      const reason = status === 422 ? detail : 'RuntimeError: CVODE failed'
+      const reason = status === 422 ? detail : 'CVODE failed'
       expect(seen).toEqual([
         {
           kind: 'http',

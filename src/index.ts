@@ -2,16 +2,19 @@
  * sbmlsim-web: the renderer of the interactive panels of an SBML model.
  *
  * Importing this module registers the custom elements `<sbmlsim-panel>`, `<sbmlsim-app>`,
- * `<sbmlsim-figure>`, `<sbmlsim-map-panel>` and `<sbmlsim-live-figure>`, so a page loads one script and writes one tag. The registration is a no-op where
+ * `<sbmlsim-figure>`, `<sbmlsim-map-panel>`, `<sbmlsim-live-figure>` and `<sbmlsim-population>`,
+ * so a page loads one script and writes one tag. The registration is a no-op where
  * the tag name is taken already, which is what a page which loads the library
  * twice does, and it does nothing at all where there is no `customElements` at
  * all, which is what node and a server side render are; `register(tagName)` is
  * there for a page which wants the element under a name of its own.
  *
  * The library speaks the versioned contracts of an sbmlsim endpoint
- * (`panel/1`, `paneldata/1`, `app/1`, `mappanel/1`, `livefigure/2`) and nothing
- * else: see `./contract`. A map panel and a live figure are drawn by the
- * renderer of sbmlsim-core, which a page registers (`registerRenderer`).
+ * (`panel/2`, `paneldata/1`, `app/1`, `mappanel/1`, `livefigure/2`,
+ * `populationpanel/1`, `populationresult/1`) and nothing else: see `./contract`.
+ * A map panel, a live figure and a population panel are drawn by the renderer
+ * of sbmlsim-core, which a page registers (`registerRenderer`), a population
+ * panel with its summaries of a sample (`boxStats`, `histogram`).
  * `PanelClient` is the one place which calls `fetch`, or the function a page
  * registered for an endpoint `local:<name>` (`registerEndpoint`), which
  * answers the routes inside the page, e.g. on a simulator in a Web Worker;
@@ -30,16 +33,19 @@ import SbmlsimFigure from './SbmlsimFigure.ce.vue'
 import SbmlsimLiveFigure from './SbmlsimLiveFigure.ce.vue'
 import SbmlsimMapPanel from './SbmlsimMapPanel.ce.vue'
 import SbmlsimPanel from './SbmlsimPanel.ce.vue'
+import SbmlsimPopulation from './SbmlsimPopulation.ce.vue'
 import {
   APP_TAG,
   FIGURE_TAG,
   LIVE_TAG,
   MAP_TAG,
   PANEL_TAG,
+  POPULATION_TAG,
   placeFigureTag,
   placeLiveTag,
   placeMapTag,
   placePanelTag,
+  placePopulationTag,
 } from './tags'
 
 export {
@@ -93,6 +99,25 @@ export type {
   PanelUncertainty,
   PanelsResponse,
   PartKind,
+  DrawHistogram,
+  LogNormalDraw,
+  MultivariateNormalDraw,
+  NormalDraw,
+  PanelPopulation,
+  PanelScalar,
+  PanelScanAxis,
+  PopulationDeclaration,
+  PopulationDraw,
+  PopulationLimits,
+  PopulationLookup,
+  PopulationMeasured,
+  PopulationParameter,
+  PopulationPlot,
+  PopulationRequest,
+  PopulationResponse,
+  PopulationStatus,
+  PopulationTable,
+  ScalarBoxPlot,
   Provenance,
   Scenario,
   SharedKnob,
@@ -128,7 +153,28 @@ export {
 } from './map'
 export type { MapRun, MapState, ZoneState } from './map'
 export { PICK_EVENT, registerRenderer } from './renderer'
-export type { FigureHandle, Plot, Renderer } from './renderer'
+export type { BoxStats, FigureHandle, Plot, Renderer } from './renderer'
+export {
+  COUNT_LABEL,
+  DARK_COLORS,
+  LIGHT_COLORS,
+  NO_SUMMARIES,
+  POPULATION_CONCURRENCY,
+  POPULATION_TOKENS,
+  drawsPopulations,
+  populationProgress,
+  populationRequest,
+  populationSpec,
+  requestValues,
+  runQueue,
+} from './population'
+export type {
+  PopulationColors,
+  PopulationProgress,
+  PopulationSlot,
+  PopulationState,
+  QueueSlot,
+} from './population'
 export type { DrawnBand, DrawnFigure } from './interpolate'
 export { canvasMeasure, fontOf } from './measure'
 export type { FigureFont } from './measure'
@@ -159,7 +205,7 @@ export type {
   TextMeasure,
 } from './plot'
 
-export { APP_TAG, FIGURE_TAG, LIVE_TAG, MAP_TAG, PANEL_TAG }
+export { APP_TAG, FIGURE_TAG, LIVE_TAG, MAP_TAG, PANEL_TAG, POPULATION_TAG }
 
 /**
  * `<sbmlsim-panel>` as a page sees it: an element with its methods, which
@@ -218,10 +264,11 @@ export interface SbmlsimFigureHTMLElement extends HTMLElement {
 }
 
 /**
- * `<sbmlsim-map-panel>` and `<sbmlsim-live-figure>` as a page sees them: elements of the
- * attributes of a panel (`endpoint`, `model`, `panel`, `variant`, `values`, `head`, `timeout`,
- * `heading-level`, `auto`) and its methods `activate()`, `freeze()` and `reset()`, which dispatch
- * `sbmlsim-result` and `sbmlsim-error` as a panel does.
+ * `<sbmlsim-map-panel>`, `<sbmlsim-live-figure>` and `<sbmlsim-population>` as a page sees them:
+ * elements of the attributes of a panel (`endpoint`, `model`, `panel`, `variant`, `values`,
+ * `head`, `timeout`, `heading-level`, `auto`; a population takes no `values`, its knobs are its
+ * own) and its methods `activate()`, `freeze()` and `reset()`, which dispatch `sbmlsim-result` and
+ * `sbmlsim-error` as a panel does.
  */
 export interface SbmlsimPartHTMLElement extends HTMLElement {
   /** Start the element, or lift a freeze. */
@@ -262,6 +309,7 @@ declare global {
     'sbmlsim-figure': SbmlsimFigureHTMLElement
     'sbmlsim-map-panel': SbmlsimPartHTMLElement
     'sbmlsim-live-figure': SbmlsimPartHTMLElement
+    'sbmlsim-population': SbmlsimPartHTMLElement
   }
 }
 
@@ -314,6 +362,15 @@ export const SbmlsimLiveFigureElement = elementClass<SbmlsimPartHTMLElement>(
 )
 
 /**
+ * The class of `<sbmlsim-population>`, a population panel of a model (`populationpanel/1`): the
+ * box of every scalar of its virtual patients at every value of the scan of one of its knobs and
+ * the histograms of their draws, one request per value of the scan.
+ */
+export const SbmlsimPopulationElement = elementClass<SbmlsimPartHTMLElement>(
+  defineCustomElement(SbmlsimPopulation),
+)
+
+/**
  * Define one element, unless its tag is taken or there is nothing to define it in.
  *
  * @param tagName the tag
@@ -342,6 +399,7 @@ function define(tagName: string, build: () => CustomElementConstructor): boolean
  * @param figureTagName the tag to register the figure of a model under, `FIGURE_TAG` without
  * @param mapTagName the tag to register a map panel under, `MAP_TAG` without
  * @param liveTagName the tag to register a live figure under, `LIVE_TAG` without
+ * @param populationTagName the tag to register a population panel under, `POPULATION_TAG` without
  * @returns whether this call registered any of them; `false` for tags which
  *   are taken already and for an environment without custom elements, in both
  *   of which the call changes nothing
@@ -352,11 +410,13 @@ export function register(
   figureTagName: string = FIGURE_TAG,
   mapTagName: string = MAP_TAG,
   liveTagName: string = LIVE_TAG,
+  populationTagName: string = POPULATION_TAG,
 ): boolean {
   placePanelTag(tagName)
   placeFigureTag(figureTagName)
   placeMapTag(mapTagName)
   placeLiveTag(liveTagName)
+  placePopulationTag(populationTagName)
   const panel = define(tagName, () =>
     tagName === PANEL_TAG ? SbmlsimPanelElement : defineCustomElement(SbmlsimPanel),
   )
@@ -372,7 +432,12 @@ export function register(
   const live = define(liveTagName, () =>
     liveTagName === LIVE_TAG ? SbmlsimLiveFigureElement : defineCustomElement(SbmlsimLiveFigure),
   )
-  return panel || shell || figure || map || live
+  const population = define(populationTagName, () =>
+    populationTagName === POPULATION_TAG
+      ? SbmlsimPopulationElement
+      : defineCustomElement(SbmlsimPopulation),
+  )
+  return panel || shell || figure || map || live || population
 }
 
 register()
