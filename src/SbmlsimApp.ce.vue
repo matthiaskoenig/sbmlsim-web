@@ -2569,7 +2569,9 @@ onBeforeUnmount(() => {
           </div>
           <div v-if="app.licenses.length > 0" class="information-fact" part="information-licenses">
             <dt>{{ app.licenses.length > 1 ? 'Licenses' : 'License' }}</dt>
-            <dd v-for="(one, index) in app.licenses" :key="index">{{ one }}</dd>
+            <dd v-for="(one, index) in app.licenses" :key="index">
+              <WrappedText :text="one" license />
+            </dd>
           </div>
           <div v-if="variants.length > 0" class="information-fact" part="information-variants">
             <dt>Variants</dt>
@@ -2888,7 +2890,11 @@ onBeforeUnmount(() => {
                 ><WrappedText :text="doiText" url /></a
             ></span>
           </template>
-          <span v-if="app.licenses.length > 0">{{ app.licenses.join(', ') }}</span>
+          <span v-if="app.licenses.length > 0"
+            ><template v-for="(one, index) in app.licenses" :key="index"
+              ><template v-if="index > 0">{{ ', ' }}</template
+              ><WrappedText :text="one" license /></template
+          ></span>
         </p>
       </footer>
     </template>
@@ -3447,11 +3453,24 @@ onBeforeUnmount(() => {
   overflow-wrap: break-word;
 }
 
-/* a url, a citation's or a DOI, which breaks after a slash or a dot (`WrappedText`) and inside
-   a segment only where the segment alone is longer than the line, never inside a number of a
-   DOI which a shorter line would hold (#62) */
-.url {
+/* a url, a citation's or a DOI, and the name of a license are each one token of their line
+   (`WrappedText`): an atom of the line, which moves to the next line whole where it does not fit
+   and never breaks where a shorter line would hold it, `https://doi.org/10.5281/zenodo.` and
+   `15427418`, or `CC BY-` and `SA 4.0`. Only a token longer than a whole line breaks inside, as
+   far as the line is wide (`max-width`): a url after a slash or a dot and inside a segment only
+   where the segment alone is longer than the line, never inside a number of a DOI (#62), the
+   name of a license between its words, each kept whole. The token takes the underline of a link
+   it is the text of, which an atom of a line does not inherit */
+.url,
+.license {
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: break-word;
+  text-decoration: inherit;
+}
+
+.license .word {
+  white-space: nowrap;
 }
 
 .facts {
@@ -4022,7 +4041,7 @@ onBeforeUnmount(() => {
 .information-fact dd {
   grid-column: 2;
   margin: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .figure {
