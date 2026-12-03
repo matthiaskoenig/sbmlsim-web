@@ -384,6 +384,37 @@ export interface MapState {
    * page does not restyle; the canvas and the axes of the light theme without.
    */
   marks?: { fill: string; edge: string }
+  /**
+   * The small multiples of a scan of the page: one map per value of the scan, each of the run of
+   * its value at the row of the slider, titled with the value, on the scale of the readout over
+   * every value with one colour bar per readout, which names the readout where there are several;
+   * none, and fewer than two values, draws the maps of `run` alone.
+   */
+  multiples?: MapMultiples
+}
+
+/** The small multiples of the maps of a scan: the run of every value and its text. */
+export interface MapMultiples {
+  /** The run of every value of the scan, in its order, `null` for a value which failed. */
+  runs: (MapRun | null)[]
+  /** Every value as a reader reads it, e.g. `0.5 ml/min`, the title of its map. */
+  labels: string[]
+}
+
+/** The least width of a map of the small multiples of a scan, its colour bar included, in px. */
+const MULTIPLE_WIDTH = 150
+
+/**
+ * Get the columns of the small multiples of a scan in a width: as many maps of a readout side by
+ * side as have `MULTIPLE_WIDTH`, and at least two where two values or more are drawn, so a phone
+ * draws a grid of two columns and not a column of maps a screen high each.
+ *
+ * @param width the width, in px
+ * @param values the values of the scan
+ * @returns the columns
+ */
+export function multipleColumns(width: number, values: number): number {
+  return Math.min(values, Math.max(2, columnsOf(width, values, MULTIPLE_WIDTH)))
 }
 
 /**
@@ -401,8 +432,14 @@ export interface MapState {
 export function mapSpec(state: MapState): Record<string, unknown> {
   const { declaration, run, row, selected, width, units } = state
   const readouts = declaration.readouts
-  const columns = columnsOf(width, readouts.length, MAP_WIDTH)
-  const rows = Math.ceil(readouts.length / columns)
+  const multiples = state.multiples
+  const many = multiples !== undefined && multiples.runs.length > 1
+  const columns = many
+    ? multipleColumns(width, multiples.runs.length)
+    : columnsOf(width, readouts.length, MAP_WIDTH)
+  // the small multiples of a readout start a row of their own, the readouts one after another
+  const blockRows = many ? Math.ceil(multiples.runs.length / columns) : 0
+  const rows = many ? blockRows * readouts.length : Math.ceil(readouts.length / columns)
   const fonts = fontsOf(width)
   const cell = width / columns
   const panel = Math.max(40, cell - BAR_ROOM)
@@ -410,15 +447,29 @@ export function mapSpec(state: MapState): Record<string, unknown> {
   const zone = selected === null ? -1 : declaration.geometry.ids.indexOf(selected)
   const scales = readouts.map((readout, index) => state.scales[index] ?? scaleOf(readout, run))
   const marks = state.marks ?? { fill: CANVAS, edge: INK }
-  const plots = readouts.map((readout, index) => {
-    const scale = specScale(scales[index] ?? scaleOf(readout, run))
+  /**
+   * Get the elements of the map of a readout of a run: its polygons, the outline and the marks of
+   * the geometry and the outline of the selected zone.
+   *
+   * @param readout the readout
+   * @param scale the scale of the readout as the spec takes it
+   * @param drawn the run the polygons are coloured by
+   * @param suffix what makes the ids of the elements of a map of the small multiples distinct
+   * @returns the elements
+   */
+  function mapElements(
+    readout: MapReadout,
+    scale: Record<string, unknown>,
+    drawn: MapRun | null,
+    suffix: string,
+  ): Record<string, unknown>[] {
     const elements: Record<string, unknown>[] = [
       {
-        id: `${readout.id}-map`,
+        id: `${readout.id}${suffix}-map`,
         kind: 'polygons',
         rings: declaration.geometry.rings,
         polygon_ids: declaration.geometry.ids,
-        values: valuesAt(readout, run, row),
+        values: valuesAt(readout, drawn, row),
         scale,
         missing: MISSING,
         pickable: true,
@@ -429,7 +480,7 @@ export function mapSpec(state: MapState): Record<string, unknown> {
     ]
     if (declaration.geometry.outline.length > 0) {
       elements.push({
-        id: `${readout.id}-outline`,
+        id: `${readout.id}${suffix}-outline`,
         kind: 'polygon',
         paths: declaration.geometry.outline,
         style: {
@@ -441,7 +492,7 @@ export function mapSpec(state: MapState): Record<string, unknown> {
     }
     if (zone >= 0) {
       elements.push({
-        id: `${readout.id}-selected`,
+        id: `${readout.id}${suffix}-selected`,
         kind: 'polygon',
         paths: declaration.geometry.rings[zone],
         style: {
@@ -453,7 +504,7 @@ export function mapSpec(state: MapState): Record<string, unknown> {
     }
     if (declaration.geometry.marks.length > 0) {
       elements.push({
-        id: `${readout.id}-marks`,
+        id: `${readout.id}${suffix}-marks`,
         kind: 'curve',
         x: declaration.geometry.marks.map((mark) => mark.x),
         y: declaration.geometry.marks.map((mark) => mark.y),
@@ -464,21 +515,57 @@ export function mapSpec(state: MapState): Record<string, unknown> {
         },
       })
     }
-    return {
-      id: `map-${readout.id}`,
-      row: Math.floor(index / columns),
-      column: index % columns,
-      title: readout.label,
-      x: NO_AXIS,
-      y: NO_AXIS,
-      aspect: 'equal',
-      legend: false,
-      ...(sharesBar(scales, units, index, columns)
-        ? {}
-        : { colorbar: { scale, label: barLabel(readouts, scales, units, index, columns) } }),
-      elements,
-    }
-  })
+    return elements
+  }
+  const plots = many
+    ? readouts.flatMap((readout, index) => {
+        const scale = specScale(scales[index] ?? scaleOf(readout, run))
+        const unit = units[index] ?? ''
+        // one colour bar per readout, right of the last map of its first row, which stands for
+        // every map of the readout, since they share its scale over every value
+        const last = Math.min(columns, multiples.runs.length) - 1
+        return multiples.runs.map((drawn, value) => ({
+          id: `map-${readout.id}-${String(value)}`,
+          row: index * blockRows + Math.floor(value / columns),
+          column: value % columns,
+          title: multiples.labels[value] ?? '',
+          x: NO_AXIS,
+          y: NO_AXIS,
+          aspect: 'equal',
+          legend: false,
+          ...(value === last
+            ? {
+                colorbar: {
+                  scale,
+                  // the bar names the readout where the maps of several are drawn, since the
+                  // title of a map is its value
+                  label: [readouts.length > 1 ? readout.label : '', unit === '' ? '' : `[${unit}]`]
+                    .filter((one) => one !== '')
+                    .join(' '),
+                },
+              }
+            : {}),
+          elements: mapElements(readout, scale, drawn, `-${String(value)}`),
+        }))
+      })
+    : readouts.map((readout, index) => {
+        const scale = specScale(scales[index] ?? scaleOf(readout, run))
+        const elements = mapElements(readout, scale, run, '')
+        return {
+          id: `map-${readout.id}`,
+          row: Math.floor(index / columns),
+          column: index % columns,
+          title: readout.label,
+          x: NO_AXIS,
+          y: NO_AXIS,
+          aspect: 'equal',
+          legend: false,
+          ...(sharesBar(scales, units, index, columns)
+            ? {}
+            : { colorbar: { scale, label: barLabel(readouts, scales, units, index, columns) } }),
+          elements,
+        }
+      })
   return {
     contract: 'figure/1',
     width: Math.max(1, Math.round(width)),
@@ -531,6 +618,11 @@ export interface ZoneScan {
   runs: (MapRun | null)[]
   /** The colour of every value, `#rrggbb`, in the order of the runs. */
   colors: string[]
+  /**
+   * Every value as a reader reads it, e.g. `0.5 ml/min`, in the order of the runs, which the legend
+   * names in the colour of the value; none names no value.
+   */
+  labels?: string[]
 }
 
 /** The line types of the curves of a zone over a scan, by their position, which repeat. */
@@ -619,6 +711,21 @@ export function zoneSpec(state: ZoneState): Record<string, unknown> {
                 }
               }),
             )),
+      // the values of the scan in the legend, an entry of no points in the colour of each, after
+      // the entries of the curves, whose swatches are the line types
+      ...(scan === undefined
+        ? []
+        : (scan.labels ?? []).map((label, value) => ({
+            id: `zone-value-${String(index)}-${String(value)}`,
+            kind: 'curve',
+            label,
+            style: {
+              ...(scan.colors[value] === undefined ? {} : { color: scan.colors[value] }),
+              line: { type: 'solid', width: 2 },
+            },
+            x: [],
+            y: [],
+          }))),
       ...(time === null || run === null
         ? []
         : [

@@ -24,12 +24,15 @@
  * missing value, so the geometry is there and can be clicked at once.
  *
  * A scan of the page (the attribute `scan`, `scan.ts`) over a knob the map declares runs the map
- * once per value of the scan, each a run of one state as without it: the maps show one value, the
- * one the scan names (`shown`, the first value without), coloured on one scale over the runs of
- * every value, so the colours of a value hold when a reader shows another one, and the curves of
- * a zone are drawn at every value, in the colours of the values on the scale of the page and in a
- * line type per curve. A map panel shows one state at a time, so the maps of a scan are of one
- * value and the curves of its zone are the family.
+ * as one grid of the values of the scan, a run of one state per value. The maps are small
+ * multiples of it: one map of every readout per value, titled with the value and its unit, on one
+ * colour scale per readout over the runs of every value and with one colour bar per readout, right
+ * of the last map of its first row, so a colour is one value of a readout in every map. Where the
+ * panel is laid out for a phone a readout takes two columns of maps, up to four values; a scan of
+ * more values shows one value at a time there, picked in a segmented control above the maps, the
+ * one the scan names (`shown`, the first value without), which the panel says to its page
+ * (`sbmlsim-scan-show`). The curves of a zone are drawn at every value, in the colours of the
+ * values on the scale of the page and in a line type per curve.
  *
  * The maps are laid out for the width of the element: as many side by side as have room and the
  * text of the figure at 11 px or more on a phone, and the element reserves the height of its maps
@@ -59,6 +62,7 @@ import {
 import type { FailureKind } from './client'
 import type { ColorScale, MapDeclaration, PanelAxis, SimulateResponse } from './contract'
 import KnobControl from './KnobControl.ce.vue'
+import { iconGutter } from './icons'
 import { drawableKnob, keepControlKeys, knobLabel, ownValue, sameValue } from './knob'
 import {
   NARROW,
@@ -72,7 +76,7 @@ import {
   zoneLabels,
   zoneSpec,
 } from './map'
-import type { MapRun } from './map'
+import type { MapMultiples, MapRun } from './map'
 import {
   DEFAULT_HEADING,
   drawnOverflow,
@@ -110,6 +114,8 @@ const HINT_ROOM = 30
 
 /** The widest a map with its colour bar is drawn in a compact panel, in px. */
 const COMPACT_CELL = 300
+/** The widest a map of the small multiples of a scan is drawn in a compact panel, in px. */
+const MULTIPLE_CELL = 220
 /** The least width of the card of a zone beside the maps of a compact panel, in px. */
 const ZONE_BESIDE = 360
 /** The room between the maps and the card of a zone beside them, in px. */
@@ -163,13 +169,6 @@ const props = defineProps({
    * It still shows its errors.
    */
   compact: { type: Boolean, default: false },
-  /**
-   * The texts of every value of every scan the page declares, none for a page without a scan: the
-   * time row keeps the room of the select of the value the maps show while no scan is on, as wide
-   * as the longest of them, which is as wide as the select is for any scan (the shell of an app
-   * sets it).
-   */
-  scanTexts: { type: Array as PropType<string[]>, default: () => [] },
 })
 
 const host = useHost()
@@ -278,14 +277,6 @@ const scanShown = computed<{ label: string; text: string } | null>(() => {
   return { label: knobLabel(knob), text: scan.labels[index] ?? '' }
 })
 
-/**
- * The texts the select of the value the maps show is as wide as: every value of every scan of the
- * page and of the scan it runs, so the select and the room kept for it are one width.
- */
-const sizerTexts = computed<string[]>(() => [
-  ...new Set([...props.scanTexts, ...(runScan.value?.labels ?? [])]),
-])
-
 /** The rows of the run which are frames of the slider. */
 const frames = computed<number[]>(() => framesOf(run.value?.x ?? []))
 
@@ -322,6 +313,34 @@ const units = computed<(string | null)[]>(
 /** The width the figures are drawn in. */
 const drawnWidth = computed<number>(() => (width.value > 0 ? width.value : DEFAULT_WIDTH))
 
+/** The most values of a scan whose maps a phone draws side by side, two columns of two rows. */
+const NARROW_MULTIPLES = 4
+
+/**
+ * The small multiples of the maps of the scan the panel ran, `null` for none: a scan of two
+ * values or more, but on a phone one of more than `NARROW_MULTIPLES`, which shows one value at a
+ * time (`picksValue`).
+ */
+const multiples = computed<MapMultiples | null>(() => {
+  const scan = runScan.value
+  if (scan === null || scan.values.length < 2 || picksValue.value) {
+    return null
+  }
+  return {
+    runs: scanRuns.value.map((one) => (one === null ? null : { x: one.x, curves: one.curves })),
+    labels: scan.labels,
+  }
+})
+
+/**
+ * Whether a reader picks the value of the scan the maps show, in a segmented control above them:
+ * on a phone, for a scan of more values than its maps are drawn side by side for.
+ */
+const picksValue = computed<boolean>(() => {
+  const scan = runScan.value
+  return scan !== null && narrow.value && scan.values.length > NARROW_MULTIPLES
+})
+
 /** The px the renderer drew the maps and the curves of a zone wider than their box. */
 const mapsOverflow = ref(0)
 const zoneOverflow = ref(0)
@@ -336,7 +355,14 @@ const narrow = computed<boolean>(() => drawnWidth.value < NARROW)
  */
 const mapsWidth = computed<number>(() => {
   const readouts = declaration.value?.readouts.length ?? 2
-  return props.compact ? Math.min(drawnWidth.value, readouts * COMPACT_CELL) : drawnWidth.value
+  if (!props.compact) {
+    return drawnWidth.value
+  }
+  // the small multiples of a scan of a compact panel are a map of `MULTIPLE_CELL` per value, so
+  // a wall of readouts keeps the card of a zone beside them
+  return multiples.value === null
+    ? Math.min(drawnWidth.value, readouts * COMPACT_CELL)
+    : Math.min(drawnWidth.value, multiples.value.runs.length * MULTIPLE_CELL)
 })
 
 /**
@@ -375,6 +401,7 @@ const mapsSpec = computed<Record<string, unknown> | null>(() => {
     width: Math.max(MIN_WIDTH, mapsWidth.value - mapsOverflow.value),
     units: units.value,
     ...markColours(),
+    ...(multiples.value === null ? {} : { multiples: multiples.value }),
   })
 })
 
@@ -417,7 +444,9 @@ const zonesSpec = computed<Record<string, unknown> | null>(() =>
  *
  * @returns the field `scan` of the spec of the zone, none without
  */
-function zoneScan(): { scan?: { runs: (MapRun | null)[]; colors: string[] } } {
+function zoneScan(): {
+  scan?: { runs: (MapRun | null)[]; colors: string[]; labels: string[] }
+} {
   const scan = runScan.value
   if (scan === null || schemeChanges.value < 0) {
     return {}
@@ -430,7 +459,7 @@ function zoneScan(): { scan?: { runs: (MapRun | null)[]; colors: string[] } } {
     return {}
   }
   const runs = scanRuns.value.map((one) => (one === null ? null : { x: one.x, curves: one.curves }))
-  return { scan: { runs, colors } }
+  return { scan: { runs, colors, labels: scan.labels } }
 }
 
 /** The units the run delivers its selections in, by their ids. */
@@ -922,18 +951,13 @@ function showRun(shown: number | undefined): void {
 watch(() => scanned.value?.shown, showRun)
 
 /**
- * Take the pick of the value of the scan the maps show: the maps show it at once, and the panel
- * says it (`SHOW_EVENT`), so the shell of an app shows it on every map and live figure of the
- * page, which give it back in the attribute `scan`.
+ * Take the pick of the value of the scan the maps show on a phone: the maps show it at once, and
+ * the panel says it (`SHOW_EVENT`), so the shell of an app shows it on every map and live figure
+ * of the page, which give it back in the attribute `scan`.
  *
- * @param event the `change` event of the select
+ * @param value the value of the segment a reader pressed
  */
-function pickShown(event: Event): void {
-  const target = event.target
-  if (!(target instanceof HTMLSelectElement)) {
-    return
-  }
-  const value = Number(target.value)
+function pickShown(value: number): void {
   if (!Number.isFinite(value)) {
     return
   }
@@ -1040,6 +1064,7 @@ defineExpose({ activate, freeze, reset, result })
         <KnobControl
           v-for="axis of shownAxes"
           :key="axis.id"
+          :gutter="iconGutter(shownAxes.map((one) => one.icon))"
           :axis="axis"
           :value="ownValue(own, axis.id) ?? axis.default"
           :disabled="declaration === null"
@@ -1068,6 +1093,25 @@ defineExpose({ activate, freeze, reset, result })
           :class="{ waiting: pending && answer !== null }"
           :style="{ minHeight: `${String(mapsSpec?.height ?? 0)}px` }"
         >
+          <!-- the value the maps show where a phone draws one value of a long scan at a time: a
+               segment per value, which says whether it is shown -->
+          <div
+            v-if="picksValue && runScan !== null && scanShown !== null"
+            class="scan-values"
+            role="group"
+            :aria-label="`maps at ${scanShown.label}`"
+          >
+            <button
+              v-for="(value, index) of runScan.values"
+              :key="value"
+              type="button"
+              class="scan-value"
+              :aria-pressed="(runScan.shown ?? runScan.values[0]) === value ? 'true' : 'false'"
+              @click="pickShown(value)"
+            >
+              {{ runScan.labels[index] }}
+            </button>
+          </div>
           <div ref="mapsBox" class="drawn"></div>
         </div>
         <div v-if="declaration !== null" class="time" role="group" aria-label="Time of the maps">
@@ -1102,40 +1146,6 @@ defineExpose({ activate, freeze, reset, result })
             @input="onSlider($event)"
           />
           <output class="now" aria-live="off">{{ timeText }}</output>
-          <!-- the value of the scan the maps show, beside their time: a select of the values of
-               the scan which are on; on a page which declares a scan its room is kept while none
-               is on, so switching a scan on narrows no slider under the pointer of a reader -->
-          <label
-            v-if="scanShown !== null && runScan !== null"
-            class="scan-at"
-            :title="`The maps show ${scanShown.label} ${scanShown.text}; the curves of a zone every value of the scan`"
-          >
-            <span class="scan-at-label">maps at</span>
-            <span class="scan-at-box">
-              <select
-                name="scan-shown"
-                :value="runScan.shown ?? runScan.values[0]"
-                :disabled="runScan.values.length < 2"
-                @change="pickShown($event)"
-              >
-                <option v-for="(value, index) of runScan.values" :key="value" :value="value">
-                  {{ runScan.labels[index] }}
-                </option>
-              </select>
-              <span v-for="(text, index) of sizerTexts" :key="index" class="scan-at-sizer">{{
-                text
-              }}</span>
-            </span>
-          </label>
-          <span v-else-if="props.scanTexts.length > 0" class="scan-at kept" aria-hidden="true">
-            <span class="scan-at-label">maps at</span>
-            <span class="scan-at-box">
-              <select name="scan-kept" tabindex="-1" disabled></select>
-              <span v-for="(text, index) of sizerTexts" :key="index" class="scan-at-sizer">{{
-                text
-              }}</span>
-            </span>
-          </span>
           <label class="speed">
             <span class="speed-label">speed</span>
             <select name="speed" :value="speed" @change="onSpeed($event)">

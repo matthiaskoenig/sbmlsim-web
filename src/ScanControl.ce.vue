@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /*
- * The scan of a page of an app, in its card of settings (`SbmlsimApp.ce.vue`): which knob a
- * reader scans, over which of its values, and the legend of those values.
+ * The legend of the scan of a page of an app, in its card of settings (`SbmlsimApp.ce.vue`): the
+ * knob a reader scans and the values it runs over.
  *
- * A select names the knob which is scanned, `none` for no scan. The values of the scan are its
- * legend: a chip per value, a swatch in the colour every panel of the page draws the value in and
- * the value with its unit, which a click switches off and on again, at least one staying on, so a
- * reader scans the values they want to read against each other. A scan of more values than a
+ * A reader switches a scan on and off with the scan button of the knob itself, beside its control
+ * (`KnobControl.ce.vue`), one knob at a time. The values of the scan which is on are its legend:
+ * the label of the knob with its unit, then a chip per value, a swatch in the colour every panel
+ * of the page draws the value in and the value, which a click switches off and on again, at least
+ * one staying on, so a reader scans the values they want to read against each other. A scan of more values than a
  * legend lists (`SCAN_LEGEND_LIMIT`) is a colour bar instead, the rule of the lines over a
  * dimension of sbmlsim, with the first and the last value under it. A page which shows a map or a
  * live figure, which draw one state at a time, gets a select of the value they show.
@@ -14,8 +15,9 @@
  * Nothing of the card moves when a reader switches a scan on, off or to another knob: the legend
  * is one line under the select, the chips side by side in a row which scrolls sideways where they
  * do not fit, and the legends of every scan of the page are laid out in that one line, each over
- * the others and every one but the one shown hidden. While no scan is on, the line says what a
- * scan does instead of showing chips of values no panel draws, so it is never an empty line. The
+ * the others and every one but the one shown hidden. While no scan is on, the line says how a
+ * scan is switched on instead of showing chips of values no panel draws, so it is never an empty
+ * line. The
  * select of the value a live figure shows is here only for a page of live figures without a map
  * panel, which has no time row of its own to put it in. It holds no state: its owner says what is
  * on and it says what a reader picked.
@@ -36,12 +38,10 @@ import { knobLabel } from './knob'
 import { shareColour } from './plot'
 import { SCAN_LEGEND_LIMIT, scanChipText, scanShares } from './scan'
 import type { ScanChoice } from './scan'
+import ScanIcon from './ScanIcon.ce.vue'
 
-/** The value of the select which is no scan, which no knob id is. */
-const NONE = ''
-
-/** What the line of the legend says while no scan is on. */
-const HINT = 'Scan a knob: a curve per value.'
+/** What the line of the legend says while no scan is on, around the icon of the scan button. */
+const HINT = ['Scan a knob with', 'beside it: a curve per value.'] as const
 
 const props = defineProps({
   /** The scans of the page, in the order the page declares them. */
@@ -62,8 +62,6 @@ const props = defineProps({
 })
 
 const emit = defineEmits<{
-  /** A reader picked the knob to scan, by its id, or no scan (an empty id). */
-  pick: [knob: string]
   /** A reader switched a value of the scan off or on again. */
   toggle: [value: number]
   /** A reader picked the value the maps show. */
@@ -111,18 +109,6 @@ const showable = computed<{ value: number; label: string }[]>(() => {
     .map((value, index) => ({ value, label: scan.labels[index] ?? '' }))
     .filter((one) => isOn(scan, one.value))
 })
-
-/**
- * Say which knob a reader picked.
- *
- * @param event the `change` event of the select
- */
-function pickKnob(event: Event): void {
-  const target = event.target
-  if (target instanceof HTMLSelectElement) {
-    emit('pick', target.value)
-  }
-}
 
 /**
  * Say which value the maps show.
@@ -221,23 +207,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="scan" role="group" aria-label="Scan of the page" part="settings-scan">
-    <label class="scan-pick">
-      <span class="scan-label">scan</span>
-      <select
-        name="scan"
-        class="scan-select"
-        :value="scanning ? props.active : NONE"
-        :disabled="props.disabled"
-        @change="pickKnob($event)"
-      >
-        <option :value="NONE">none</option>
-        <option v-for="one of props.scans" :key="one.knob.id" :value="one.knob.id">
-          {{ knobLabel(one.knob) }}
-        </option>
-      </select>
-    </label>
-    <!-- the value the live figures show, on the line of the select, where a scan which is
-         switched on draws it without a line of its own -->
+    <!-- the value the live figures show, on a line above the legend, where a scan which is
+         switched on draws it -->
     <label v-if="props.maps" v-show="scanning" class="scan-pick scan-shown">
       <span class="scan-label">figures at</span>
       <select
@@ -256,7 +227,9 @@ onBeforeUnmount(() => {
     <!-- the values of every scan in one line, each over the others, and what a scan does while
          none is on, so the line keeps its height and nothing moves when the scan changes -->
     <div ref="valuesBox" class="scan-values">
-      <span v-if="!scanning" class="scan-hint">{{ HINT }}</span>
+      <span v-if="!scanning" class="scan-hint"
+        >{{ HINT[0] }} <ScanIcon class="scan-hint-icon" /> {{ HINT[1] }}</span
+      >
       <div
         v-for="one of props.scans"
         :key="one.knob.id"
@@ -271,6 +244,7 @@ onBeforeUnmount(() => {
         @scroll.passive="measureCut()"
         @focusin="revealChip($event)"
       >
+        <span class="scan-name">{{ knobLabel(one.knob) }}</span>
         <template v-if="one.values.length <= SCAN_LEGEND_LIMIT">
           <button
             v-for="(value, index) of one.values"
@@ -354,13 +328,16 @@ onBeforeUnmount(() => {
   font: inherit;
 }
 
-/* the line of the legend under the select: every scan of the page and the hint in its one cell,
+/* the line of the legend: every scan of the page and the hint in its one cell,
    so the line is as tall as the tallest of them whatever is shown */
 .scan-values {
   display: grid;
   flex: 1 0 100%;
   align-items: center;
   min-width: 0;
+  /* as high as a line of controls of the card, which the select of the knob of the scan gave it
+     before the scan buttons replaced it, so the gaps above and below it are the gap of the card */
+  min-height: 24px;
 }
 
 /* the chips of a scan side by side, a row which scrolls sideways where they do not fit, so they
@@ -399,6 +376,24 @@ onBeforeUnmount(() => {
 .scan-hint {
   grid-area: 1 / 1;
   min-width: 0;
+}
+
+/* the icon of the scan button in the hint, centred on its text; its negative margins keep it out
+   of the height of the line, so the hint is as high as a line of text */
+.scan-hint-icon {
+  width: 14px;
+  height: 14px;
+  margin: -4px 0;
+  vertical-align: middle;
+}
+
+/* the knob of the scan which is on, with its unit, before its values */
+.scan-name {
+  flex: none;
+  /* the row of a scan comes to rest at its start, with the name of the knob, as at a chip */
+  scroll-snap-align: start;
+  color: var(--_fg-soft);
+  white-space: nowrap;
 }
 
 .scan-legend.hidden {

@@ -192,6 +192,7 @@ import type {
 import { interpolate, interpolateBands } from './interpolate'
 import type { DrawnFigure } from './interpolate'
 import KnobControl from './KnobControl.ce.vue'
+import { iconGutter } from './icons'
 import ResetButton from './ResetButton.ce.vue'
 import {
   carries,
@@ -1653,7 +1654,17 @@ const drawnPlot = computed<PlotSpec | null>(() => {
           .filter((run) => overSameTimes(run, answer.x))
           .map((run) => ({ rank: run.rank, label: run.label, values: run.values }))
   const withScan =
-    scan === null ? spec : { ...spec, scan: { shares: scan.shares, labels: scan.labels } }
+    scan === null
+      ? spec
+      : {
+          ...spec,
+          scan: {
+            shares: scan.shares,
+            labels: scan.labels,
+            // a compact card leaves the values to the legend of the scan of its page
+            ...(props.compact ? { named: false } : {}),
+          },
+        }
   const withFrozen = kept.length > 0 ? { ...withScan, frozen: kept } : withScan
   const points = drawnData.value
   const legends = declaredLegends.value
@@ -3657,6 +3668,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
         <KnobControl
           v-for="axis of drawnAxes"
           :key="axis.id"
+          :gutter="iconGutter(drawnAxes.map((one) => one.icon))"
           :axis="axis"
           :value="ownValue(knobValues, axis.id) ?? axis.default"
           :disabled="frozen || declaration === null"

@@ -198,3 +198,50 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(Math.abs(card.y + card.height / 2 - (drawn.y + drawn.height / 2))).toBeLessThan(2)
   })
 }
+
+/** The box of the row of the tabs and of the current tab, in px of the page. */
+async function currentTab(page: Page): Promise<{ row: DOMRect; tab: DOMRect; text: string }> {
+  return page.locator('sbmlsim-app').evaluate((element) => {
+    const row = element.shadowRoot?.querySelector('.nav')
+    const tab = element.shadowRoot?.querySelector('.tab[aria-current=page]')
+    return {
+      row: (row?.getBoundingClientRect() ?? new DOMRect()).toJSON() as DOMRect,
+      tab: (tab?.getBoundingClientRect() ?? new DOMRect()).toJSON() as DOMRect,
+      text: tab?.textContent.trim() ?? '',
+    }
+  })
+}
+
+test.describe('the current tab', () => {
+  for (const width of [320, 360]) {
+    test(`stays in view when the window narrows to ${String(width)} px after it was picked`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto('/demo/app.html')
+      const app = page.locator('sbmlsim-app')
+      await app.getByRole('button', { name: 'Dosing protocol', exact: true }).click()
+      await page.setViewportSize({ width, height: 900 })
+      await expect
+        .poll(async () => {
+          const { row, tab } = await currentTab(page)
+          return tab.left >= row.left - 1 && tab.right <= row.right + 1
+        })
+        .toBe(true)
+      expect((await currentTab(page)).text).toBe('Dosing protocol')
+      // and when it is picked on a phone, by a click and by the keyboard
+      await app.getByRole('button', { name: 'Renal impairment', exact: true }).click()
+      await app.getByRole('button', { name: 'Renal impairment', exact: true }).focus()
+      for (let press = 0; press < 3; press += 1) {
+        await page.keyboard.press('Tab')
+      }
+      await page.keyboard.press('Enter')
+      await expect
+        .poll(async () => {
+          const { row, tab } = await currentTab(page)
+          return tab.left >= row.left - 1 && tab.right <= row.right + 1
+        })
+        .toBe(true)
+    })
+  }
+})

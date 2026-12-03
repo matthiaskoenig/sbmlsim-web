@@ -206,6 +206,7 @@ import type {
   SharedKnob,
 } from './contract'
 import KnobControl from './KnobControl.ce.vue'
+import { iconGutter } from './icons'
 import { cardLevels } from './columns'
 import { tabReveal, tabStep, tabWindow } from './geometry'
 import { titleWords } from './breaks'
@@ -227,7 +228,7 @@ import {
   snapValue,
   validValue,
 } from './knob'
-import { FROZEN_RUNS, frozenDash } from './plot'
+import { FROZEN_RUNS, frozenDash, shareColour } from './plot'
 import {
   placedFigureTag,
   placedLiveTag,
@@ -444,7 +445,8 @@ watch(
  * tab, with room after the last one, `navRoom`), and only the tabs wholly in view are drawn
  * (`navCut`): a
  * title is shown whole or not at all, and never as cut text. The current tab is scrolled into
- * view whenever the page changes, and so is a tab the keyboard moves to.
+ * view whenever the page changes and whenever the row is laid out again, after a resize, and so is
+ * a tab the keyboard moves to.
  */
 const nav = useTemplateRef<HTMLElement>('nav')
 /** Whether tabs lie beyond the start and beyond the end of the row of the tabs. */
@@ -530,6 +532,8 @@ function fitNav(): void {
   // set at once as well, so the end of the row is where it is before the next render
   row.style.setProperty('--_nav-room', `${String(room)}px`)
   navRoom.value = room
+  // a row laid out again, e.g. narrower after a resize, keeps the current tab in view
+  revealTab(undefined, true)
   measureNav()
 }
 
@@ -539,11 +543,14 @@ function navMax(row: HTMLElement): number {
 }
 
 /**
- * Scroll a tab wholly into view, at a stop of the row (`tabReveal`).
+ * Scroll a tab wholly into view, at a stop of the row (`tabReveal`): smoothly where a reader moves
+ * to it and motion is not reduced (the `scroll-behavior` of the row), at once where the row was
+ * laid out again, after a resize, whose smooth scroll would trail the frames of the resize.
  *
  * @param tab the tab, the current one where none is given
+ * @param instant whether the row jumps to the tab rather than scroll to it
  */
-function revealTab(tab?: HTMLElement): void {
+function revealTab(tab?: HTMLElement, instant = false): void {
   const row = nav.value
   const one = tab ?? row?.querySelector<HTMLElement>('.tab[aria-current=page]') ?? null
   if (row === null || one === null || !navScroll.value) {
@@ -552,7 +559,7 @@ function revealTab(tab?: HTMLElement): void {
   const index = [...row.querySelectorAll('.tab')].indexOf(one)
   const left = tabReveal(navTabs(row), index, row.scrollLeft, row.clientWidth, navMax(row))
   if (Math.abs(left - row.scrollLeft) > NAV_EDGE) {
-    row.scrollTo({ left })
+    row.scrollTo(instant ? { left, behavior: 'instant' } : { left })
   }
 }
 
@@ -672,8 +679,48 @@ const pageScans = computed<ScanChoice[]>(() =>
   }),
 )
 
-/** The texts of every value of every scan of the page, which a map panel keeps the room of. */
-const scanTexts = computed<string[]>(() => pageScans.value.flatMap((one) => one.labels))
+/** The ids of the knobs the page may scan, which draw a scan button. */
+const scannable = computed<Set<string>>(() => new Set(pageScans.value.map((one) => one.knob.id)))
+
+/**
+ * Get the marks the slider of a knob draws while the page scans it: the values of the scan which
+ * are on, each in the colour every panel draws it in.
+ *
+ * @param id the id of the knob
+ * @returns the marks, none for a knob which is not scanned
+ */
+function marksOf(id: string): { value: number; colour: string }[] {
+  const scan = activeScan.value
+  if (scan?.knob !== id) {
+    return []
+  }
+  return scan.values.map((value, index) => ({
+    value,
+    colour: shareColour(scan.shares[index] ?? 0),
+  }))
+}
+
+/**
+ * Take a press of the scan button of a knob, in the card or in a region of the drawing: the scan
+ * of the knob on, off where it is on, and the scan of another knob off, one scan at a time.
+ *
+ * @param id the id of the knob
+ */
+function toggleScan(id: string): void {
+  pickScan(scanKnob.value === id ? '' : id)
+}
+
+/**
+ * Take a press of the scan button of a knob in a region of the drawing.
+ *
+ * @param event the `sbmlsim-figure-scan` of the figure
+ */
+function scanFromFigure(event: Event): void {
+  const knob = (event as CustomEvent<{ knob: string }>).detail.knob
+  if (typeof knob === 'string' && scannable.value.has(knob)) {
+    toggleScan(knob)
+  }
+}
 
 /** The scan a page declares it opens with, empty for none. */
 const declaredScan = computed<string>(() => {
@@ -956,6 +1003,9 @@ const figureOnPage = computed<AppFigure | null>(() => {
   return {
     ...one,
     panels: Object.fromEntries(Object.keys(one.panels).map((key) => [key, opensOf(key)])),
+    // a page of its knobs in the card alone opens none on the drawing, which still prints the
+    // values of its regions, the state the card sets
+    knobs: controls.value === 'knobs' ? {} : one.knobs,
   }
 })
 
@@ -1578,8 +1628,37 @@ const openedByFigure = computed<Set<string>>(
  * no region opens stays in the card.
  */
 const cardKnobs = computed<SharedKnob[]>(() =>
-  sharedKnobs.value.filter((one) => !openedByFigure.value.has(one.knob.id)),
+  figure.value !== null && controls.value === 'figure'
+    ? sharedKnobs.value.filter((one) => !openedByFigure.value.has(one.knob.id))
+    : sharedKnobs.value,
 )
+
+/**
+ * Where the page draws the controls of the knobs of the regions of its drawing (`AppPage.controls`):
+ * `both`, the default and the reading of a page of a service which predates it, the regions and
+ * the card; `figure` the regions alone; `knobs` the card alone.
+ */
+const controls = computed<'both' | 'figure' | 'knobs'>(() => {
+  const given = current.value?.controls
+  return given === 'figure' || given === 'knobs' ? given : 'both'
+})
+
+/**
+ * Whether the page is an explorer: a page of the drawing of its model whose card shows every
+ * knob of the page, beside the drawing where both fit and under it below, see `.stage.explorer`.
+ * A dashboard keeps its band of the drawing and its cards.
+ */
+const explorer = computed<boolean>(
+  () => figure.value !== null && controls.value !== 'figure' && !dashboard.value,
+)
+
+/**
+ * Whether the card of the knobs comes after the drawing: on every page of the figure whose card
+ * holds the knobs of its regions, an explorer and a dashboard alike, so the column of a phone
+ * shows the drawing and the card under it, in the order of the keyboard; the layouts beside the
+ * drawing place the card by their areas whatever its place.
+ */
+const cardAfter = computed<boolean>(() => figure.value !== null && controls.value !== 'figure')
 
 /**
  * Whether the examples of the page are the first line of the card of the settings and not a card
@@ -2605,10 +2684,10 @@ onBeforeUnmount(() => {
       <div
         v-show="!information"
         class="stage"
-        :class="{ figured: figure !== null, dashboard: dashboard, bare: !knobsCard }"
+        :class="{ figured: figure !== null, dashboard: dashboard, bare: !knobsCard, explorer }"
       >
         <div
-          v-if="knobsCard"
+          v-if="knobsCard && !cardAfter"
           class="knobs"
           role="group"
           aria-label="Simulation settings of the page"
@@ -2629,6 +2708,7 @@ onBeforeUnmount(() => {
             <KnobControl
               v-for="(one, position) of cardKnobs"
               :key="one.knob.id"
+              :gutter="iconGutter(cardKnobs.map((shared) => shared.knob.icon))"
               :class="startsOf(position)"
               :axis="one.knob"
               :value="ownValue(shared, one.knob.id) ?? one.knob.default"
@@ -2637,8 +2717,12 @@ onBeforeUnmount(() => {
               :scanned="one.knob.id === activeScan?.knob"
               :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
               :more="scenarioValues(one.knob.id)"
+              :scannable="scannable.has(one.knob.id)"
+              :marks="marksOf(one.knob.id)"
+              ticks
               @input="moveShared(one.knob, $event)"
               @change="moveShared(one.knob, $event)"
+              @scan="toggleScan(one.knob.id)"
             />
             <!-- hidden, so a screen reader hears the text once, as the description of its
                  control, and not again after the controls; aria-describedby reads it -->
@@ -2657,9 +2741,60 @@ onBeforeUnmount(() => {
           :knobs.prop="figureKnobs"
           :settings.prop="sharedValues"
           :scanned.prop="activeScan?.knob ?? ''"
+          :scans.prop="[...scannable]"
+          :marks.prop="activeScan === null ? [] : marksOf(activeScan.knob)"
           @sbmlsim-figure-select="pick"
           @sbmlsim-figure-knob="moveFromFigure"
+          @sbmlsim-figure-scan="scanFromFigure"
         ></component>
+        <!-- the card of a page whose card holds the knobs of the regions, under the drawing in
+             the column of a phone and beside it where both fit, so it comes after the drawing for
+             the keyboard as on the screen -->
+        <div
+          v-if="knobsCard && cardAfter"
+          class="knobs"
+          role="group"
+          aria-label="Simulation settings of the page"
+          @keydown="keepControlKeys($event)"
+        >
+          <!-- the grid of the controls in the card, whose width picks its level -->
+          <div class="knobs-grid control-row" :style="levelStyle">
+            <!-- the examples of the page set the controls below, so they are above them,
+                 in a row of their own -->
+            <ScenarioControl
+              v-if="scenarios.length > 0"
+              :label="SCENARIO_LABEL"
+              :scenarios="scenarios"
+              :shown="scenarioShown"
+              :disabled="switching"
+              @pick="pickScenario($event)"
+            />
+            <KnobControl
+              v-for="(one, position) of cardKnobs"
+              :key="one.knob.id"
+              :gutter="iconGutter(cardKnobs.map((shared) => shared.knob.icon))"
+              :class="startsOf(position)"
+              :axis="one.knob"
+              :value="ownValue(shared, one.knob.id) ?? one.knob.default"
+              :described-by="drivesId(one.knob)"
+              :disabled="switching"
+              :scanned="one.knob.id === activeScan?.knob"
+              :title="one.knob.id === activeScan?.knob ? SCANNED_TITLE : undefined"
+              :more="scenarioValues(one.knob.id)"
+              :scannable="scannable.has(one.knob.id)"
+              :marks="marksOf(one.knob.id)"
+              ticks
+              @input="moveShared(one.knob, $event)"
+              @change="moveShared(one.knob, $event)"
+              @scan="toggleScan(one.knob.id)"
+            />
+            <!-- hidden, so a screen reader hears the text once, as the description of its
+                 control, and not again after the controls; aria-describedby reads it -->
+            <p v-for="one of cardKnobs" :id="drivesId(one.knob)" :key="one.knob.id" hidden>
+              {{ drivesOf(one) }}
+            </p>
+          </div>
+        </div>
         <div
           v-if="settingsShown"
           ref="settingsCard"
@@ -2791,7 +2926,6 @@ onBeforeUnmount(() => {
             :shown="activeScan?.shown ?? null"
             :maps="liveShownSelect"
             :disabled="switching"
-            @pick="pickScan($event)"
             @toggle="toggleScanValue($event)"
             @show="showScanValue($event)"
           />
@@ -2853,7 +2987,6 @@ onBeforeUnmount(() => {
               :heading-level="panelLevel"
               :size="current.size === 'small' ? 'small' : 'regular'"
               :compact.prop="compactCards"
-              :scan-texts.camel.prop="scanTexts"
               :variant="variantOfPanels"
               :values.attr="valuesOf(one)"
               :scan.attr="scanOf(one)"
@@ -4094,6 +4227,15 @@ onBeforeUnmount(() => {
 
   .stage.figured > .grid {
     grid-area: grid;
+  }
+
+  /* an explorer: the card of every knob of the page beside the drawing, above the settings and
+     the panels, so the drawing and the controls which set it are read side by side */
+  .stage.figured.explorer {
+    grid-template-areas:
+      'figure knobs'
+      'figure settings'
+      'figure grid';
   }
 }
 

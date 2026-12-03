@@ -25,7 +25,8 @@
             ],
             "on": false
           }
-        ]
+        ],
+        "controls": "both"
       },
       {
         "id": "dose",
@@ -49,7 +50,8 @@
             ],
             "on": false
           }
-        ]
+        ],
+        "controls": "both"
       },
       {
         "id": "patient",
@@ -109,7 +111,8 @@
             ],
             "on": false
           }
-        ]
+        ],
+        "controls": "both"
       },
       {
         "id": "dosing",
@@ -122,7 +125,8 @@
         "size": "regular",
         "figure": false,
         "shown": [],
-        "scan": []
+        "scan": [],
+        "controls": "both"
       }
     ],
     "variants": [],

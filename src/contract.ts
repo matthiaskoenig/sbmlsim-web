@@ -720,6 +720,13 @@ export interface AppPage {
    * absent, as for a page without a scan, is none.
    */
   scan?: PageScan[]
+  /**
+   * Where a page which shows the figure draws the controls of the knobs of the regions of its
+   * drawing: `both` on the regions and in the card of the knobs beside the drawing, `figure` on
+   * the regions alone, `knobs` in the card alone; absent, as from a service before it, and any
+   * other text is `both`.
+   */
+  controls?: string
 }
 
 /**

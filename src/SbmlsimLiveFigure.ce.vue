@@ -43,6 +43,7 @@ import {
 import type { FailureKind } from './client'
 import type { FigureSpec, LiveDeclaration, LiveSimulateResponse, PanelAxis } from './contract'
 import KnobControl from './KnobControl.ce.vue'
+import { iconGutter } from './icons'
 import { drawableKnob, keepControlKeys, ownValue, sameValue } from './knob'
 import { filledSpec, fittedSpec } from './live'
 import { NARROW } from './map'
@@ -505,6 +506,7 @@ defineExpose({ activate, freeze, reset, result })
         <KnobControl
           v-for="axis of shownAxes"
           :key="axis.id"
+          :gutter="iconGutter(shownAxes.map((one) => one.icon))"
           :axis="axis"
           :value="ownValue(own, axis.id) ?? axis.default"
           :disabled="declaration === null"

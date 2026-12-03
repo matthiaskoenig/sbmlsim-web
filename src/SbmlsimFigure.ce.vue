@@ -69,7 +69,10 @@
  * (`knobs`) and their values (`settings`) and reports a movement of a control as
  * `sbmlsim-figure-knob`, `detail: { knob, value, release }`, so the controls of the region and
  * the ones of the page are one state. The value of a knob a region names (`AppFigure.values`) is
- * printed beside the region, above it, and follows every movement.
+ * printed beside the region, above it, and follows every movement. A knob the page may scan
+ * (`scans`) draws its scan button in the control of the region as in the card of the page, and a
+ * press says `sbmlsim-figure-scan`, `detail: { knob }`, which the page takes as the press of the
+ * button in its card, so the scan is one state as the values are.
  */
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useHost, watch } from 'vue'
 import type { PropType } from 'vue'
@@ -77,6 +80,8 @@ import type { PropType } from 'vue'
 import type { AppFigure, PanelAxis } from './contract'
 import { contentCentre, isPreview, readableScale } from './geometry'
 import KnobControl from './KnobControl.ce.vue'
+import { bindingStyle, readBinding, rotationRate } from './drawing'
+import { iconGutter } from './icons'
 import { keepControlKeys, knobValueText, ownValue } from './knob'
 
 /** The attribute of the drawing which carries the key of an element. */
@@ -128,9 +133,29 @@ const props = defineProps({
    * value beside a region says that it is scanned, since the panels draw every value of the scan.
    */
   scanned: { type: String, default: '' },
+  /** The ids of the knobs the page may scan, whose controls draw a scan button. */
+  scans: { type: Array as PropType<string[]>, default: () => [] },
+  /** The values of the scan which is on with their colours, which its slider marks. */
+  marks: { type: Array as PropType<{ value: number; colour: string }[]>, default: () => [] },
 })
 
 const host = useHost()
+
+/**
+ * Say a press of the scan button of a knob of a region, which the page takes as the press of the
+ * scan button of the knob in its card (`sbmlsim-figure-scan`, `detail: { knob }`).
+ *
+ * @param axis the knob
+ */
+function scanKnob(axis: PanelAxis): void {
+  host?.dispatchEvent(
+    new CustomEvent('sbmlsim-figure-scan', {
+      detail: { knob: axis.id },
+      bubbles: true,
+      composed: true,
+    }),
+  )
+}
 
 /** The wrapper the drawing is inserted into. */
 const drawing = ref<HTMLElement | null>(null)
@@ -546,6 +571,100 @@ function printValues(): void {
     text.textContent = axis.id === props.scanned ? SCANNED : knobValueText(axis, knobValue(axis))
     const parent = found.localName === 'g' ? found : (found.parentNode as Element | null)
     parent?.appendChild(text)
+    keepInside(svg, text)
+  }
+}
+
+/**
+ * Move a value printed beside a region inside the drawing where it is wider than the room the
+ * region leaves it at an edge, e.g. the label of a choice over a region at the left of the
+ * drawing, which would be cut by the edge of the drawing.
+ *
+ * @param svg the drawing
+ * @param text the value, centred on its region
+ */
+function keepInside(svg: SVGSVGElement, text: SVGTextElement): void {
+  const view = svg.viewBox.baseVal as DOMRect | null
+  if (view === null || view.width <= 0 || typeof text.getBBox !== 'function') {
+    return
+  }
+  let box: DOMRect
+  try {
+    box = text.getBBox()
+  } catch {
+    return
+  }
+  // the glyphs of a bold text reach a little beyond its box of advances, so it keeps a margin of
+  // a quarter of its size from the edge
+  const margin = (Number.parseFloat(text.getAttribute('font-size') ?? '') || 11) / 4
+  const left = view.x + margin - box.x
+  const right = box.x + box.width - (view.x + view.width - margin)
+  const shift = left > 0 ? left : right > 0 ? -right : 0
+  if (shift !== 0) {
+    text.setAttribute('x', String(Number(text.getAttribute('x')) + shift))
+  }
+}
+
+/** The rotations of the elements of the drawing which turn with a knob, by their element. */
+const rotations = new Map<Element, Animation>()
+
+/** Whether the reader asks for reduced motion, which stops every rotation of the drawing. */
+const reducedMotion =
+  typeof matchMedia === 'undefined' ? null : matchMedia('(prefers-reduced-motion: reduce)')
+
+/**
+ * Apply the bindings of the drawing to the knobs of the page (`drawing.ts`): every bound element
+ * takes the style of the value of its knob, the value the controls of the page show, and a
+ * rotation turns at the rate of it, smoothly from one rate to the next (`updatePlaybackRate`), and
+ * not at all where the reader asks for reduced motion. A binding of a knob the page does not have
+ * or which cannot be read sets nothing.
+ */
+function applyBindings(): void {
+  const root = drawing.value
+  if (root === null) {
+    return
+  }
+  const seen = new Set<Element>()
+  for (const element of root.querySelectorAll<SVGElement>('[data-bind]')) {
+    const binding = readBinding(element)
+    if (binding === null) {
+      continue
+    }
+    const axis = knobById.value.get(binding.knob) ?? null
+    const value = axis === null ? Number.NaN : knobValue(axis)
+    for (const [name, property] of Object.entries(bindingStyle(binding, axis, value))) {
+      if (property === '') {
+        element.style.removeProperty(name)
+      } else {
+        element.style.setProperty(name, property)
+      }
+    }
+    if (binding.effect !== 'data-bind-speed' || typeof element.animate !== 'function') {
+      continue
+    }
+    seen.add(element)
+    const rate = axis === null || reducedMotion?.matches === true ? 0 : rotationRate(binding, value)
+    let turning = rotations.get(element)
+    if (turning === undefined) {
+      turning = element.animate([{ transform: 'rotate(0turn)' }, { transform: 'rotate(1turn)' }], {
+        duration: 1000,
+        iterations: Infinity,
+      })
+      rotations.set(element, turning)
+    }
+    if (rate > 0) {
+      turning.updatePlaybackRate(rate)
+      turning.play()
+    } else {
+      turning.pause()
+    }
+  }
+  // the rotations of elements a drawing which was replaced had
+  for (const [element, turning] of rotations) {
+    if (!seen.has(element)) {
+      turning.cancel()
+      rotations.delete(element)
+    }
   }
 }
 
@@ -928,12 +1047,21 @@ watch(
   () => {
     decorate()
     printValues()
+    applyBindings()
   },
   { flush: 'post' },
 )
 
-// the values beside the regions follow every movement of a knob
-watch(() => [props.settings, props.scanned] as const, printValues, { flush: 'post' })
+// the values beside the regions and the elements bound to the knobs follow every movement of a
+// knob
+watch(
+  () => [props.settings, props.scanned] as const,
+  () => {
+    printValues()
+    applyBindings()
+  },
+  { flush: 'post' },
+)
 
 // a figure taken away or replaced closes the knobs of a region
 watch(
@@ -994,11 +1122,18 @@ watch(() => props.figure, measure, { flush: 'post' })
 onMounted(() => {
   decorate()
   printValues()
+  applyBindings()
+  reducedMotion?.addEventListener('change', applyBindings)
   measure()
   document.addEventListener('pointerdown', outside, true)
 })
 
 onBeforeUnmount(() => {
+  reducedMotion?.removeEventListener('change', applyBindings)
+  for (const turning of rotations.values()) {
+    turning.cancel()
+  }
+  rotations.clear()
   resized?.disconnect()
   document.removeEventListener('pointerdown', outside, true)
 })
@@ -1116,11 +1251,15 @@ onBeforeUnmount(() => {
         <KnobControl
           v-for="axis of openKnobs"
           :key="axis.id"
+          :gutter="iconGutter(openKnobs.map((one) => one.icon))"
           :axis="axis"
           :value="knobValue(axis)"
           :scanned="axis.id === props.scanned"
+          :scannable="props.scans.includes(axis.id)"
+          :marks="axis.id === props.scanned ? props.marks : []"
           @input="moveKnob(axis, $event, false)"
           @change="moveKnob(axis, $event, true)"
+          @scan="scanKnob(axis)"
         />
       </div>
       <button
@@ -1167,11 +1306,15 @@ onBeforeUnmount(() => {
         <KnobControl
           v-for="axis of openKnobs"
           :key="axis.id"
+          :gutter="iconGutter(openKnobs.map((one) => one.icon))"
           :axis="axis"
           :value="knobValue(axis)"
           :scanned="axis.id === props.scanned"
+          :scannable="props.scans.includes(axis.id)"
+          :marks="axis.id === props.scanned ? props.marks : []"
           @input="moveKnob(axis, $event, false)"
           @change="moveKnob(axis, $event, true)"
+          @scan="scanKnob(axis)"
         />
       </div>
     </dialog>

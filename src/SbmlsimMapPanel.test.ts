@@ -270,8 +270,10 @@ async function slide(element: HTMLElement, frame: number): Promise<void> {
 }
 
 /** Click a polygon of a map. */
-async function clickZone(element: HTMLElement, zone: string): Promise<void> {
-  const polygon = root(element).querySelector(`[data-element="o2-map"] [data-polygon="${zone}"]`)
+async function clickZone(element: HTMLElement, zone: string, map = 'o2'): Promise<void> {
+  const polygon = root(element).querySelector(
+    `[data-element="${map}-map"] [data-polygon="${zone}"]`,
+  )
   if (polygon === null) {
     throw new Error(`no polygon ${zone}`)
   }
@@ -577,111 +579,122 @@ describe('a map of a scan of the page', () => {
     shown: 2,
   })
 
-  it('runs every value, shows the one the scan names and draws the zone at every value', async () => {
+  /** A scan of the flow over five values, more than a phone draws side by side. */
+  const LONG = JSON.stringify({
+    knob: 'flow',
+    values: [0.5, 1, 1.25, 1.5, 2],
+    shares: [0, 0.25, 0.5, 0.75, 1],
+    labels: ['0.5 ml/min', '1 ml/min', '1.25 ml/min', '1.5 ml/min', '2 ml/min'],
+    shown: 1.5,
+  })
+
+  /** Lay the figure of a map panel out as wide as given. */
+  function laidOut(width: number): void {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return new DOMRect(0, 0, this.classList.contains('figure') ? width : 0, 0)
+    })
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  /** The values of the oxygen of every zone at every time of a flow. */
+  function oxygen(flow: number): number[] {
+    return (
+      MAP.readouts[0]?.targets.flatMap((_, k) => TIMES.map((row) => valueOf(k, row, flow) ?? 0)) ??
+      []
+    )
+  }
+
+  it('draws a map of every value, on one scale of the readout over every value, and the zone at every value', async () => {
     const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
     // one request of a grid of the values of the scan, every other knob at its value
     expect(simulations).toEqual([{ values: { o2_in: 0.2 }, grid: { flow: [0.5, 2] } }])
-    // the maps show the second value, on a scale over the runs of both
-    const values = (flow: number): number[] =>
-      MAP.readouts[0]?.targets.flatMap((_, k) => TIMES.map((row) => valueOf(k, row, flow) ?? 0)) ??
-      []
-    const all = [...values(0.5), ...values(2)]
-    expect(fills(element, 'o2')).toEqual(
-      expectedFills('o2', 10, 2, Math.min(...all), Math.max(...all)),
-    )
-    // the select of the value the maps show, beside their time
-    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
-    expect(shown?.value).toBe('2')
-    expect([...(shown?.options ?? [])].map((one) => one.textContent.trim())).toEqual([
-      '0.5 ml/min',
-      '2 ml/min',
-    ])
-    await clickZone(element, 'z3')
+    // a map per value, each of the run of its value, on a scale over the runs of both
+    const all = [...oxygen(0.5), ...oxygen(2)]
+    const [low, high] = [Math.min(...all), Math.max(...all)]
+    expect(fills(element, 'o2-0')).toEqual(expectedFills('o2', 10, 0.5, low, high))
+    expect(fills(element, 'o2-1')).toEqual(expectedFills('o2', 10, 2, low, high))
+    expect(fills(element, 'o2')).toEqual([])
+    // the maps are titled with their values, and no select picks one
+    const text = root(element).querySelector('.maps svg')?.textContent ?? ''
+    expect(text).toContain('0.5 ml/min')
+    expect(text).toContain('2 ml/min')
+    expect(root(element).querySelector('.scan-at')).toBeNull()
+    expect(root(element).querySelector('.scan-values')).toBeNull()
+    await clickZone(element, 'z3', 'o2-1')
     const zone = root(element).querySelector('.zone-plot')
     for (const index of [0, 1]) {
       expect(zone?.querySelector(`[data-element="zone-[O2_z3]-${String(index)}"]`)).not.toBeNull()
     }
-    // another value shown is no run, the runs of the scan hold it
+    // the legend of the zone names the values with their units
+    expect(zone?.textContent).toContain('0.5 ml/min')
+    // another value shown is no run, and the multiples stay
     element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
     await settled()
     expect(simulations).toHaveLength(1)
-    expect(shown?.value).toBe('0.5')
+    expect(fills(element, 'o2-1')).toEqual(expectedFills('o2', 10, 2, low, high))
+  })
+
+  it('draws the maps of a phone side by side, two columns of up to four values', async () => {
+    laidOut(360)
+    const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
+    expect(fills(element, 'o2-0')).toHaveLength(MAP.geometry.ids.length)
+    expect(fills(element, 'o2-1')).toHaveLength(MAP.geometry.ids.length)
+    expect(root(element).querySelector('.scan-values')).toBeNull()
+  })
+
+  it('shows one value of a long scan on a phone, picked in a segmented control, and says it to its page', async () => {
+    laidOut(360)
+    const element = await part(MAP_TAG, 'lobule', undefined, { scan: LONG })
+    const said: unknown[] = []
+    element.addEventListener('sbmlsim-scan-show', (event) => {
+      said.push((event as CustomEvent<{ value: number }>).detail.value)
+    })
+    expect(fills(element, 'o2-0')).toEqual([])
+    const before = fills(element, 'o2')
+    expect(before).toHaveLength(MAP.geometry.ids.length)
+    const group = root(element).querySelector('.scan-values')
+    expect(group?.getAttribute('role')).toBe('group')
+    expect(group?.getAttribute('aria-label')).toBe('maps at perfusate flow [ml/min]')
+    const segments = [...(group?.querySelectorAll<HTMLButtonElement>('button') ?? [])]
+    expect(segments.map((one) => one.textContent.trim())).toEqual(
+      (JSON.parse(LONG) as { labels: string[] }).labels,
+    )
+    expect(segments.map((one) => one.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'false',
+      'false',
+      'true',
+      'false',
+    ])
+    segments[0]?.click()
+    await settled()
+    expect(said).toEqual([0.5])
+    expect(segments[0]?.getAttribute('aria-pressed')).toBe('true')
+    expect(fills(element, 'o2')).not.toEqual(before)
+    // from the runs it has
+    expect(simulations).toHaveLength(1)
   })
 
   it('keeps the value a reader picked while a run of the same scan was on its way', async () => {
-    const element = await part(MAP_TAG, 'lobule', '{"o2_in":0.2}', { scan: SCAN })
-    // another state of the host starts a run of the same scan, which is held
-    holding = true
-    element.setAttribute('values', '{"o2_in":0.3}')
-    await settled()
-    expect(held).toHaveLength(1)
-    // the reader picks the first value meanwhile, which the page gives back in `scan`
-    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
-    if (shown === null) {
-      throw new Error('no select of the value shown')
-    }
-    shown.value = '0.5'
-    shown.dispatchEvent(new Event('change', { bubbles: true }))
-    element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
-    await settled()
-    // the run of the state before the pick arrives: the maps keep the value the reader picked
-    held.shift()?.resolve()
-    await settled()
-    expect(root(element).querySelector<HTMLSelectElement>('.scan-at select')?.value).toBe('0.5')
-  })
-
-  it('keeps a pick the page does not give back over a run of the same scan', async () => {
-    const element = await part(MAP_TAG, 'lobule', '{"o2_in":0.2}', { scan: SCAN })
+    laidOut(360)
+    const element = await part(MAP_TAG, 'lobule', '{"o2_in":0.2}', { scan: LONG })
     holding = true
     element.setAttribute('values', '{"o2_in":0.3}')
     await settled()
     expect(held).toHaveLength(1)
     // a pick on the maps alone, which no page gives back in `scan`
-    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
-    if (shown === null) {
-      throw new Error('no select of the value shown')
-    }
-    shown.value = '0.5'
-    shown.dispatchEvent(new Event('change', { bubbles: true }))
+    root(element).querySelector<HTMLButtonElement>('.scan-value')?.click()
     await settled()
     held.shift()?.resolve()
     await settled()
-    expect(root(element).querySelector<HTMLSelectElement>('.scan-at select')?.value).toBe('0.5')
-  })
-
-  it('keeps the room of the select of a scan while none is on, on a page which declares one', async () => {
-    const plain = await part(MAP_TAG, 'lobule')
-    expect(root(plain).querySelector('.scan-at')).toBeNull()
-    const element = await part(MAP_TAG, 'lobule')
-    ;(element as unknown as { scanTexts: string[] }).scanTexts = ['0.5 ml/min', '2 ml/min']
-    await settled()
-    const kept = root(element).querySelector('.scan-at.kept')
-    expect(kept?.getAttribute('aria-hidden')).toBe('true')
-    expect(kept?.querySelector('select')?.disabled).toBe(true)
-    // as wide as the longest text of a value of a scan of the page, laid out unseen under it
     expect(
-      [...(kept?.querySelectorAll('.scan-at-sizer') ?? [])].map((one) => one.textContent),
-    ).toEqual(['0.5 ml/min', '2 ml/min'])
-  })
-
-  it('shows the value a reader picks beside the time at once, and says it to its page', async () => {
-    const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
-    const said: unknown[] = []
-    element.addEventListener('sbmlsim-scan-show', (event) => {
-      said.push((event as CustomEvent<{ value: number }>).detail.value)
-    })
-    const before = fills(element, 'o2')
-    const shown = root(element).querySelector<HTMLSelectElement>('.scan-at select')
-    if (shown === null) {
-      throw new Error('no select of the value the maps show')
-    }
-    shown.value = '0.5'
-    shown.dispatchEvent(new Event('change'))
-    await settled()
-    expect(said).toEqual([0.5])
-    expect(fills(element, 'o2')).not.toEqual(before)
-    // from the runs it has
-    expect(simulations).toHaveLength(1)
+      root(element).querySelector<HTMLButtonElement>('.scan-value')?.getAttribute('aria-pressed'),
+    ).toBe('true')
   })
 })
 

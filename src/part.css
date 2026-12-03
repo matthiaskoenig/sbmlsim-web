@@ -237,8 +237,7 @@
   font-size: var(--_font-size-small);
 }
 
-.speed select,
-.scan-at select {
+.speed select {
   height: var(--_control-height);
   border: 1px solid var(--_line);
   border-radius: 6px;
@@ -259,48 +258,39 @@
   order: 3;
 }
 
-/* the value of the scan of the page the maps show, beside their time: a select labelled as the
-   speed is, or the text of a scan of one value */
-.scan-at {
-  display: inline-flex;
-  flex: none;
-  gap: 5px;
-  align-items: center;
-  min-width: 0;
-  color: var(--_fg-soft);
-  font-size: var(--_font-size-small);
-  white-space: nowrap;
+/* the value of a long scan of the page the maps of a phone show: a segmented control above the
+   maps, a segment per value which wraps onto a second line where the values do not fit one, each
+   segment a target of 24 px and the pressed one in the colour of the accent */
+.scan-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
 }
 
-/* the select has one width whatever its values say, so its room is the room it keeps */
-/* the select is as wide as the longest text of a value of a scan of the page, the widest of the
-   texts laid out under it unseen, so its room is the room it keeps for any scan */
-.scan-at-box {
-  display: inline-grid;
-}
-
-.scan-at-box > * {
-  grid-area: 1 / 1;
-}
-
-.scan-at-box select {
-  width: 100%;
-  min-width: 0;
-}
-
-.scan-at-sizer {
+.scan-value {
   box-sizing: border-box;
-  height: 0;
-  overflow: hidden;
-  padding: 0 28px 0 8px;
-  font-size: var(--_font-size);
-  white-space: nowrap;
-  visibility: hidden;
+  min-height: 24px;
+  padding: 2px 8px;
+  border: 1px solid var(--_line);
+  border-radius: 6px;
+  background: var(--_bg);
+  color: var(--_fg);
+  font: inherit;
+  font-size: var(--_font-size-small);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
 }
 
-/* the room of the select of a page which declares a scan, while none is on */
-.scan-at.kept {
-  visibility: hidden;
+.scan-value[aria-pressed='true'] {
+  border-color: var(--_accent);
+  background: var(--_accent);
+  color: var(--_bg);
+}
+
+.scan-value:focus-visible {
+  outline: 2px solid var(--_accent);
+  outline-offset: 1px;
 }
 
 .narrow .now {
