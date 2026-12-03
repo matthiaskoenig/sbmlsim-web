@@ -32,11 +32,10 @@ env:
   # here, in the pull request which moves the pin to that head. The pin moves to
   # the head of develop with every release of this library as well. GitHub turns
   # the schedule of a repository off after 60 days without a commit, and says so.
-  # The pin is the commit of sbmlsim on develop which vendors this library at 0.14.0, after the
-  # explorer pages (`AppPage.controls`, the bindings of a drawing and the demo
-  # `examples.panels.explorer`, which `e2e/explorer.spec.ts` serves). It moves to the commit of the
-  # next release of sbmlsim.
-  SBMLSIM_REF: 'e06930f3f271d803fbe0bd38a6fb173e2fa47824'
+  # The pin is the commit of the release 0.69.1 of sbmlsim, which vendors this library at 0.14.1
+  # (the explorer pages, the bindings of a drawing and the demo `examples.panels.explorer`, which
+  # `e2e/explorer.spec.ts` serves). It moves to the commit of the next release of sbmlsim.
+  SBMLSIM_REF: 'c008956b30940d837d98a80875be848b906fb041'
 
 jobs:
   build:
