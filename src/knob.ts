@@ -584,3 +584,110 @@ export function drivesText(titles: string[], onPage: number): string {
   const others = titles.filter((one) => !named.includes(one.trim())).length
   return `Sets ${named.join(', ')} and ${String(others)} other ${others === 1 ? 'plot' : 'plots'}`
 }
+
+/**
+ * The least distance between the ticks of two stops under a slider, in px, which draws its stops
+ * as ticks: a tick is a target of a pointer as wide (WCAG 2.5.8), so every stop is reached with a
+ * click or a tap on its own tick. Stops closer than this are named by the select of the stops.
+ */
+export const TICK_TARGET = 24
+
+/**
+ * The text of the tick of a stop under a slider: the label of the stop, but its number alone where
+ * the label is the number and the unit of the knob, which the label of the knob names once, so a
+ * tick of `1 ml/min/g` reads `1` and a stop named in words keeps its words.
+ *
+ * @param axis the knob
+ * @param stop the stop
+ * @returns the text of its tick
+ */
+export function tickText(axis: PanelAxis, stop: PanelChoice): string {
+  const label = stop.label.replace(/\u00a0/g, ' ').trim()
+  const unit = (axis.unit ?? '').trim()
+  if (unit === '' || NO_UNITS.has(unit) || !label.endsWith(` ${unit}`)) {
+    return stop.label
+  }
+  const number = label.slice(0, -unit.length - 1).trim()
+  return number !== '' && sameValue(Number(number), stop.value) ? number : stop.label
+}
+
+/**
+ * Get the centre of the thumb of a slider at some shares of its track, in px from the start of
+ * the track: the thumb travels from half a thumb inside one end to as far inside the other.
+ *
+ * @param shares the shares of the track, from 0 at the minimum to 1 at the maximum
+ * @param track the width of the track, in px
+ * @param thumb the width of the thumb, in px
+ * @returns the centre of the thumb at every share
+ */
+export function thumbCentres(shares: number[], track: number, thumb: number): number[] {
+  const travel = Math.max(0, track - thumb)
+  return shares.map((share) => thumb / 2 + travel * Math.min(1, Math.max(0, share)))
+}
+
+/**
+ * Get whether the stops of a slider are drawn as ticks under it rather than named by a select:
+ * where every two ticks are at least `TICK_TARGET` apart, so each is a target of its own.
+ *
+ * @param centres the centre of the tick of every stop, in px (`thumbCentres`)
+ * @returns whether the stops are ticks
+ */
+export function ticksFit(centres: number[]): boolean {
+  const sorted = [...centres].sort((a, b) => a - b)
+  return sorted.every((one, index) => index === 0 || one - (sorted[index - 1] ?? 0) >= TICK_TARGET)
+}
+
+/**
+ * Get the ticks whose labels are drawn, where not every label fits beside the others: the first
+ * and the last stop first, then the stop farthest from every stop taken so far, and so on, a
+ * label drawn where it keeps a gap of `gap` px to every label drawn before, so the labels spread
+ * evenly over the slider whatever its width; a tick whose label is left out keeps its tick.
+ *
+ * @param centres the centre of the tick of every stop, in px
+ * @param boxes the start and the end of the label of every stop as it is laid out, in px
+ * @param gap the least gap between two labels, in px
+ * @returns the indices of the stops whose labels are drawn
+ */
+export function thinnedLabels(centres: number[], boxes: [number, number][], gap = 4): Set<number> {
+  const count = Math.min(centres.length, boxes.length)
+  const kept = new Set<number>()
+  const tried = new Set<number>()
+  const overlaps = (index: number): boolean => {
+    const [start, end] = boxes[index] ?? [0, 0]
+    return [...kept].some((other) => {
+      const [low, high] = boxes[other] ?? [0, 0]
+      return start < high + gap && end + gap > low
+    })
+  }
+  const order = [...Array(count).keys()].sort((a, b) => (centres[a] ?? 0) - (centres[b] ?? 0))
+  const queue = order.length > 1 ? [order[0], order[order.length - 1]] : order.slice(0, 1)
+  for (const index of queue) {
+    if (index !== undefined && !tried.has(index)) {
+      tried.add(index)
+      if (!overlaps(index)) {
+        kept.add(index)
+      }
+    }
+  }
+  while (tried.size < count) {
+    let best = -1
+    let far = -1
+    for (const index of order) {
+      if (tried.has(index)) {
+        continue
+      }
+      const near = Math.min(
+        ...[...tried].map((other) => Math.abs((centres[index] ?? 0) - (centres[other] ?? 0))),
+      )
+      if (near > far) {
+        far = near
+        best = index
+      }
+    }
+    tried.add(best)
+    if (!overlaps(best)) {
+      kept.add(best)
+    }
+  }
+  return kept
+}

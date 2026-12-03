@@ -6,9 +6,12 @@ import {
   MAX_FPS,
   PLAY_SECONDS,
   barLabel,
+  fittedTitle,
   frameAt,
   framesOf,
   mapSpec,
+  multipleLayout,
+  multipleWidth,
   playStep,
   scaleOf,
   valuesAt,
@@ -286,5 +289,59 @@ describe('a map of a scan of the page', () => {
     expect(of(300, true)).toBe('bottom')
     expect(of(640, true)).toBe('inside')
     expect(of(300, false)).toBe('inside')
+  })
+})
+
+describe('the small multiples of a scan', () => {
+  it('take two columns on a phone, more where every map keeps its least width', () => {
+    expect(multipleLayout(340, 4)).toEqual({ columns: 2, centred: false })
+    // three values on a phone: two columns and the third map centred under them
+    expect(multipleLayout(340, 3)).toEqual({ columns: 2, centred: true })
+    // three values on a wide screen are one row
+    expect(multipleLayout(1000, 3)).toEqual({ columns: 3, centred: false })
+    expect(multipleLayout(1000, 5)).toEqual({ columns: 5, centred: false })
+    expect(multipleLayout(600, 5)).toEqual({ columns: 4, centred: true })
+    expect(multipleWidth(340, 2)).toBe(140)
+  })
+
+  it('draw every map as wide as its cell, a centred last row and one bar of a readout under them', () => {
+    const run = { x: [0], curves: {} }
+    const spec = mapSpec({
+      declaration: MAP,
+      run,
+      scales: MAP.readouts.map(() => scaleOf(readout(), null)),
+      row: 0,
+      selected: null,
+      width: 340,
+      units: MAP.readouts.map(() => 'mM'),
+      multiples: {
+        runs: [run, run, run],
+        labels: ['1 ml/min', '2 ml/min', '3 ml/min'],
+        titles: ['1', '2', '3'],
+        title: 'flow [ml/min]',
+      },
+    }) as { title: string; plots: Record<string, unknown>[]; grid: { columns: number } }
+    expect(spec.title).toBe('flow [ml/min]')
+    expect(spec.grid.columns).toBe(4)
+    const maps = spec.plots.filter((one) =>
+      String(one.id).startsWith(`map-${MAP.readouts[0]?.id ?? ''}-`),
+    )
+    expect(maps.map((one) => [one.column, one.column_span, one.title])).toEqual([
+      [0, 2, '1'],
+      [2, 2, '2'],
+      [1, 2, '3'],
+    ])
+    // no bar right of a map, one bar of every readout under its maps
+    expect(spec.plots.filter((one) => 'colorbar' in one)).toEqual([])
+    const bars = spec.plots.filter((one) => String(one.id).startsWith('bar-'))
+    expect(bars).toHaveLength(MAP.readouts.length)
+    expect(bars[0]).toMatchObject({ column: 0, column_span: 4, x: { label: 'oxygen [mM]' } })
+  })
+
+  it('shorten a title which is wider than its map with an ellipsis', () => {
+    expect(fittedTitle('2', 100, 13)).toBe('2')
+    const cut = fittedTitle('medium change at 40 and 80 min', 100, 13)
+    expect(cut.endsWith('…')).toBe(true)
+    expect(Array.from(cut).length * 13 * 0.6).toBeLessThanOrEqual(100)
   })
 })

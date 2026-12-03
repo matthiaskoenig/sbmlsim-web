@@ -619,10 +619,18 @@ describe('a map of a scan of the page', () => {
     expect(fills(element, 'o2-0')).toEqual(expectedFills('o2', 10, 0.5, low, high))
     expect(fills(element, 'o2-1')).toEqual(expectedFills('o2', 10, 2, low, high))
     expect(fills(element, 'o2')).toEqual([])
-    // the maps are titled with their values, and no select picks one
-    const text = root(element).querySelector('.maps svg')?.textContent ?? ''
-    expect(text).toContain('0.5 ml/min')
-    expect(text).toContain('2 ml/min')
+    // the figure is titled with the knob and its unit and the maps with their values alone, and
+    // no select picks one
+    const svg = root(element).querySelector('.maps svg')
+    const texts = [...(svg?.querySelectorAll('text') ?? [])].map((one) => one.textContent.trim())
+    expect(texts).toContain('perfusate flow [ml/min]')
+    expect(texts).toContain('0.5')
+    expect(texts).toContain('2')
+    expect(texts).not.toContain('0.5 ml/min')
+    // one colour bar of every readout, a strip under its maps, and no bar right of a map
+    expect(svg?.querySelector('[data-element="o2-bar"]')).not.toBeNull()
+    expect(svg?.querySelector('[data-element="atp-bar"]')).not.toBeNull()
+    expect(svg?.querySelectorAll('.sbmlsim-colorbar')).toHaveLength(0)
     expect(root(element).querySelector('.scan-at')).toBeNull()
     expect(root(element).querySelector('.scan-values')).toBeNull()
     await clickZone(element, 'z3', 'o2-1')

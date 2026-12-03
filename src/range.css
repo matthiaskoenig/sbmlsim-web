@@ -1,0 +1,106 @@
+/*
+ * A slider (`input[type='range']`) drawn alike in every browser: a track of 6px with the part
+ * before the thumb in the accent and a round thumb of `--_thumb` in the accent.
+ *
+ * The thumb of a native slider is as wide as its browser makes it, 16px in Chrome, Edge and
+ * Firefox and 19px or more in Safari and WebKit, and a page cannot read it. A mark of a scan and a
+ * tick of a stop are placed on the travel of the thumb, from half a thumb inside one end of the
+ * track to half a thumb inside the other, so the thumb is drawn here at the size the marks are
+ * placed for, the one token `--_thumb`, which every slider and every row of marks reads.
+ *
+ * The share of the track before the thumb is `--_share`, from 0 at the minimum to 1 at the
+ * maximum, which the element of the slider sets; Firefox draws it as its progress.
+ */
+:host {
+  --_thumb: 16px;
+}
+
+input[type='range'] {
+  --_track: color-mix(in oklab, var(--_fg) 16%, var(--_bg-card));
+  --_filled: var(--_accent);
+  --_knob: var(--_accent);
+  --_fill: calc(var(--_thumb) / 2 + (100% - var(--_thumb)) * var(--_share, 0));
+
+  box-sizing: border-box;
+  height: var(--_thumb);
+  padding: 0;
+  background: transparent;
+  cursor: pointer;
+  appearance: none;
+}
+
+input[type='range']:disabled {
+  --_filled: color-mix(in oklab, var(--_fg-soft) 55%, var(--_bg-card));
+  --_knob: color-mix(in oklab, var(--_fg-soft) 70%, var(--_bg-card));
+
+  cursor: default;
+}
+
+input[type='range']::-webkit-slider-runnable-track {
+  box-sizing: border-box;
+  height: 6px;
+  border-radius: 3px;
+  background: linear-gradient(
+    to right,
+    var(--_filled) 0 var(--_fill),
+    var(--_track) var(--_fill) 100%
+  );
+}
+
+input[type='range']::-webkit-slider-thumb {
+  box-sizing: border-box;
+  width: var(--_thumb);
+  height: var(--_thumb);
+  margin-top: calc((6px - var(--_thumb)) / 2);
+  border: 0;
+  border-radius: 50%;
+  background: var(--_knob);
+  appearance: none;
+}
+
+input[type='range']::-moz-range-track {
+  box-sizing: border-box;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--_track);
+}
+
+input[type='range']::-moz-range-progress {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--_filled);
+}
+
+input[type='range']::-moz-range-thumb {
+  box-sizing: border-box;
+  width: var(--_thumb);
+  height: var(--_thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--_knob);
+}
+
+input[type='range']:focus-visible {
+  outline: none;
+}
+
+input[type='range']:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 2px var(--_bg-card),
+    0 0 0 4px var(--_accent);
+}
+
+input[type='range']:focus-visible::-moz-range-thumb {
+  box-shadow:
+    0 0 0 2px var(--_bg-card),
+    0 0 0 4px var(--_accent);
+}
+
+/* the colours of the system where it forces its own */
+@media (forced-colors: active) {
+  input[type='range'] {
+    --_track: GrayText;
+    --_filled: Highlight;
+    --_knob: CanvasText;
+  }
+}

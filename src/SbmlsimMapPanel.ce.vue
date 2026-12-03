@@ -25,14 +25,16 @@
  *
  * A scan of the page (the attribute `scan`, `scan.ts`) over a knob the map declares runs the map
  * as one grid of the values of the scan, a run of one state per value. The maps are small
- * multiples of it: one map of every readout per value, titled with the value and its unit, on one
- * colour scale per readout over the runs of every value and with one colour bar per readout, right
- * of the last map of its first row, so a colour is one value of a readout in every map. Where the
- * panel is laid out for a phone a readout takes two columns of maps, up to four values; a scan of
- * more values shows one value at a time there, picked in a segmented control above the maps, the
- * one the scan names (`shown`, the first value without), which the panel says to its page
- * (`sbmlsim-scan-show`). The curves of a zone are drawn at every value, in the colours of the
- * values on the scale of the page and in a line type per curve.
+ * multiples of it, titled with the knob of the scan and its unit once: one map of every readout
+ * per value, titled with the value alone (its name where it has one, cut with `…` where it is
+ * wider than its map), on one colour scale per readout over the runs of every value and with one
+ * colour bar per readout under its maps, so a colour is one value of a readout in every map and
+ * every map takes the whole width of its cell. Where the panel is laid out for a phone a readout
+ * takes two columns of maps, up to four values, a last row of fewer maps centred under the
+ * others; a scan of more values shows one value at a time there, picked in a segmented control
+ * above the maps, the one the scan names (`shown`, the first value without), which the panel says
+ * to its page (`sbmlsim-scan-show`). The curves of a zone are drawn at every value, in the colours
+ * of the values on the scale of the page and in a line type per curve.
  *
  * The maps are laid out for the width of the element: as many side by side as have room and the
  * text of the figure at 11 px or more on a phone, and the element reserves the height of its maps
@@ -89,7 +91,7 @@ import {
   runItems,
 } from './part'
 import { seriesColour, shareColour } from './plot'
-import { scanAttribute, scanOf } from './scan'
+import { scanAttribute, scanChipText, scanOf } from './scan'
 import type { ScanState } from './scan'
 import { PICK_EVENT, adoptFigureStyle, rendererWithin } from './renderer'
 import type { FigureHandle, Renderer } from './renderer'
@@ -326,9 +328,18 @@ const multiples = computed<MapMultiples | null>(() => {
   if (scan === null || scan.values.length < 2 || picksValue.value) {
     return null
   }
+  // the value of a map is its title, its number alone where the knob is the title of the figure
+  // with its unit, so a title is short enough for a map of a phone
+  const axis = axes.value.find((one) => one.id === scan.knob)
   return {
     runs: scanRuns.value.map((one) => (one === null ? null : { x: one.x, curves: one.curves })),
     labels: scan.labels,
+    ...(axis === undefined
+      ? {}
+      : {
+          titles: scan.values.map((value) => scanChipText(axis, value)),
+          title: knobLabel(axis),
+        }),
   }
 })
 
@@ -402,6 +413,9 @@ const mapsSpec = computed<Record<string, unknown> | null>(() => {
     units: units.value,
     ...markColours(),
     ...(multiples.value === null ? {} : { multiples: multiples.value }),
+    ...(typeof plot?.plot.geometry === 'function'
+      ? { geometry: (spec: object) => plot?.plot.geometry?.(spec) ?? { plots: [] } }
+      : {}),
   })
 })
 
@@ -651,9 +665,35 @@ function draw(
  */
 function drawMaps(): void {
   mapsHandle = draw(mapsBox.value, mapsHandle, mapsSpec.value)
+  titleCuts()
   const wider = drawnOverflow(mapsBox.value, mapsWidth.value)
   if (wider > 0 && mapsWidth.value - mapsOverflow.value - wider >= MIN_WIDTH) {
     mapsOverflow.value += wider
+  }
+}
+
+/**
+ * Give a title of a map of the small multiples which is cut to the width of its map (`…`) its
+ * whole text as its title, which a pointer shows.
+ */
+function titleCuts(): void {
+  const titles = multiples.value?.titles ?? multiples.value?.labels ?? []
+  const svg = mapsBox.value?.querySelector('svg')
+  if (svg === null || svg === undefined || titles.length === 0) {
+    return
+  }
+  for (const text of svg.querySelectorAll('text')) {
+    const shown = text.textContent.trim()
+    if (!shown.endsWith('…') || text.querySelector('title') !== null) {
+      continue
+    }
+    const start = shown.slice(0, -1).trimEnd()
+    const whole = titles.find((one) => one !== shown && one.startsWith(start))
+    if (whole !== undefined) {
+      const title = document.createElementNS('http://www.w3.org/2000/svg', 'title')
+      title.textContent = whole
+      text.append(title)
+    }
   }
 }
 
@@ -1141,6 +1181,7 @@ defineExpose({ activate, freeze, reset, result })
             :max="Math.max(0, frames.length - 1)"
             step="1"
             :value="at"
+            :style="{ '--_share': String(frames.length > 1 ? at / (frames.length - 1) : 0) }"
             :aria-valuetext="timeText"
             :disabled="frames.length < 2"
             @input="onSlider($event)"
@@ -1202,4 +1243,5 @@ defineExpose({ activate, freeze, reset, result })
 @import './part.css';
 @import './separated.css';
 @import './theme.css';
+@import './range.css';
 </style>

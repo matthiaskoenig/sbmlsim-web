@@ -133,6 +133,12 @@
   height: auto;
 }
 
+/* the maps of a compact panel, drawn no wider than its cells ask for, are centred in a row of
+   their own, where the card of a zone has no room beside them */
+.figure.compact:not(.beside) > .maps > .drawn > svg {
+  margin-inline: auto;
+}
+
 /* the outline, the marks and the selected zone drawn over a map take no click from its zones */
 .drawn [data-element$='-outline'],
 .drawn [data-element$='-marks'],
@@ -215,7 +221,6 @@
   flex: 1 1 auto;
   min-width: 80px;
   margin: 0;
-  accent-color: var(--_accent);
 }
 
 .now {

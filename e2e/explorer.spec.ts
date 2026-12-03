@@ -53,6 +53,11 @@ async function open(page: Page, width: number, scheme: 'light' | 'dark' = 'light
   await expect(map(page).locator('[data-element="o2-map"] [data-index]')).toHaveCount(20)
 }
 
+/** The centre of a box along x. */
+function centre(box: { x: number; width: number } | null | undefined): number {
+  return (box?.x ?? Number.NaN) + (box?.width ?? Number.NaN) / 2
+}
+
 /** Whether the page scrolls sideways. */
 async function scrollsSideways(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth)
@@ -86,7 +91,9 @@ for (const width of WIDTHS) {
         await expect(card(page).locator('.knob-scan')).toHaveCount(2)
         await expect(scanButton(page, 'perfusate flow')).toHaveAttribute('aria-pressed', 'false')
         await expect(scanButton(page, 'medium change')).toHaveAttribute('aria-pressed', 'false')
-        // the named stops of the fraction as ticks with labels under its slider
+        // the named stops of the fraction as ticks with labels under its slider, which name them
+        // once: no select of the stops beside them
+        await expect(card(page).locator('#knob-fraction-stops')).toHaveCount(0)
         const ticks = card(page).locator('.knob-tick-label')
         await expect(ticks).toHaveText(['a quarter', 'half', 'all'])
         for (const one of await ticks.all()) {
@@ -129,8 +136,11 @@ for (const width of WIDTHS) {
             ).toHaveCount(20)
           }
         }
-        await expect(map(page).locator('.maps .sbmlsim-colorbar')).toHaveCount(2)
-        await expect(map(page).locator('.maps svg.sbmlsim-figure')).toContainText('0.5 ml/min')
+        // one colour bar per readout under its maps, and none beside a map
+        await expect(map(page).locator('.maps .sbmlsim-colorbar')).toHaveCount(0)
+        for (const readout of ['o2', 'atp_loss']) {
+          await expect(map(page).locator(`[data-element="${readout}-bar"]`)).toHaveCount(1)
+        }
         // the values as marks on the track of the slider, in the colours of their curves
         const marks = card(page).locator('.knob-mark')
         await expect(marks).toHaveCount(3)
@@ -157,6 +167,65 @@ for (const width of WIDTHS) {
         await expect(map(page).locator('[data-element="o2-map"] [data-index]')).toHaveCount(20)
         await expect(marks).toHaveCount(0)
         await expect(card(page).locator('output[for="knob-flow"]')).toHaveText('1')
+      })
+
+      test('draws the maps of a scan as wide as their cells, the last row centred, a bar under them', async ({
+        page,
+      }) => {
+        await open(page, width, scheme)
+        await scanButton(page, 'perfusate flow').click()
+        const figure = map(page).locator('.maps svg.sbmlsim-figure')
+        await expect(map(page).locator('[data-element="o2-2-map"] [data-index]')).toHaveCount(20)
+        const box = await figure.boundingBox()
+        if (box === null) {
+          throw new Error('no maps')
+        }
+        // the knob and its unit once, as the title of the figure, and every map titled with its
+        // value alone on one line
+        const texts = (await figure.locator('text').allTextContents()).map((one) => one.trim())
+        expect(texts).toContain('perfusate flow [ml/min]')
+        for (const value of ['0.5', '1', '2']) {
+          expect(texts.filter((one) => one === value).length).toBeGreaterThanOrEqual(2)
+        }
+        expect(
+          texts.some((one) => one.includes('ml/min') && one !== 'perfusate flow [ml/min]'),
+        ).toBe(false)
+        const maps = await Promise.all(
+          [0, 1, 2].map((value) =>
+            map(page)
+              .locator(`[data-element="o2-${String(value)}-map"]`)
+              .boundingBox(),
+          ),
+        )
+        const bar = await map(page).locator('[data-element="o2-bar"]').boundingBox()
+        // the middle of the grid of the maps, from the left end of the first to the right end of
+        // the last of a full row
+        const row = width < 480 ? maps.slice(0, 2) : maps
+        const middle = ((row[0]?.x ?? 0) + (row.at(-1)?.x ?? 0) + (row.at(-1)?.width ?? 0)) / 2
+        if (width < 480) {
+          // two columns, each map as wide as most of its half of the figure
+          for (const one of maps.slice(0, 2)) {
+            expect(one?.width ?? 0).toBeGreaterThan(0.34 * box.width)
+          }
+          // the third map alone in its row, centred under the two
+          expect(Math.abs(centre(maps[2]) - middle)).toBeLessThanOrEqual(3)
+          expect(maps[2]?.y ?? 0).toBeGreaterThan((maps[0]?.y ?? 0) + (maps[0]?.height ?? 0))
+        } else {
+          // one row of the three
+          for (const one of maps) {
+            expect(Math.abs((one?.y ?? 0) - (maps[0]?.y ?? 0))).toBeLessThanOrEqual(1)
+          }
+        }
+        // the bar of the readout under its maps, centred
+        const bottom = Math.max(...maps.map((one) => (one?.y ?? 0) + (one?.height ?? 0)))
+        expect(bar?.y ?? 0).toBeGreaterThan(bottom)
+        expect(Math.abs(centre(bar) - middle)).toBeLessThanOrEqual(3)
+        // the maps keep the aspect of the hexagon of the lobule, all of one size
+        expect((maps[0]?.height ?? 0) / (maps[0]?.width ?? 1)).toBeCloseTo(Math.sqrt(3) / 2, 1)
+        for (const one of maps) {
+          expect(Math.abs((one?.height ?? 0) - (maps[0]?.height ?? 0))).toBeLessThanOrEqual(1)
+        }
+        expect(await scrollsSideways(page)).toBe(false)
       })
 
       test('moves the scan to the protocol, a curve per protocol of changes', async ({ page }) => {

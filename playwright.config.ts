@@ -22,9 +22,14 @@ export default defineConfig({
   reporter: 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
-    channel: 'chrome',
     headless: true,
   },
+  // every test in the Chrome which is installed, and the sliders, whose thumb every browser draws
+  // at its own size natively, in the WebKit of playwright as well (`e2e/slider.spec.ts`)
+  projects: [
+    { name: 'chrome', use: { channel: 'chrome' } },
+    { name: 'webkit', use: { browserName: 'webkit' }, testMatch: /slider\.spec\.ts/ },
+  ],
   webServer: {
     command:
       // the dashboards and the studies of the end to end tests are modules of this repository
@@ -46,6 +51,8 @@ export default defineConfig({
       // two live figures of one plot in the cards of a row and a dashboard whose knobs its
       // drawing opens (`e2e/models/figures.py`)
       `--model figures=figures:PROJECT ` +
+      // the named stops of the sliders of a card, dense and apart (`e2e/models/stops.py`)
+      `--model stops=stops:PROJECT ` +
       // the population panel of a toy clearance of a dye, whose payloads the contract fixture holds
       `--model population=examples.panels.population:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +
