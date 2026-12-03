@@ -514,7 +514,10 @@ export interface Provenance {
   model: string
   /** The id of the panel. */
   panel: string
-  /** The sha256 of the SBML file which was simulated. */
+  /**
+   * The sha256 of the SBML file which was simulated, empty for an answer
+   * which simulated none, e.g. a live figure of study data alone.
+   */
   model_sha256: string
   /**
    * The name of the SBML which was simulated: the variant the request asked
