@@ -54,6 +54,12 @@
  *   shape of its position among the series of that curve (`MARKER_SHAPES`), so
  *   two studies under one curve share its colour and are told apart by their
  *   markers, while a curve of one series keeps the circle,
+ * - a linear y axis of a quantity which is not negative - every curve, band and
+ *   point of study data at 0 or above it, what an integrator leaves a few
+ *   tolerances below 0 counted as 0 (`ZERO_NOISE`) - starts at 0 at the lowest
+ *   and not at the margin below it, and an error bar which reaches below 0 is
+ *   cut at the axis with no cap at its cut end, as a logarithmic axis cuts one
+ *   at its lower limit; a lower end the caller declares wins over it,
  * - a reference band (`PlotSpec.bands`) is a range of the y axis across the
  *   plot, beneath the curves and the study data, with its label inside it and
  *   no legend entry, and the y axis always holds it,
@@ -375,6 +381,26 @@ export const LOG_DECADES = 6
  */
 const AXIS_MARGIN = 0.05
 
+/**
+ * The share of the largest magnitude of the values of a linear value axis which a value below 0
+ * may reach and still count as 0 (`nonNegative`): an integrator leaves a quantity which starts at
+ * 0, or decays to it, a few of its tolerances below it, which is no value a reader can see - a
+ * millionth of the span is a thousandth of a pixel of the tallest plot.
+ */
+const ZERO_NOISE = 1e-6
+
+/**
+ * Get whether the values of a linear value axis are a quantity which does not go below 0.
+ *
+ * @param low the smallest value
+ * @param high the largest value
+ * @returns whether `low` is 0 or above, or below it by no more than `ZERO_NOISE` of the largest
+ *   magnitude
+ */
+function nonNegative(low: number, high: number): boolean {
+  return low >= -ZERO_NOISE * Math.max(Math.abs(low), Math.abs(high))
+}
+
 /** The series which still get a legend; above them they get a colour bar. */
 const LEGEND_LIMIT = 10
 
@@ -655,6 +681,15 @@ const CROSS_STROKE = 1.5
 const OPEN_STROKE = 1.2
 /** The half width of the cap of an error bar, in pixels. */
 const CAP = 3
+/**
+ * The pixels a marker reaches beyond its point, which its clip leaves it: the outer radius of the
+ * largest marker, the triangle of `MARKER * TRIANGLE_SHARE` (4.7 px), with half the outline of an
+ * open one. The clip of the study data reaches as far beyond the ends of the x axis, and the clip
+ * of the data as far below a y axis which starts at the floor of a quantity which is not negative
+ * (`Layout.floored`), so a point at an end of the x axis, or at 0 on the lower edge, is drawn
+ * whole, as the curve through it.
+ */
+const MARK_ROOM = 6
 /** The pixels a tick of the x axis is given, which is how many ticks it gets. */
 const X_TICK_ROOM = 70
 /** The pixels a tick of the y axis is given, which is how many ticks it gets. */
@@ -1634,9 +1669,14 @@ function logLimits(values: number[]): Limits {
  * @param log whether it is logarithmic
  * @param ends the ends it is given, none of them without; a pair which is no
  *   span, a lower end at or above the upper one, is not taken
+ * @param floor the value a lower limit which is derived does not go below, none
+ *   without: 0 for a linear value axis of a quantity which is not negative
+ *   (`nonNegative`), whose margin would otherwise open a range of values below
+ *   0 which no curve and no point reaches; a lower end which is given wins
+ *   over it, and it is not taken where it is no span with the upper limit
  * @returns the limits, the lower one below the upper one
  */
-function limitsOf(values: number[], log: boolean, ends: AxisEnds = {}): Limits {
+function limitsOf(values: number[], log: boolean, ends: AxisEnds = {}, floor?: number): Limits {
   const usable = (end: number | undefined): end is number =>
     end !== undefined && Number.isFinite(end) && (!log || end > 0)
   let low = usable(ends.low) ? ends.low : undefined
@@ -1648,14 +1688,21 @@ function limitsOf(values: number[], log: boolean, ends: AxisEnds = {}): Limits {
   if (low !== undefined && high !== undefined) {
     return { low, high }
   }
+  const floored = (limits: Limits): Limits =>
+    floor !== undefined && limits.low < floor && floor < limits.high
+      ? { low: floor, high: limits.high }
+      : limits
   const derive = log ? logLimits : linearLimits
   if (low === undefined && high === undefined) {
-    return derive(values)
+    return floored(derive(values))
   }
   const kept = values.filter((value) => Number.isFinite(value) && (!log || value > 0))
   if (high !== undefined) {
     const top = high
-    return { low: derive([...kept.map((value) => Math.min(value, top)), top]).low, high: top }
+    return floored({
+      low: derive([...kept.map((value) => Math.min(value, top)), top]).low,
+      high: top,
+    })
   }
   const bottom = low ?? 0
   return {
@@ -2017,9 +2064,12 @@ function referenceBands(spec: PlotSpec): ReferenceBand[] {
  * beyond the declared end of the x axis (`PlotSpec.xEnd`) is not drawn and a
  * point of study data beyond the x of the curves is no point of the figure
  * (`clipPoints`), so neither holds the axis open; on a logarithmic axis a value
- * which is not positive is no value of it. The limits of an axis depend on the
- * smallest and the largest of its values only, so the extent is all of them
- * the axis needs.
+ * which is not positive is no value of it. On a linear axis of a quantity which
+ * is not negative (`nonNegative`), the reach of an error bar below 0 is cut at
+ * 0, where the bar is cut when it is drawn, and a value an integrator left a
+ * few tolerances below 0 is 0, so neither holds the axis open below 0. The
+ * limits of an axis depend on the smallest and the largest of its values only,
+ * so the extent is all of them the axis needs.
  *
  * @param spec the figure
  * @returns the smallest and the largest value, `null` for a figure which draws
@@ -2034,6 +2084,9 @@ export function drawnExtent(spec: PlotSpec): Limits | null {
       high = Math.max(high, value)
     }
   }
+  // the lower ends of the error bars, which are held after the values: a bar of a quantity which
+  // is not negative is cut at 0 (`errorsOf`), so it holds no axis below it
+  let reach = Number.POSITIVE_INFINITY
   const end =
     spec.xEnd !== undefined && Number.isFinite(spec.xEnd) ? spec.xEnd : Number.POSITIVE_INFINITY
   const holdLine = (values: number[]): void => {
@@ -2065,8 +2118,11 @@ export function drawnExtent(spec: PlotSpec): Limits | null {
     for (const [index, value] of one.y.entries()) {
       hold(value)
       const error = one.yerr?.[index]
-      if (error !== undefined && Number.isFinite(error)) {
-        hold(value - Math.abs(error))
+      if (error !== undefined && Number.isFinite(error) && Number.isFinite(value)) {
+        const bottom = value - Math.abs(error)
+        if (!spec.logY || bottom > 0) {
+          reach = Math.min(reach, bottom)
+        }
         hold(value + Math.abs(error))
       }
     }
@@ -2075,7 +2131,15 @@ export function drawnExtent(spec: PlotSpec): Limits | null {
     hold(one.low)
     hold(one.high)
   }
-  return Number.isFinite(low) && Number.isFinite(high) ? { low, high } : null
+  if (!(Number.isFinite(low) && Number.isFinite(high))) {
+    return null
+  }
+  if (!spec.logY && nonNegative(low, high)) {
+    // a quantity which is not negative: what an integrator left below 0 is 0, and a bar which
+    // reaches below 0 is cut there
+    return { low: Math.min(Math.max(low, 0), Math.max(reach, 0)), high }
+  }
+  return { low: Math.min(low, reach), high }
 }
 
 /** The room between a reference band's label and the edge of the plot, in pixels. */
@@ -3343,6 +3407,12 @@ interface Layout {
   colourOf: (id: string) => string
   /** The colour of a series of study data: the one of its curve, or of its value of a scan. */
   pointColour: (one: Points) => string
+  /**
+   * Whether the y axis starts at the floor of a quantity which is not negative (`limitsOf`), so
+   * the curves and the markers at 0 sit on its lower edge, which the clip of the data leaves
+   * them whole at (`MARK_ROOM`).
+   */
+  floored: boolean
   /** The fits the layout made, the one beside the plot first. */
   fits: Fitted[]
   /** The fits it chose the larger box of, which are those it can draw. */
@@ -4032,7 +4102,14 @@ function layoutFor(spec: PlotSpec): Layout {
   }
   // the limits are a function of the spec and not of the box, so they are
   // taken once: the ends a caller declares are the ends of their axis exactly
-  const ys = limitsOf(yValues, spec.logY, spec.yEnds)
+  // a linear axis of a quantity which is not negative starts at 0 at the lowest, and not at the
+  // margin below it: no curve and no point is drawn there, and an error bar which reaches below
+  // 0 is cut at the axis (`errorsOf`); an end the caller declares wins over it
+  const floor =
+    !spec.logY && yValues.length > 0 && nonNegative(Math.min(...yValues), Math.max(...yValues))
+      ? 0
+      : undefined
+  const ys = limitsOf(yValues, spec.logY, spec.yEnds, floor)
   const full = axisLabel(spec.yLabel, sharedUnit(series))
   // the ticks of the x axis are the ticks of the values the figure draws over,
   // so the margins of the box are fitted to them and not to the box alone
@@ -4154,6 +4231,7 @@ function layoutFor(spec: PlotSpec): Layout {
     columnX: Math.max(box.x1, width - PAD - column) + COLUMN_GAP,
     colourOf,
     pointColour,
+    floored: floor !== undefined && ys.low === floor,
     type,
   }
 }
@@ -4320,27 +4398,38 @@ export function plotFigure(spec: PlotSpec): PlotFigure {
     barLabelRoom,
     columnX,
     pointColour,
+    floored,
     type,
   } = layoutOf(spec)
 
-  const clip =
-    `sbmlsim-plot-clip-${coord(box.x0)}-${coord(box.y0)}-${coord(box.x1)}-${coord(box.y1)}`.replace(
+  // an axis which starts at the floor of a quantity which is not negative has curves and markers
+  // at 0 on its lower edge, which the clip leaves whole: nothing is drawn below 0 but the bars it
+  // cuts at the edge itself (`errorsOf`)
+  const clipBottom = box.y1 + (floored ? MARK_ROOM : 0)
+  const clipOf = (x0: number, x1: number): { id: string; rect: string } => ({
+    id: `sbmlsim-plot-clip-${coord(x0)}-${coord(box.y0)}-${coord(x1)}-${coord(clipBottom)}`.replace(
       /\./g,
       '_',
-    )
+    ),
+    rect: tag('rect', {
+      x: coord(x0),
+      y: coord(box.y0),
+      width: coord(x1 - x0),
+      height: coord(clipBottom - box.y0),
+    }),
+  })
+  const plotClip = clipOf(box.x0, box.x1)
+  const clip = plotClip.id
+  // the study data is cut to the x the figure draws (`clipPoints`), so a point at an end of the x
+  // axis - a declared end the curves run past, which their clip cuts them at - is a point of the
+  // figure, and its marker is drawn whole: the points are clipped to the box widened by the reach
+  // of a marker, and the curves inside them to the box
+  const marksClip = points.length > 0 ? clipOf(box.x0 - MARK_ROOM, box.x1 + MARK_ROOM) : null
   const defs = tag(
     'defs',
     {},
-    tag(
-      'clipPath',
-      { id: clip },
-      tag('rect', {
-        x: coord(box.x0),
-        y: coord(box.y0),
-        width: coord(box.x1 - box.x0),
-        height: coord(box.y1 - box.y0),
-      }),
-    ),
+    tag('clipPath', { id: clip }, plotClip.rect) +
+      (marksClip === null ? '' : tag('clipPath', { id: marksClip.id }, marksClip.rect)),
   )
 
   const drawnPoints = points
@@ -4498,8 +4587,12 @@ export function plotFigure(spec: PlotSpec): PlotFigure {
     axisGroup(y, false, box, yLines, box.x0, type) +
     tag(
       'g',
-      { class: 'data', 'clip-path': `url(#${clip})` },
-      references.svg + drawnBands + drawnPoints + drawnSeries,
+      { class: 'data', 'clip-path': `url(#${marksClip?.id ?? clip})` },
+      marksClip === null
+        ? references.svg + drawnBands + drawnSeries
+        : tag('g', { 'clip-path': `url(#${clip})` }, references.svg + drawnBands) +
+            drawnPoints +
+            tag('g', { 'clip-path': `url(#${clip})` }, drawnSeries),
     ) +
     side +
     under

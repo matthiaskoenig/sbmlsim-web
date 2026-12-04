@@ -1414,12 +1414,19 @@ describe('the declared ends of the axes', () => {
     const svg = plotSvg(figure)
     const box = plotGeometry(figure).box
     // the curve 1..4 and the point at 30 are drawn in the group which is
-    // clipped to the plot box, and nothing of the data is drawn outside it
+    // clipped to the plot box, and nothing of the data is drawn outside it; the
+    // lower end is 0 under values which are not negative, so the clip reaches
+    // the radius of a marker below it, where a point at 0 is drawn whole
     const clip =
       /<clipPath id="([^"]*)"><rect x="([^"]*)" y="([^"]*)" width="([^"]*)" height="([^"]*)"/.exec(
         svg,
       )
-    expect(clip?.slice(2).map(Number)).toEqual([box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0])
+    expect(clip?.slice(2).map(Number)).toEqual([
+      box.x0,
+      box.y0,
+      box.x1 - box.x0,
+      box.y1 - box.y0 + 6,
+    ])
     const data = dataOf(svg)
     expect(data).toContain('class="curve"')
     expect(data).toContain('data-series="study"')
@@ -1429,6 +1436,28 @@ describe('the declared ends of the axes', () => {
     // has no cap of a bound the axis does not show
     const bar = /<path class="errorbar"[^>]*d="([^"]*)"/.exec(svg)?.[1] ?? ''
     expect(bar.split('M')).toHaveLength(2)
+  })
+
+  it('draws the marker of a point at the declared end of the x axis whole', () => {
+    const figure = spec(1, {
+      xEnd: 2,
+      points: [{ id: 'study', label: 'Study', curve: 'curve1', x: [1, 2], y: [2, 3] }],
+    })
+    const svg = plotSvg(figure)
+    const { box } = plotGeometry(figure)
+    const clips = [
+      ...svg.matchAll(/<clipPath id="([^"]*)"><rect x="([^"]*)" y="[^"]*" width="([^"]*)"/g),
+    ].map((one) => ({ id: one[1], x: Number(one[2]), width: Number(one[3]) }))
+    // the curves are cut at the box, the points at the box widened by the reach of a marker
+    const [plot, marks] = clips
+    expect(plot?.x).toBe(box.x0)
+    expect(plot?.width).toBeCloseTo(box.x1 - box.x0, 1)
+    expect(marks?.x).toBe(box.x0 - 6)
+    expect(marks?.width).toBeCloseTo(box.x1 - box.x0 + 12, 1)
+    expect(svg).toContain(`<g class="data" clip-path="url(#${marks?.id ?? ''})">`)
+    expect(svg).toMatch(
+      new RegExp(`<g clip-path="url\\(#${plot?.id ?? ''}\\)"><path class="curve"`),
+    )
   })
 
   it('ends the x axis exactly at its declared end and draws nothing beyond it', () => {
@@ -3345,6 +3374,102 @@ describe('the extent of what a figure draws', () => {
       scan: { shares: [0, 1], labels: ['a', 'b'] },
     })
     expect(drawnExtent(scanned)).toEqual({ low: 1, high: 40 })
+  })
+})
+
+describe('the value axis of a quantity which is not negative', () => {
+  /** A study series under the first curve whose last bar reaches below 0, as a mean - SD does. */
+  const below: Points = {
+    id: 'study',
+    label: 'Study',
+    curve: 'curve1',
+    x: [0, 1, 2],
+    y: [0, 8, 2],
+    yerr: [0, 4, 5],
+  }
+
+  /** Get the bars of the errors of a figure, every segment of their one path. */
+  function bars(svg: string): string[] {
+    const d = /<path class="errorbar"[^>]*\sd="([^"]*)"/.exec(svg)?.[1] ?? ''
+    return d
+      .split('M')
+      .map((one) => one.trim())
+      .filter((one) => one !== '')
+  }
+
+  it('cuts the reach of an error bar at 0 in the extent of what is drawn', () => {
+    const figure = spec(1, { series: [series(1, [0, 1, 2, 3])], points: [below] })
+    expect(drawnExtent(figure)).toEqual({ low: 0, high: 12 })
+  })
+
+  it('starts the axis at 0 and not at a margin below it', () => {
+    const figure = spec(1, { series: [series(1, [0, 1, 2, 3])], points: [below] })
+    const geometry = plotGeometry(figure)
+    expect(geometry.yAt(0)).toBeCloseTo(geometry.box.y1, 9)
+    // the same without the study data: a curve which starts at 0 starts on the lower edge
+    const bare = plotGeometry(spec(1, { series: [series(1, [0, 1, 2, 3])] }))
+    expect(bare.yAt(0)).toBeCloseTo(bare.box.y1, 9)
+  })
+
+  it('draws a bar which reaches below 0 to the lower edge, with no cap there', () => {
+    const figure = spec(1, { series: [series(1, [0, 1, 2, 3])], points: [below] })
+    const svg = plotSvg(figure)
+    const { box } = plotGeometry(figure)
+    // the bar of 8 ± 4 is whole: a stem and two caps; the bar of 2 ± 5 is a stem to the edge and
+    // the cap of its upper end alone
+    const segments = bars(svg)
+    expect(segments).toHaveLength(5)
+    const cut = segments[3] ?? ''
+    expect(Number(cut.split(' ').at(-1))).toBeCloseTo(box.y1, 1)
+    const ends = segments.map((one) => Number(one.split(' ').at(-1)))
+    expect(ends.filter((end) => Math.abs(end - box.y1) < 0.05)).toHaveLength(1)
+  })
+
+  it('leaves a curve and a marker at 0 whole on the lower edge', () => {
+    const figure = spec(1, { series: [series(1, [0, 1, 2, 3])], points: [below] })
+    const { box } = plotGeometry(figure)
+    const clip =
+      /<clipPath id="[^"]*"><rect x="[^"]*" y="[^"]*" width="[^"]*" height="([^"]*)"/.exec(
+        plotSvg(figure),
+      )
+    expect(Number(clip?.[1])).toBeCloseTo(box.y1 - box.y0 + 6, 1)
+  })
+
+  it('counts what an integrator leaves a few tolerances below 0 as 0', () => {
+    const figure = spec(1, { series: [series(1, [-1e-12, 1, 2, 3])], points: [below] })
+    expect(drawnExtent(figure)).toEqual({ low: 0, high: 12 })
+    const geometry = plotGeometry(figure)
+    expect(geometry.yAt(0)).toBeCloseTo(geometry.box.y1, 9)
+  })
+
+  it('keeps the margin and the reach of the bars of a quantity which goes below 0', () => {
+    const negative = spec(1, { series: [series(1, [-1, 1, 2, 3])], points: [below] })
+    expect(drawnExtent(negative)).toEqual({ low: -3, high: 12 })
+    const geometry = plotGeometry(negative)
+    expect(geometry.yAt(-3)).toBeLessThan(geometry.box.y1)
+    const clip =
+      /<clipPath id="[^"]*"><rect x="[^"]*" y="[^"]*" width="[^"]*" height="([^"]*)"/.exec(
+        plotSvg(negative),
+      )
+    expect(Number(clip?.[1])).toBeCloseTo(geometry.box.y1 - geometry.box.y0, 1)
+  })
+
+  it('keeps the margin of values which lie above 0', () => {
+    const geometry = plotGeometry(spec(1, { series: [series(1, [68, 69, 70, 71])] }))
+    expect(geometry.yAt(68)).toBeLessThan(geometry.box.y1)
+    expect(geometry.yAt(68)).toBeGreaterThan(geometry.box.y0)
+  })
+
+  it('takes a declared lower end over the floor', () => {
+    const figure = spec(1, { series: [series(1, [0, 1, 2, 3])], yEnds: { low: -2 } })
+    const geometry = plotGeometry(figure)
+    expect(geometry.yAt(-2)).toBeCloseTo(geometry.box.y1, 9)
+  })
+
+  it('leaves a logarithmic axis to the rule of its decades', () => {
+    const figure = spec(1, { series: [series(1, [0.1, 1, 2, 3])], points: [below], logY: true })
+    const geometry = plotGeometry(figure)
+    expect(geometry.yAt(0.1)).toBeLessThan(geometry.box.y1)
   })
 })
 

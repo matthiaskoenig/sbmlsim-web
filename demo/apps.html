@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>sbmlsim-web apps</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 8px 16px 32px;
+        background: light-dark(#ffffff, #0d1117);
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      The patterns of the apps of pkdb_models (`e2e/models/apps.py`): the value axis of a quantity
+      which is not negative under error bars which reach below 0, and the ticks of dose stops whose
+      labels are wide and whose values are not round. `?theme=dark` and `?theme=light` set the
+      scheme.
+    -->
+    <script src="../dist/sbmlsim-web.iife.js"></script>
+    <script type="module">
+      import { loadPlot } from '../node_modules/sbmlsim-core/plot.mjs'
+      import { attachFigure } from '../node_modules/sbmlsim-core/figure.mjs'
+
+      sbmlsimWeb.registerRenderer(
+        loadPlot(new URL('../node_modules/sbmlsim-core/runtime/plot.wasm', import.meta.url)).then(
+          (plot) => ({ plot, attachFigure }),
+        ),
+      )
+      const theme = new URLSearchParams(location.search).get('theme')
+      if (theme !== null) {
+        document.documentElement.style.colorScheme = theme
+        document.querySelector('sbmlsim-app').setAttribute('theme', theme)
+      }
+    </script>
+    <sbmlsim-app endpoint="" model="apps">
+      <footer slot="footer"><p>A research tool, provided as is.</p></footer>
+    </sbmlsim-app>
+  </body>
+</html>

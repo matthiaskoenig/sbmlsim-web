@@ -1364,10 +1364,18 @@ describe('the frame of the value axis', () => {
     served.data = () => Promise.resolve(studyData({ y: [1, 2, 3], yerr: [0, 0, 50] }))
     const element = await started()
     // the bar of the last point runs from -47 to 53, past every curve of the
-    // answer at both ends, and the axis holds both of them
-    const axis = valueAxis(element)
-    expect(axis).toContain('>50<')
-    expect(axis).toContain('>-50<')
+    // answer: the axis holds its upper end, and starts at 0, since no curve and
+    // no point is below it, where the bar is cut
+    expect(ticks(element)).toEqual(['0', '20', '40', '60'])
+  })
+
+  it('holds the frame open below 0 for the error of a series of a negative value', async () => {
+    served.panel = () => Promise.resolve(withData())
+    served.data = () => Promise.resolve(studyData({ y: [1, 2, -3], yerr: [0, 0, 50] }))
+    const element = await started()
+    // a point below 0 is no quantity which is not negative: the bar of the
+    // last point runs from -53 to 47, and the axis holds both of its ends
+    expect(ticks(element)).toContain('-50')
   })
 
   it('keeps the plot box where it is when a series the knobs reach appears', async () => {

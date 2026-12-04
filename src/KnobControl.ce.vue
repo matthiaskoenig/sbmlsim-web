@@ -83,6 +83,8 @@ import {
   stopsOf,
   thinnedLabels,
   thumbCentres,
+  stopNumber,
+  tickLabelBoxes,
   tickText,
   ticksFit,
 } from './knob'
@@ -251,15 +253,49 @@ const ticksBox = useTemplateRef<HTMLElement>('ticksBox')
  */
 const crowded = ref<number[]>([])
 
+/** The width of the label of every tick as it is laid out, in px; empty before they are. */
+const labelWidths = ref<number[]>([])
+
 /**
- * Measure the track and the thumb of the slider, and leave out the labels of the ticks which do
- * not fit beside the others, so the labels never overlap however narrow the slider is. A label
- * left out keeps its box, so the labels are measured whatever was left out before.
+ * Where the label of every tick is drawn, in px from the start of the track: centred on its tick
+ * and shifted inside the track where it would reach past one of its ends (`tickLabelBoxes`); empty
+ * before the labels are laid out, when they are aligned by their share of the track (`tickAlign`).
+ */
+const labelBoxes = computed<[number, number][]>(() =>
+  labelWidths.value.length === ticked.value.length && trackWidth.value > 0
+    ? tickLabelBoxes(
+        stopCentres.value,
+        labelWidths.value,
+        SLIDER_MARGIN,
+        trackWidth.value - SLIDER_MARGIN,
+      )
+    : [],
+)
+
+/**
+ * Get the width of an element as it is laid out, in the px of the page and not of a transform of
+ * one of its ancestors (a slide which scales the app), which a box of the client is.
+ *
+ * @param element the element
+ * @returns its width, 0 for an element which is not laid out
+ */
+function laidOutWidth(element: HTMLElement): number {
+  const width = parseFloat(getComputedStyle(element).width)
+  return Number.isFinite(width) ? width : 0
+}
+
+/**
+ * Measure the track and the thumb of the slider and the labels of its ticks, shift a label which
+ * would reach past an end of the track inside it, and leave out the labels of the ticks which do
+ * not fit beside the others, so the labels never overlap and never leave the track however narrow
+ * the slider is. A label left out keeps its box, so the labels are measured whatever was left out
+ * before, and where they are drawn is computed from their widths and their ticks, never read back
+ * from where they were drawn.
  */
 function fitTicks(): void {
   const track = trackBox.value
   if (track !== null) {
-    const width = track.getBoundingClientRect().width
+    const width = laidOutWidth(track)
     if (width > 0 && Math.abs(width - trackWidth.value) >= 0.5) {
       trackWidth.value = width
     }
@@ -274,16 +310,28 @@ function fitTicks(): void {
   if (box === null) {
     return
   }
-  const origin = box.getBoundingClientRect().left
-  const boxes: [number, number][] = []
+  const widths: number[] = []
   for (const label of box.querySelectorAll<HTMLElement>('.knob-tick-label')) {
-    const rect = label.getBoundingClientRect()
-    if (rect.width === 0) {
+    const width = laidOutWidth(label)
+    if (width === 0) {
       // not laid out yet, e.g. in a page which is hidden: measured again when it is
       return
     }
-    boxes.push([rect.left - origin, rect.right - origin])
+    widths.push(width)
   }
+  const before = labelWidths.value
+  if (
+    widths.length !== before.length ||
+    widths.some((one, index) => Math.abs(one - (before[index] ?? 0)) >= 0.5)
+  ) {
+    labelWidths.value = widths
+  }
+  const boxes = tickLabelBoxes(
+    stopCentres.value,
+    widths,
+    SLIDER_MARGIN,
+    trackWidth.value - SLIDER_MARGIN,
+  )
   const kept = thinnedLabels(stopCentres.value, boxes)
   const left = boxes.map((_, index) => index).filter((index) => !kept.has(index))
   if (left.join() !== crowded.value.join()) {
@@ -335,8 +383,9 @@ onBeforeUnmount(() => {
 })
 
 /**
- * Get where the label of a tick is aligned to its tick: at its start at the minimum end of the
- * track, at its end at the maximum end, centred anywhere else, so no label leaves the slider.
+ * Get where the label of a tick is aligned to its tick before the labels are laid out: at its
+ * start at the minimum end of the track, at its end at the maximum end, centred anywhere else.
+ * Once they are, every label is placed by its width (`labelPlace`).
  *
  * @param value the value of the stop
  * @returns the class of its alignment
@@ -344,6 +393,21 @@ onBeforeUnmount(() => {
 function tickAlign(value: number): string {
   const share = shareOf(value)
   return share <= 0.08 ? 'start' : share >= 0.92 ? 'end' : 'middle'
+}
+
+/**
+ * Get the style which places the label of a tick where `labelBoxes` puts it, relative to its tick.
+ *
+ * @param index the position of the stop among the ticks
+ * @returns the style, none before the labels are laid out
+ */
+function labelPlace(index: number): Record<string, string> {
+  const placedBox = labelBoxes.value[index]
+  const centre = stopCentres.value[index]
+  if (placedBox === undefined || centre === undefined) {
+    return {}
+  }
+  return { left: `${String(placedBox[0] - centre)}px`, right: 'auto', transform: 'none' }
 }
 
 /**
@@ -384,9 +448,21 @@ const instead = computed<string>(() => (props.scanned ? SCANNED : unknownNow.val
  * What the readout of a range knob shows: `scanned` while the page scans the knob, nothing while
  * an optional knob is unknown, which the switch beside its label says once, else the value.
  */
-const readout = computed<string>(() =>
-  props.scanned ? SCANNED : unknownNow.value ? '' : readoutText(props.value, KNOB_DIGITS),
-)
+const readout = computed<string>(() => {
+  if (props.scanned) {
+    return SCANNED
+  }
+  if (unknownNow.value) {
+    return ''
+  }
+  // at a stop named by its number, the readout is that number, as its tick writes it: a stop of
+  // `4400 mg` at 4395.9 mg reads `4400` beside its tick and not `4396`; a number longer than the
+  // readout of the value would be is not, since the readout keeps the width of that (`rooms`)
+  const written = readoutText(props.value, KNOB_DIGITS)
+  const stop = choiceAt(stops.value, props.value)
+  const named = stop === null ? null : stopNumber(props.axis, stop)
+  return named !== null && named.length <= written.length ? named : written
+})
 
 /**
  * Get the id of the control, which its label points at.
@@ -702,7 +778,9 @@ function key(event: KeyboardEvent): void {
               @click="pickTick(stop.value)"
             >
               <span class="knob-tick-mark"></span>
-              <span class="knob-tick-label">{{ tickText(props.axis, stop) }}</span>
+              <span class="knob-tick-label" :style="labelPlace(index)">{{
+                tickText(props.axis, stop)
+              }}</span>
             </span>
           </span>
         </div>
