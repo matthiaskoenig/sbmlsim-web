@@ -12,7 +12,13 @@ Two pages of panels of the HCTZ example of sbmlsim (`examples/panels/hctz.py`):
   the intravenous dose whose stops are round (`3000 mg`), and the oral dose as pkpdsim labelled it
   before 0.62.2, to six significant digits (`2197.96 mg`), whose labels are wide.
 
-It is served by the service of the end to end tests (`playwright.config.ts`), which puts this
+Three more projects have the tab rows of three apps of pkdb_models, the titles of their pages
+over the panels of `plasma`: `CREATININE` (`Dose`, `Dosing protocol`, `Renal impairment`), `ICG`
+(`ICG liver function test`, `Risk after hepatectomy`) and `RAPAMYCIN` (five pages, `Dose and food`
+to `Whole-body model`). On a phone their titles are wider than the app, so the row scrolls, every
+title on one line (sbmlsim-web 0.14.3).
+
+They are served by the service of the end to end tests (`playwright.config.ts`), which puts this
 directory on the path of python.
 """
 
@@ -150,5 +156,50 @@ PROJECT: Final[Project] = HCTZ.replace(
                 size="small",
             ),
         ),
+    ),
+)
+
+
+def tab_project(title: str, pages: tuple[str, ...]) -> Project:
+    """Get a project whose app has the tab row of an app of pkdb_models.
+
+    Args:
+        title: the title of the app
+        pages: the titles of its pages, each a page of the panel `plasma`
+
+    Returns:
+        the project, the panels of `PROJECT` with an app of these pages
+    """
+    return PROJECT.replace(
+        app=App(
+            title=title,
+            subtitle="the tab row of an app of pkdb_models",
+            pages=tuple(
+                AppPage(id=f"page{index}", title=one, panels=("plasma",))
+                for index, one in enumerate(pages)
+            ),
+        ),
+    )
+
+
+#: the tab row of the creatinine app of pkdb_models
+CREATININE: Final[Project] = tab_project(
+    "Creatinine PBPK model", ("Dose", "Dosing protocol", "Renal impairment")
+)
+
+#: the tab row of the indocyanine green app of pkdb_models
+ICG: Final[Project] = tab_project(
+    "Indocyanine green", ("ICG liver function test", "Risk after hepatectomy")
+)
+
+#: the tab row of the rapamycin app of pkdb_models
+RAPAMYCIN: Final[Project] = tab_project(
+    "Rapamycin",
+    (
+        "Dose and food",
+        "CYP3A and drugs",
+        "Liver and kidney",
+        "Repeated doses",
+        "Whole-body model",
     ),
 )

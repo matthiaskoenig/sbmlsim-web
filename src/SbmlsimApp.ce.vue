@@ -209,7 +209,6 @@ import KnobControl from './KnobControl.ce.vue'
 import { iconGutter } from './icons'
 import { cardLevels } from './columns'
 import { tabReveal, tabStep, tabWindow } from './geometry'
-import { titleWords } from './breaks'
 import WrappedText from './WrappedText.ce.vue'
 import ResetButton from './ResetButton.ce.vue'
 import ScanControl from './ScanControl.ce.vue'
@@ -434,11 +433,10 @@ watch(
 /**
  * The row of the tabs, one row which shows every tab where it can and scrolls where it cannot.
  *
- * The tabs never wrap onto a second row, which reads as a second row of pages under the first.
- * Where their titles on one line are wider than the app, a title breaks onto a second line of
- * its tab instead (`navWrap`), so a phone shows every tab of an app of a few pages and cuts off
- * none, the last one included. Only where even that is wider than the app, many pages on a
- * phone, do the titles keep one line and the row scrolls sideways (`navScroll`) between a
+ * The tabs never wrap onto a second row, which reads as a second row of pages under the first,
+ * and their titles never break onto a second line of their tab, which made a row of titles of
+ * one and of two lines, uneven on a phone (0.14.3): every tab is one line of the same height and
+ * padding. Where they are wider than the app, the row scrolls sideways (`navScroll`) between a
  * button at either end of it, which steps it by whole tabs and is drawn as one with nothing to do
  * where no tab lies beyond its end (`navMore`). The row comes to rest only where a tab begins at
  * its start, whether a button, a finger or the wheel scrolled it (`tabStops`, a snap of every
@@ -451,8 +449,6 @@ watch(
 const nav = useTemplateRef<HTMLElement>('nav')
 /** Whether tabs lie beyond the start and beyond the end of the row of the tabs. */
 const navMore = ref({ start: false, end: false })
-/** Whether the titles of the tabs break onto a second line, which fits the row into the app. */
-const navWrap = ref(false)
 /** Whether the row of the tabs scrolls, with a button at either end which steps it. */
 const navScroll = ref(false)
 /** The px of the view of a row which scrolls hidden at its start and its end, the tabs it cuts. */
@@ -493,12 +489,12 @@ function measureNav(): void {
 }
 
 /**
- * Lay the row of the tabs out: the titles on one line where they fit, else broken where that
- * fits, else on one line in a row which scrolls between its two buttons.
+ * Lay the row of the tabs out: the titles on one line, in a row which scrolls between its two
+ * buttons where they do not fit.
  *
- * The three are tried in one pass of layout, before anything is painted, and the classes are
- * left as the bindings of the template say, so a render of Vue keeps them. The buttons are
- * drawn only where the row scrolls, so the first two are measured without them.
+ * The row is measured in one pass of layout, before anything is painted, and the class is left as
+ * the binding of the template says, so a render of Vue keeps it. The buttons are drawn only where
+ * the row scrolls, so it is measured without them.
  */
 function fitNav(): void {
   const row = nav.value
@@ -506,19 +502,9 @@ function fitNav(): void {
   if (row === null || bar === null) {
     return
   }
-  const over = (): boolean => row.scrollWidth > row.clientWidth + NAV_EDGE
   bar.classList.remove('scrolls')
-  row.classList.remove('wrap')
-  let wrap = false
-  let scroll = false
-  if (over()) {
-    row.classList.add('wrap')
-    wrap = !over()
-    scroll = !wrap
-  }
-  row.classList.toggle('wrap', wrap)
+  const scroll = row.scrollWidth > row.clientWidth + NAV_EDGE
   bar.classList.toggle('scrolls', scroll)
-  navWrap.value = wrap
   navScroll.value = scroll
   let room = 0
   if (scroll) {
@@ -2475,7 +2461,7 @@ onBeforeUnmount(() => {
           <nav
             ref="nav"
             class="nav"
-            :class="{ 'more-start': navMore.start, 'more-end': navMore.end, wrap: navWrap }"
+            :class="{ 'more-start': navMore.start, 'more-end': navMore.end }"
             :style="{
               '--_nav-cut-start': `${navCut.start}px`,
               '--_nav-cut-end': `${navCut.end}px`,
@@ -2492,18 +2478,11 @@ onBeforeUnmount(() => {
               type="button"
               class="tab"
               :data-label="one.title"
-              :aria-label="one.title"
               :aria-current="one.id === current.id && !information ? 'page' : undefined"
               :disabled="switching"
               @click="show(one.id)"
             >
-              <!-- the title as its words, which a line breaks between and never inside (#63); its
-                   name is the title, since Chrome names a button of words in elements separated
-                   by text nodes of a fragment without the spaces between them ("Doseandfood") -->
-              <template v-for="(word, index) in titleWords(one.title)" :key="index"
-                ><template v-if="index > 0">{{ ' ' }}</template
-                ><span class="word">{{ word }}</span></template
-              >
+              {{ one.title }}
             </button>
             <button
               type="button"
@@ -3237,9 +3216,8 @@ onBeforeUnmount(() => {
 .tab::after {
   display: block;
   height: 0;
-  /* the title is drawn as its words (`.word`), a text of its own each, which a browser lays out
-     up to 1/64 px wider than the one text of the label in bold, so the reserve is half a pixel
-     wider than the label, which no title of up to 32 words outgrows */
+  /* half a pixel wider than the label, which a browser may lay out a fraction of a pixel wider
+     as the text of the tab than as the content of its reserve */
   padding-inline-end: 0.5px;
   overflow: hidden;
   visibility: hidden;
@@ -3256,22 +3234,6 @@ onBeforeUnmount(() => {
 
 .tab:hover {
   color: var(--_fg);
-}
-
-/* the titles break onto a second line of their tab where one line does not fit the row
-   (`fitNav` in the script), at a space and never inside a word, a word with a hyphen included
-   (`.word`, #63), in lines of a like length; every tab of the row is as tall as the tallest and
-   its title is centred in it */
-.nav.wrap .tab {
-  flex-shrink: 1;
-  white-space: normal;
-  text-wrap: balance;
-}
-
-/* a word of a title, which no line of its tab breaks: a title breaks only between its words,
-   never at the hyphen of `Whole-body` (#63) */
-.tab .word {
-  white-space: nowrap;
 }
 
 .tab[aria-current='page'] {

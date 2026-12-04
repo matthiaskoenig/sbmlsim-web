@@ -687,7 +687,7 @@ describe('the shell of an app', () => {
     ).toEqual(['Source Code: MIT', 'Models: CC BY-SA 4.0'])
   })
 
-  it('keeps every word of a tab title whole, a word with a hyphen included (#63)', async () => {
+  it('draws every tab title as one line which breaks nowhere, a hyphen included (#63)', async () => {
     const [page] = app().pages
     if (page === undefined) {
       throw new Error('the app of the tests has no page')
@@ -699,25 +699,18 @@ describe('the shell of an app', () => {
       ],
     })
     const element = await shell()
-    const words = tabs(element).map((tab) =>
-      [...tab.querySelectorAll('.word')].map((word) => word.textContent),
-    )
-    expect(words).toEqual([['Renal', 'impairment'], ['Whole-body', 'model'], []])
     expect(tabs(element).map((tab) => tab.textContent.trim())).toEqual([
       'Renal impairment',
       'Whole-body model',
       'Information',
     ])
-    for (const word of element.shadowRoot.querySelectorAll('.tab .word')) {
-      expect(getComputedStyle(word).whiteSpace).toBe('nowrap')
+    // the title is the one text of its tab, which is named by it, and no line breaks it
+    for (const tab of tabs(element)) {
+      expect(tab.children).toHaveLength(0)
+      expect(tab.getAttribute('aria-label')).toBeNull()
+      expect(getComputedStyle(tab).whiteSpace).toBe('nowrap')
     }
-    // the name of a tab of words is its title with its spaces, which Chrome loses between the
-    // words in elements of their own ("Renalimpairment") without it
-    expect(tabs(element).map((tab) => tab.getAttribute('aria-label'))).toEqual([
-      'Renal impairment',
-      'Whole-body model',
-      null,
-    ])
+    expect(part(element, '.nav').classList.contains('wrap')).toBe(false)
   })
 
   it('takes a DOI written as a url and links nothing for a script', async () => {

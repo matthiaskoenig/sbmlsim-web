@@ -5,14 +5,12 @@
  * which has neither: a url longer than the line is broken by `overflow-wrap`
  * at the last character which fits, inside a number of a DOI where it falls
  * there (`https://doi.org/10.5281/zenodo.154274` and `18` on a phone of
- * 320 px, #62). A title of a tab is broken at its hyphen as well (`Whole-` and
- * `body model`, #63).
+ * 320 px, #62). A title of a tab keeps one line and breaks nowhere (0.14.3).
  *
  * The functions here cut a text into the pieces the template draws: a url
  * into the segments between which it may break, after a slash or a dot, which
- * the template separates with `<wbr>`, a title into its words, which the
- * template keeps whole and separates with a space, and a license into its scope
- * and its name, whose words the template keeps whole.
+ * the template separates with `<wbr>`, and a license into its scope and its
+ * name, whose words the template keeps whole.
  *
  * A url and the name of a license are each one token of their line (`WrappedText`): the line
  * breaks before or after them and never inside, and moves a token which does not fit to the
@@ -164,15 +162,4 @@ export function licensePieces(license: string): LicensePieces {
       .split(/\s+/)
       .filter((word) => word !== ''),
   }
-}
-
-/**
- * The words of a title, split at its spaces, which the tab keeps whole: a
- * title breaks between its words and never at a hyphen inside one.
- *
- * @param title the title
- * @returns the words, none empty
- */
-export function titleWords(title: string): string[] {
-  return title.split(/\s+/).filter((word) => word !== '')
 }

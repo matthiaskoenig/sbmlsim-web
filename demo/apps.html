@@ -19,7 +19,8 @@
       The patterns of the apps of pkdb_models (`e2e/models/apps.py`): the value axis of a quantity
       which is not negative under error bars which reach below 0, and the ticks of dose stops whose
       labels are wide and whose values are not round. `?theme=dark` and `?theme=light` set the
-      scheme.
+      scheme, and `?model=creatinine`, `?model=icg` and `?model=rapamycin` show the tab row of
+      that app instead.
     -->
     <script src="../dist/sbmlsim-web.iife.js"></script>
     <script type="module">
@@ -31,7 +32,12 @@
           (plot) => ({ plot, attachFigure }),
         ),
       )
-      const theme = new URLSearchParams(location.search).get('theme')
+      const query = new URLSearchParams(location.search)
+      const model = query.get('model')
+      if (model !== null) {
+        document.querySelector('sbmlsim-app').setAttribute('model', model)
+      }
+      const theme = query.get('theme')
       if (theme !== null) {
         document.documentElement.style.colorScheme = theme
         document.querySelector('sbmlsim-app').setAttribute('theme', theme)

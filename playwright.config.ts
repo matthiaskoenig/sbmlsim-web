@@ -55,6 +55,8 @@ export default defineConfig({
       `--model stops=stops:PROJECT ` +
       // the patterns of the apps of pkdb_models: error bars below 0 and dose stops (`e2e/models/apps.py`)
       `--model apps=apps:PROJECT ` +
+      // the tab rows of the creatinine, indocyanine green and rapamycin apps of pkdb_models
+      `--model creatinine=apps:CREATININE --model icg=apps:ICG --model rapamycin=apps:RAPAMYCIN ` +
       // the population panel of a toy clearance of a dye, whose payloads the contract fixture holds
       `--model population=examples.panels.population:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +

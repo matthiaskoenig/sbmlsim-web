@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { licensePieces, tailedPieces, textPieces, titleWords, urlSegments } from './breaks'
+import { licensePieces, tailedPieces, textPieces, urlSegments } from './breaks'
 
 /** The citation of the HCTZ app of hctz-model 0.15.1, whose url broke inside its DOI (#62). */
 const CITATION =
@@ -123,13 +123,5 @@ describe('licensePieces', () => {
     expect(licensePieces(' CC BY-SA 4.0 ')).toEqual({ scope: '', words: ['CC', 'BY-SA', '4.0'] })
     // the last colon with a space is the end of the scope, a colon inside a word is none
     expect(licensePieces('Data: urn:x CC0')).toEqual({ scope: 'Data: ', words: ['urn:x', 'CC0'] })
-  })
-})
-
-describe('titleWords', () => {
-  it('keeps a word with a hyphen whole (#63)', () => {
-    expect(titleWords('Whole-body model')).toEqual(['Whole-body', 'model'])
-    expect(titleWords('  Renal   impairment ')).toEqual(['Renal', 'impairment'])
-    expect(titleWords('Information')).toEqual(['Information'])
   })
 })
