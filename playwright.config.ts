@@ -53,6 +53,8 @@ export default defineConfig({
       `--model figures=figures:PROJECT ` +
       // the named stops of the sliders of a card, dense and apart (`e2e/models/stops.py`)
       `--model stops=stops:PROJECT ` +
+      // the patterns of the apps of pkdb_models: error bars below 0 and dose stops (`e2e/models/apps.py`)
+      `--model apps=apps:PROJECT ` +
       // the population panel of a toy clearance of a dye, whose payloads the contract fixture holds
       `--model population=examples.panels.population:PROJECT ` +
       `--host 127.0.0.1 --port ${PORT} ` +

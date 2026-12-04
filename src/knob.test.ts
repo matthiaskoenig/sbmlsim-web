@@ -14,8 +14,10 @@ import {
   shortNumber,
   snapValue,
   stopsOf,
+  stopNumber,
   thinnedLabels,
   thumbCentres,
+  tickLabelBoxes,
   tickText,
   ticksFit,
   validValue,
@@ -271,9 +273,16 @@ describe('the ticks of the stops of a slider', () => {
     const flow = clearance({ unit: 'ml/min/g' })
     expect(tickText(flow, { label: '1\u00a0ml/min/g', value: 1 })).toBe('1')
     expect(tickText(flow, { label: '2.5 ml/min/g', value: 2.5 })).toBe('2.5')
-    // a stop named in words, or of another number, keeps its label
+    // a stop named in words keeps its label
     expect(tickText(flow, { label: 'normal', value: 1 })).toBe('normal')
-    expect(tickText(flow, { label: '3 ml/min/g', value: 2 })).toBe('3 ml/min/g')
+    // a label which rounds its value reads as the number it writes, so every tick of a card which
+    // is a number reads alike (`2200` of 2197.955 mg beside `3000` of 3000 mg)
+    const dose = clearance({ unit: 'mg' })
+    expect(tickText(dose, { label: '2200 mg', value: 2197.955079 })).toBe('2200')
+    expect(tickText(dose, { label: '3000 mg', value: 3000 })).toBe('3000')
+    // a label of another unit, or which is no number, keeps its label
+    expect(tickText(dose, { label: '2.2 g', value: 2200 })).toBe('2.2 g')
+    expect(tickText(dose, { label: 'loading mg', value: 2200 })).toBe('loading mg')
     expect(tickText(clearance({ unit: null }), { label: '3 ml/min/g', value: 3 })).toBe(
       '3 ml/min/g',
     )
@@ -292,6 +301,30 @@ describe('the ticks of the stops of a slider', () => {
     expect(ticksFit([10, 33, 80])).toBe(false)
     expect(ticksFit([10])).toBe(true)
     expect(ticksFit([])).toBe(true)
+  })
+
+  it('name the number of a stop, which the readout of the knob shows at it', () => {
+    const dose = clearance({ unit: 'mg' })
+    expect(stopNumber(dose, { label: '4400 mg', value: 4395.910158 })).toBe('4400')
+    expect(stopNumber(dose, { label: '4400\u00a0mg', value: 4395.910158 })).toBe('4400')
+    expect(stopNumber(dose, { label: 'standard', value: 4400 })).toBeNull()
+    expect(stopNumber(dose, { label: '4.4 g', value: 4400 })).toBeNull()
+    expect(stopNumber(clearance({ unit: null }), { label: '4400 mg', value: 4400 })).toBeNull()
+  })
+
+  it('are shifted inside the track where they would reach past one of its ends', () => {
+    // a track of 200 px whose labels may cover 2 to 198 px, labels 60 px wide
+    const boxes = tickLabelBoxes([10, 30, 100, 190], [60, 60, 60, 60], 2, 198)
+    // the label of the first tick is aligned to the start, and so is the one of the second, whose
+    // centred box would start at 0
+    expect(boxes[0]).toEqual([2, 62])
+    expect(boxes[1]).toEqual([2, 62])
+    // a label with room on both sides is centred on its tick
+    expect(boxes[2]).toEqual([70, 130])
+    // the label of the last tick is aligned to the end
+    expect(boxes[3]).toEqual([138, 198])
+    // a label wider than the track starts at its start
+    expect(tickLabelBoxes([100], [300], 2, 198)).toEqual([[2, 302]])
   })
 
   it('label the ends first, then the stop farthest from those taken, every label that fits', () => {

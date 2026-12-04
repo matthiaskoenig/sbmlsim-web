@@ -594,21 +594,38 @@ export const TICK_TARGET = 24
 
 /**
  * The text of the tick of a stop under a slider: the label of the stop, but its number alone where
- * the label is the number and the unit of the knob, which the label of the knob names once, so a
- * tick of `1 ml/min/g` reads `1` and a stop named in words keeps its words.
+ * the label is a number and the unit of the knob, which the label of the knob names once, so a
+ * tick of `1 ml/min/g` reads `1` and a stop named in words keeps its words. The number is the one
+ * the label writes, which may round the value of the stop (`2200 mg` of a stop at 2197.955 mg):
+ * every tick of a card which is a number reads as a number without its unit, whatever the digits
+ * of its value, so the ticks of two knobs of one unit read alike.
  *
  * @param axis the knob
  * @param stop the stop
  * @returns the text of its tick
  */
 export function tickText(axis: PanelAxis, stop: PanelChoice): string {
+  return stopNumber(axis, stop) ?? stop.label
+}
+
+/**
+ * Get the number a stop of a range knob is named with, where its label is a number and the unit
+ * of the knob (`2200 mg` of a knob in mg): the number as the label writes it, which the tick of
+ * the stop and the readout of the knob at that stop show, so the two read alike.
+ *
+ * @param axis the knob
+ * @param stop the stop
+ * @returns the number of its label, `null` for a stop named otherwise, in words or in another
+ *   unit, and for a knob of no unit
+ */
+export function stopNumber(axis: PanelAxis, stop: PanelChoice): string | null {
   const label = stop.label.replace(/\u00a0/g, ' ').trim()
   const unit = (axis.unit ?? '').trim()
   if (unit === '' || NO_UNITS.has(unit) || !label.endsWith(` ${unit}`)) {
-    return stop.label
+    return null
   }
   const number = label.slice(0, -unit.length - 1).trim()
-  return number !== '' && sameValue(Number(number), stop.value) ? number : stop.label
+  return number !== '' && Number.isFinite(Number(number)) ? number : null
 }
 
 /**
@@ -638,6 +655,39 @@ export function ticksFit(centres: number[]): boolean {
 }
 
 /**
+ * Get where the labels of the ticks of a slider are drawn: each centred on its tick, and shifted
+ * inside the track where it would reach past one of its ends, so a label at an end of the track
+ * is aligned to that end and no label leaves the slider, however wide it is.
+ *
+ * @param centres the centre of the tick of every stop, in px from the start of the track
+ * @param widths the width of the label of every stop as it is laid out, in px
+ * @param start the first px of the track a label may cover
+ * @param end the last px of the track a label may cover
+ * @returns the start and the end of every label, in px from the start of the track; a label wider
+ *   than the track starts at its start
+ */
+export function tickLabelBoxes(
+  centres: number[],
+  widths: number[],
+  start: number,
+  end: number,
+): [number, number][] {
+  const count = Math.min(centres.length, widths.length)
+  return [...Array(count).keys()].map((index) => {
+    const width = widths[index] ?? 0
+    const centred = (centres[index] ?? 0) - width / 2
+    const left = Math.max(start, Math.min(centred, end - width))
+    return [left, left + width]
+  })
+}
+
+/**
+ * The least gap between the labels of two ticks, in px: two thirds of the small font of a label,
+ * where 4 px read two numbers side by side (`2200 4400`) as one text with a space in it.
+ */
+export const TICK_LABEL_GAP = 8
+
+/**
  * Get the ticks whose labels are drawn, where not every label fits beside the others: the first
  * and the last stop first, then the stop farthest from every stop taken so far, and so on, a
  * label drawn where it keeps a gap of `gap` px to every label drawn before, so the labels spread
@@ -648,7 +698,11 @@ export function ticksFit(centres: number[]): boolean {
  * @param gap the least gap between two labels, in px
  * @returns the indices of the stops whose labels are drawn
  */
-export function thinnedLabels(centres: number[], boxes: [number, number][], gap = 4): Set<number> {
+export function thinnedLabels(
+  centres: number[],
+  boxes: [number, number][],
+  gap = TICK_LABEL_GAP,
+): Set<number> {
   const count = Math.min(centres.length, boxes.length)
   const kept = new Set<number>()
   const tried = new Set<number>()
