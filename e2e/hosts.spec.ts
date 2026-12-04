@@ -1908,10 +1908,8 @@ test.describe('the app shell', () => {
         ...(root?.querySelectorAll('.citation, .facts a, .information-facts a') ?? []),
       ]
       return {
-        // a title breaks at a space and nowhere else, never at the hyphen of `Whole-body` (#63)
-        titles: [...(root?.querySelectorAll('.nav .tab') ?? [])]
-          .flatMap((tab) => broken(tab))
-          .filter((one) => !one.includes(' |')),
+        // a title breaks nowhere, at a space neither (0.14.3) nor at the hyphen of `Whole-body` (#63)
+        titles: [...(root?.querySelectorAll('.nav .tab') ?? [])].flatMap((tab) => broken(tab)),
         // a url breaks at a space before it, after a slash, or after a dot which is not between
         // two digits, and never inside a number of the DOI (#62)
         urls: citations
@@ -1957,7 +1955,7 @@ test.describe('the app shell', () => {
           await app.locator('.nav .tab', { hasText: tab }).click()
           await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText(tab)
           const found = await breaks(app)
-          // no title breaks inside a word, a word with a hyphen included (#63)
+          // no title breaks, at a space (0.14.3) or inside a word with a hyphen (#63)
           expect(found.titles, tab).toEqual([])
           // the citation and the DOI are drawn as urls, in the footer of a page and in the
           // information, and no line breaks one but after a slash or a dot (#62)
@@ -1976,87 +1974,84 @@ test.describe('the app shell', () => {
     }
   }
 
-  for (const width of [600, 390]) {
-    test(`shows every tab of an app of three pages at ${String(width)} px`, async ({ page }) => {
-      await hctzPages(page)
-      await page.setViewportSize({ width, height: 844 })
-      const app = await openApp(page)
-      const nav = app.locator('.nav')
-      await expect(app.locator('.nav .tab')).toHaveText([
-        'Renal impairment',
-        'Whole-body model',
-        'Information',
-      ])
-      // no tab beyond an edge of the row and none cut off by it, the last one included
-      const row = await nav.evaluate((one) => {
-        const box = one.getBoundingClientRect()
-        return {
-          inside: [...one.querySelectorAll('.tab')].every((tab) => {
-            const it = tab.getBoundingClientRect()
-            return it.left >= box.left - 0.5 && it.right <= box.right + 0.5
-          }),
-          scrolls: one.scrollWidth > one.clientWidth,
-          tops: [...one.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect().top),
-          heights: [...one.querySelectorAll('.tab')].map(
-            (tab) => tab.getBoundingClientRect().height,
-          ),
-          // the words of the titles, none broken over two lines, `Whole-body` included (#63)
-          broken: [...one.querySelectorAll('.tab .word')]
-            .filter((word) => word.getClientRects().length > 1)
-            .map((word) => word.textContent),
-        }
-      })
-      expect(row.inside).toBe(true)
-      expect(row.scrolls).toBe(false)
-      expect(row.broken).toEqual([])
-      // a row which fits has no buttons to step it, as in 0.7.5
-      for (const one of await app.locator('.nav-step').all()) {
-        await expect(one).toBeHidden()
+  /** The row of the tabs of an app: the lines of every title and whether the row scrolls. */
+  async function titleLines(nav: Locator): Promise<{
+    inside: boolean
+    scrolls: boolean
+    tops: number[]
+    heights: number[]
+    lines: number[]
+  }> {
+    return nav.evaluate((one) => {
+      const box = one.getBoundingClientRect()
+      const tabs = [...one.querySelectorAll('.tab')]
+      return {
+        inside: tabs.every((tab) => {
+          const it = tab.getBoundingClientRect()
+          return it.left >= box.left - 0.5 && it.right <= box.right + 0.5
+        }),
+        scrolls: one.scrollWidth > one.clientWidth + 1,
+        tops: tabs.map((tab) => tab.getBoundingClientRect().top),
+        heights: tabs.map((tab) => tab.getBoundingClientRect().height),
+        // the lines of a title: the boxes of its text of distinct tops
+        lines: tabs.map((tab) => {
+          const range = document.createRange()
+          range.selectNodeContents(tab)
+          return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size
+        }),
       }
-      await expect(nav).not.toHaveClass(/more-end/)
-      await expect(nav).not.toHaveClass(/more-start/)
-      // one row of tabs, each as tall as the others
-      expect(new Set(row.tops).size).toBe(1)
-      expect(new Set(row.heights).size).toBe(1)
-      if (width === 600) {
-        // the titles fit on one line there, as on a wide screen
-        await expect(nav).not.toHaveClass(/wrap/)
-      }
-      // whichever it is, the page does not scroll sideways
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     })
   }
 
-  for (const width of [320, 300]) {
-    test(`keeps the titles of the tabs whole at ${String(width)} px, where the row scrolls if they do not fit`, async ({
+  test('shows every tab of an app of three pages at 600 px, each title on one line', async ({
+    page,
+  }) => {
+    await hctzPages(page)
+    await page.setViewportSize({ width: 600, height: 844 })
+    const app = await openApp(page)
+    const nav = app.locator('.nav')
+    await expect(app.locator('.nav .tab')).toHaveText([
+      'Renal impairment',
+      'Whole-body model',
+      'Information',
+    ])
+    // no tab beyond an edge of the row and none cut off by it, the last one included
+    const row = await titleLines(nav)
+    expect(row.inside).toBe(true)
+    expect(row.scrolls).toBe(false)
+    expect(row.lines).toEqual([1, 1, 1])
+    // a row which fits has no buttons to step it, as in 0.7.5
+    for (const one of await app.locator('.nav-step').all()) {
+      await expect(one).toBeHidden()
+    }
+    await expect(nav).not.toHaveClass(/more-end/)
+    await expect(nav).not.toHaveClass(/more-start/)
+    // one row of tabs, each as tall as the others
+    expect(new Set(row.tops).size).toBe(1)
+    expect(new Set(row.heights).size).toBe(1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(600)
+  })
+
+  for (const width of [390, 320, 300]) {
+    test(`keeps every title of the tabs on one line at ${String(width)} px, where the row scrolls`, async ({
       page,
     }) => {
       await hctzPages(page)
       await page.setViewportSize({ width, height: 844 })
       const app = await openApp(page)
       const nav = app.locator('.nav')
-      const row = await nav.evaluate((one) => ({
-        scrolls: one.scrollWidth > one.clientWidth + 1,
-        heights: [...one.querySelectorAll('.tab')].map((tab) => tab.getBoundingClientRect().height),
-        broken: [...one.querySelectorAll('.tab .word')]
-          .filter((word) => word.getClientRects().length > 1)
-          .map((word) => word.textContent),
-      }))
-      // a title is never broken inside a word, at the hyphen of `Whole-body` least of all (#63):
-      // the titles break between their words where that fits the row, which depends on the font
-      // (Roboto at 320 px), and where it does not, the row keeps them on one line and scrolls
-      // between its buttons, as in 0.7.7
-      expect(row.broken).toEqual([])
-      if (row.scrolls) {
-        await expect(app.locator('.tabs')).toHaveClass(/scrolls/)
-        await expect(nav).not.toHaveClass(/wrap/)
-        await expect(app.locator('.nav-step').first()).toBeVisible()
-        expect(new Set(row.heights).size).toBe(1)
-      } else {
-        await expect(nav).toHaveClass(/wrap/)
-        expect(row.heights[0] ?? 0).toBeGreaterThan(50)
-        expect(new Set(row.heights).size).toBe(1)
-      }
+      const row = await titleLines(nav)
+      // a title never breaks onto a second line of its tab, at the hyphen of `Whole-body` least
+      // of all (#63), which made a row of tabs of one and of two lines (0.14.3): the titles keep
+      // one line and the row scrolls between its buttons, as in 0.7.7
+      expect(row.lines).toEqual([1, 1, 1])
+      expect(row.scrolls).toBe(true)
+      await expect(app.locator('.tabs')).toHaveClass(/scrolls/)
+      await expect(nav).not.toHaveClass(/wrap/)
+      await expect(app.locator('.nav-step').first()).toBeVisible()
+      await expect(app.locator('.nav-step').last()).toBeVisible()
+      expect(new Set(row.tops).size).toBe(1)
+      expect(new Set(row.heights).size).toBe(1)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     })
   }

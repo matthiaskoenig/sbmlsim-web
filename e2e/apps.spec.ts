@@ -166,3 +166,241 @@ for (const width of WIDTHS) {
     })
   }
 }
+
+// The tab rows of three apps of pkdb_models (`e2e/models/apps.py`, `?model=` of the demo page):
+// every title on one line, every tab of one height and padding in one row which never wraps, and
+// on a phone, where the titles are wider than the app, a row which scrolls between two buttons,
+// keeps the current tab in view and is moved by the keyboard, a button and a finger (0.14.3: the
+// titles broke onto a second line of their tab before, a row of tabs of one and of two lines).
+
+/** The tab rows of the apps: the model id and the titles of its pages. */
+const TAB_APPS = {
+  creatinine: ['Dose', 'Dosing protocol', 'Renal impairment'],
+  icg: ['ICG liver function test', 'Risk after hepatectomy'],
+  rapamycin: [
+    'Dose and food',
+    'CYP3A and drugs',
+    'Liver and kidney',
+    'Repeated doses',
+    'Whole-body model',
+  ],
+} as const
+
+/** What the row of the tabs draws, read off the shadow root of the app. */
+interface TabRow {
+  /** The titles of the tabs, the information tab last. */
+  titles: string[]
+  /** Every tab: its box, the lines of its text and its padding. */
+  tabs: {
+    left: number
+    right: number
+    top: number
+    height: number
+    lines: number
+    padding: string
+  }[]
+  /** The view of the row. */
+  left: number
+  right: number
+  /** Whether the row is wider than its view, and the buttons which step it are shown. */
+  scrolls: boolean
+  steps: boolean[]
+  /** The index of the current tab. */
+  current: number
+  /** The width of the page, which never scrolls sideways. */
+  page: number
+}
+
+/** Read the row of the tabs. */
+async function tabRow(page: Page): Promise<TabRow> {
+  return page.locator('sbmlsim-app').evaluate((element) => {
+    const root = element.shadowRoot
+    const nav = root?.querySelector<HTMLElement>('.nav')
+    if (root === null || nav === null || nav === undefined) {
+      throw new Error('the app has no row of tabs')
+    }
+    const box = nav.getBoundingClientRect()
+    const tabs = [...nav.querySelectorAll<HTMLElement>('.tab')]
+    return {
+      titles: tabs.map((tab) => tab.textContent.trim()),
+      tabs: tabs.map((tab) => {
+        const it = tab.getBoundingClientRect()
+        const range = document.createRange()
+        range.selectNodeContents(tab)
+        // the lines of the text: its boxes of distinct tops
+        const tops = new Set([...range.getClientRects()].map((one) => Math.round(one.top)))
+        const style = getComputedStyle(tab)
+        return {
+          left: it.left,
+          right: it.right,
+          top: it.top,
+          height: it.height,
+          lines: tops.size,
+          padding: style.padding,
+        }
+      }),
+      left: box.left,
+      right: box.right,
+      scrolls: nav.scrollWidth > nav.clientWidth + 1,
+      steps: [...root.querySelectorAll<HTMLElement>('.nav-step')].map(
+        (one) => getComputedStyle(one).display !== 'none',
+      ),
+      current: tabs.findIndex((tab) => tab.getAttribute('aria-current') === 'page'),
+      page: document.documentElement.scrollWidth,
+    }
+  })
+}
+
+/** Whether a tab of the row lies wholly in its view. */
+function inView(row: TabRow, index: number): boolean {
+  const tab = row.tabs[index]
+  return tab !== undefined && tab.left >= row.left - 1 && tab.right <= row.right + 1
+}
+
+/** The row once its scroll, smooth or snapping, has come to rest. */
+async function restingTabRow(page: Page): Promise<TabRow> {
+  let before = await tabRow(page)
+  for (let tries = 0; tries < 40; tries += 1) {
+    await page.waitForTimeout(150)
+    const now = await tabRow(page)
+    if (
+      now.tabs.every((one, index) => Math.abs(one.left - (before.tabs[index]?.left ?? 0)) < 0.5)
+    ) {
+      return now
+    }
+    before = now
+  }
+  throw new Error('the row of the tabs does not come to rest')
+}
+
+/** Open the app of a tab row at a width in a scheme. */
+async function openTabs(
+  page: Page,
+  model: keyof typeof TAB_APPS,
+  width: number,
+  scheme: 'light' | 'dark',
+): Promise<void> {
+  await page.emulateMedia({ colorScheme: scheme })
+  await page.setViewportSize({ width, height: 900 })
+  await page.goto(`${PAGE}?model=${model}&theme=${scheme}`)
+  await expect(page.locator('sbmlsim-app').locator('.nav .tab')).toHaveCount(
+    TAB_APPS[model].length + 1,
+  )
+  await expect(
+    page.locator('sbmlsim-app').locator('sbmlsim-panel path.curve').first(),
+  ).toBeVisible()
+}
+
+for (const width of WIDTHS) {
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const model of Object.keys(TAB_APPS) as (keyof typeof TAB_APPS)[]) {
+      test(`draws the tabs of the ${model} app as one even row at ${String(width)} px in a ${scheme} scheme`, async ({
+        page,
+      }, testInfo) => {
+        await openTabs(page, model, width, scheme)
+        const row = await restingTabRow(page)
+        expect(row.titles).toEqual([...TAB_APPS[model], 'Information'])
+        // every title on one line, every tab of one top, height and padding
+        expect(row.tabs.map((one) => one.lines)).toEqual(row.tabs.map(() => 1))
+        expect(new Set(row.tabs.map((one) => Math.round(one.top))).size).toBe(1)
+        expect(new Set(row.tabs.map((one) => one.height)).size).toBe(1)
+        expect(new Set(row.tabs.map((one) => one.padding)).size).toBe(1)
+        // a phone scrolls the row between its buttons, a desktop shows every tab
+        expect(row.scrolls).toBe(width === 390)
+        expect(row.steps).toEqual([width === 390, width === 390])
+        // the current tab, the first page, is in view, and the page never scrolls sideways
+        expect(row.current).toBe(0)
+        expect(inView(row, row.current)).toBe(true)
+        expect(row.page).toBe(width)
+        await testInfo.attach(`tabs-${model}-${String(width)}-${scheme}`, {
+          body: await page.locator('sbmlsim-app').locator('.bar').screenshot(),
+          contentType: 'image/png',
+        })
+      })
+    }
+  }
+}
+
+for (const model of Object.keys(TAB_APPS) as (keyof typeof TAB_APPS)[]) {
+  test(`brings every tab of the ${model} app into view by the keyboard and the buttons at 390 px`, async ({
+    page,
+  }) => {
+    await openTabs(page, model, 390, 'light')
+    const app = page.locator('sbmlsim-app')
+    const tabs = app.locator('.nav .tab')
+    const count = TAB_APPS[model].length + 1
+    // the keyboard: every tab focused in turn is scrolled wholly into view
+    await tabs.first().focus()
+    for (let index = 1; index < count; index += 1) {
+      await page.keyboard.press('Tab')
+      await expect(tabs.nth(index)).toBeFocused()
+      const row = await restingTabRow(page)
+      expect(inView(row, index), `tab ${String(index)}`).toBe(true)
+    }
+    // Enter on the last page makes it the current one, which stays in view
+    await tabs.nth(count - 2).focus()
+    await page.keyboard.press('Enter')
+    await expect(tabs.nth(count - 2)).toHaveAttribute('aria-current', 'page')
+    let row = await restingTabRow(page)
+    expect(inView(row, count - 2)).toBe(true)
+    // the buttons: back to the start, where the first tab is in view again
+    const [back, forward] = await app.locator('.nav-step').all()
+    if (back === undefined || forward === undefined) {
+      throw new Error('the row has no buttons')
+    }
+    for (
+      let step = 0;
+      step < count && (await back.getAttribute('aria-disabled')) !== 'true';
+      step += 1
+    ) {
+      await back.click()
+      row = await restingTabRow(page)
+    }
+    expect(inView(row, 0)).toBe(true)
+    await expect(forward).not.toHaveAttribute('aria-disabled')
+  })
+}
+
+test('scrolls the tab row of the rapamycin app by a swipe and takes a tap at 390 px', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 900 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const page = await context.newPage()
+  await page.goto(`${PAGE}?model=rapamycin`)
+  const app = page.locator('sbmlsim-app')
+  await expect(app.locator('sbmlsim-panel path.curve').first()).toBeVisible()
+  const before = await restingTabRow(page)
+  expect(before.scrolls).toBe(true)
+  // a swipe to the left, as a finger moves the row
+  const nav = app.locator('.nav')
+  const box = await nav.boundingBox()
+  if (box === null) {
+    throw new Error('the row has no box')
+  }
+  const y = box.y + box.height / 2
+  const session = await context.newCDPSession(page)
+  await session.send('Input.dispatchTouchEvent', {
+    type: 'touchStart',
+    touchPoints: [{ x: box.x + box.width - 20, y }],
+  })
+  for (let step = 1; step <= 10; step += 1) {
+    await session.send('Input.dispatchTouchEvent', {
+      type: 'touchMove',
+      touchPoints: [{ x: box.x + box.width - 20 - step * 20, y }],
+    })
+  }
+  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  const after = await restingTabRow(page)
+  expect(after.tabs[0]?.left ?? 0).toBeLessThan((before.tabs[0]?.left ?? 0) - 10)
+  // a tap on a tab in view makes it the current page, which stays in view
+  const shown = after.tabs.findIndex((_, index) => index > 0 && inView(after, index))
+  expect(shown).toBeGreaterThan(0)
+  await app.locator('.nav .tab').nth(shown).tap()
+  await expect(app.locator('.nav .tab').nth(shown)).toHaveAttribute('aria-current', 'page')
+  expect(inView(await restingTabRow(page), shown)).toBe(true)
+  await context.close()
+})
