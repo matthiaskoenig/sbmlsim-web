@@ -32,11 +32,12 @@ env:
   # here, in the pull request which moves the pin to that head. The pin moves to
   # the head of develop with every release of this library as well. GitHub turns
   # the schedule of a repository off after 60 days without a commit, and says so.
-  # The pin is the commit of the release 0.69.3 of sbmlsim, which vendors this library at 0.14.2
-  # and starts the y axis of a static figure whose error bars reach below 0 at 0 (the explorer
+  # The pin is the commit of the release 0.69.4 of sbmlsim, which vendors this library at 0.14.3
+  # and draws its figures with sbmlsim-core 0.67.1, whose linear value axis of a quantity which is
+  # not negative starts at 0 (the explorer
   # pages, the bindings of a drawing and the demo `examples.panels.explorer`, which
   # `e2e/explorer.spec.ts` serves). It moves to the commit of the next release of sbmlsim.
-  SBMLSIM_REF: '62d5571b0fa96ce1f8f8042bd9bcb54c7016f294'
+  SBMLSIM_REF: 'bd296199a3d75830c1728f9445adba7ba2b8950c'
 
 jobs:
   build:
