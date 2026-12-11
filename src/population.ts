@@ -553,7 +553,7 @@ export function failedValues(
         value,
         text,
         label: `${knob?.label ?? declaration.scan.knob} ${text}`,
-        word: slot.failure === 'http' ? 'refused' : 'failed',
+        word: slot.failure === 'http' || slot.failure === 'seed' ? 'refused' : 'failed',
         line: failureText(slot.failure, slot.reason),
       },
     ]

@@ -1903,7 +1903,36 @@ const errorMessage = computed<string>(() => {
   return drawFailed.value ? FAILURE_MESSAGES.internal : ''
 })
 
-/** The provenance footer: the engine, the short hash of the run and its seconds. */
+/**
+ * What a reader is not shown of the drawn run because its points did not integrate, empty for
+ * nothing: a failed point is no number in any curve.
+ *
+ * A scan draws a line per value of its knob, so it names the values whose lines are missing. Else
+ * the curves are read at the state of the knobs between the points of the grid (`interpolate`),
+ * which a failed point leaves without a number where it is a corner of that state, so a figure
+ * without a finite value says that nothing ran at these settings, and a figure the failed points
+ * do not reach says nothing, until the knobs reach them.
+ */
+const failedPoints = computed<string>(() => {
+  const answer = grid.value
+  const failed = answer?.status.failed.length ?? 0
+  if (answer === null || failed === 0) {
+    return ''
+  }
+  if (drawnScan.value !== null) {
+    const values = answer.status.points
+    if (failed >= values) {
+      return `None of the ${String(values)} values of the scan ran; no line is drawn.`
+    }
+    return failed === 1
+      ? `One of the ${String(values)} values of the scan did not run; its line is not drawn.`
+      : `${String(failed)} of the ${String(values)} values of the scan did not run; their lines are not drawn.`
+  }
+  const columns = interpolate(answer, knobValues.value)
+  const drawn = Object.values(columns).some((column) => column.some(Number.isFinite))
+  return drawn ? '' : 'The simulation did not run at these settings; no curve is drawn.'
+})
+
 /** The significant digits a parameter of the table is written with. */
 const PK_DIGITS = 3
 
@@ -3825,11 +3854,14 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
       </div>
     </div>
     <div
-      v-if="errorMessage !== '' || shownFooter !== '' || shownHeldFoot !== ''"
+      v-if="
+        errorMessage !== '' || failedPoints !== '' || shownFooter !== '' || shownHeldFoot !== ''
+      "
       part="foot"
       class="foot"
     >
       <p v-if="errorMessage !== ''" class="error" role="alert">{{ errorMessage }}</p>
+      <p v-else-if="failedPoints !== ''" class="error" role="status">{{ failedPoints }}</p>
       <!-- the parts of the line break between them and never inside one, so a narrow card
            wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s`, and
            the separator vanishes at the break, so a line neither starts nor ends with one

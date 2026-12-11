@@ -271,7 +271,7 @@ The app of a model which sbmlsim writes registers the renderer of its inline bui
 
 ## Failure kinds
 
-The `kind` of `sbmlsim-error` is a short machine string, and the message is a fixed line per kind (`FAILURE_MESSAGES`), so nothing a browser or a stack trace writes reaches the page. The one text of a server which does is the reason it gives for a refusal: the `detail` of the body of an answer which is no success (`{"detail": "..."}`, the refusals of the service and of the endpoint of sbmlsim-core, or the messages of a request fastapi refuses as invalid). It is the field `reason` of the event, in a short and plain form, one line of at most 200 characters, the message of a traceback without the class of its exception and never its stack (`plainReason`), and the line a reader is shown is the line of the kind with the reason after it (`failureText`), e.g. `The simulation endpoint refused the request: The value 900 of the knob 'dose' is outside of its bounds.`; a failure without a reason has `reason: null` and the line of its kind alone:
+The `kind` of `sbmlsim-error` is a short machine string, and the message is a fixed line per kind (`FAILURE_MESSAGES`), so nothing a browser or a stack trace writes reaches the page. The one text of a server which does is the reason it gives for a refusal: the `detail` of the body of an answer which is no success (`{"detail": "..."}`, the refusals of the service and of the endpoint of sbmlsim-core, or the messages of a request fastapi refuses as invalid). It is the field `reason` of the event, in a short and plain form, one line of at most 200 characters (whole for a `seed`, below), the message of a traceback without the class of its exception and never its stack (`plainReason`), and the line a reader is shown is the line of the kind with the reason after it (`failureText`, the line of a `seed` alone), e.g. `The simulation endpoint refused the request: The value 900 of the knob 'dose' is outside of its bounds.`; a failure without a reason has `reason: null` and the line of its kind alone:
 
 | kind       | what went wrong                                                          |
 | ---------- | ------------------------------------------------------------------------ |
@@ -279,9 +279,14 @@ The `kind` of `sbmlsim-error` is a short machine string, and the message is a fi
 | `timeout`  | the endpoint did not answer within `timeout`                             |
 | `busy`     | the endpoint shed the request every time it was sent                     |
 | `http`     | the endpoint answered a status which is no success                       |
+| `seed`     | the panel declares no seed for the random values its model draws         |
 | `contract` | the payload is of another contract version                               |
 | `body`     | the answer could not be read as the payload of its route                 |
 | `internal` | the element itself could not draw what it got                            |
+
+A `seed` is the refusal of the service and of the endpoint of sbmlsim-core of a panel whose model draws values of distrib in its initial assignments and which declares no seed to draw them from (`PanelSimulation(seed=...)` of sbmlsim). A reader is shown its line alone, `The model draws random values, and no seed is declared to draw them from.`, since the fix is in the code of the page; the event carries the reason whole, uncut, which names the draws and the fix.
+
+A run whose points did not all integrate is no failure: its answer lists them in `status.failed` and the curves leave them out. A panel says below its figure that the simulation did not run at the settings of its knobs where it draws no curve there, and a scan how many of its values drew no line.
 
 A request which was stopped (`aborted`), superseded by a newer one or stopped by `freeze()`, is no failure and dispatches nothing.
 

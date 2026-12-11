@@ -7,6 +7,7 @@ import {
   PanelClient,
   PanelRequestError,
   REASON_LENGTH,
+  SEED_PATTERN,
   failureDetail,
   failureText,
   plainReason,
@@ -1319,6 +1320,47 @@ describe('the reason of a refusal', () => {
     for (const none of [undefined, null, 3, {}, '', '   ', []]) {
       expect(plainReason(none)).toBeNull()
     }
+  })
+
+  it('fails the refusal of a panel which declares no seed for the draws of its model as a seed', async () => {
+    const client = new PanelClient(ENDPOINT, DEFAULT_TIMEOUT)
+    // the refusal of the service and of the endpoint of sbmlsim-core of a model of many draws,
+    // whose words of the seed come after the cut of the line a reader is shown
+    const draws = Array.from({ length: 20 }, (_, index) => `k__${String(index)}`).join(', ')
+    const panel =
+      `The panel 'panelA' runs a model which draws ${draws} of distrib in its initial ` +
+      'assignments, which every simulation draws from its seed: the panel declares no seed, give ' +
+      'it one, `PanelSimulation(seed=...)` or the attribute `seed` of its `simulation`.'
+    expect(panel.indexOf('declares no seed')).toBeGreaterThan(REASON_LENGTH)
+    serve(() => Promise.resolve(json({ detail: panel }, 422)))
+    const refused = await errorOf(client.simulate('modelA', 'panelA', {}))
+    expect(refused.kind).toBe('seed')
+    // the reason whole, which ends in its fix, for the author of the page
+    expect(refused.reason).toBe(panel)
+    expect(refused.reason?.endsWith('`seed` of its `simulation`.')).toBe(true)
+    expect(refused.message).toBe(FAILURE_MESSAGES.seed)
+    expect(failureDetail(refused.kind, refused.reason)).toEqual({
+      kind: 'seed',
+      message: FAILURE_MESSAGES.seed,
+      reason: panel,
+    })
+    // the refusal of a live figure of the endpoint of sbmlsim-core, of the panel of its simulation
+    const live =
+      "The panel 'timecourse/task_decay' runs a model which draws k__0 of distrib in its initial " +
+      'assignments, which every simulation draws from its seed: the panel declares no seed, give ' +
+      'it one, `PanelSimulation(seed=...)` or the attribute `seed` of its `simulation`.'
+    serve(() => Promise.resolve(json({ detail: live }, 422)))
+    expect((await errorOf(client.simulate('modelA', 'panelA', {}))).kind).toBe('seed')
+    // a refusal which speaks of a seed and of no draw stays one of http
+    for (const other of [
+      'The seed of the run is no integer of [0, 2^64).',
+      'the panel declares no seed',
+      'k of distrib is unknown',
+    ]) {
+      serve(() => Promise.resolve(json({ detail: other }, 422)))
+      expect((await errorOf(client.simulate('modelA', 'panelA', {}))).kind).toBe('http')
+    }
+    expect(SEED_PATTERN.test(panel)).toBe(true)
   })
 
   it('ends the line of a reason with one mark', () => {

@@ -1658,6 +1658,72 @@ describe('a failure never reaches the page', () => {
     }
   })
 
+  it('says that the panel declares no seed for the random values of its model, and nothing of the code', async () => {
+    // the 422 of the service and of the endpoint of sbmlsim-core for a panel whose model draws
+    // values of distrib and which declares no seed: its fix is for the author of the page
+    const detail =
+      "The panel 'panelA' runs a model which draws k__0 of distrib in its initial assignments, " +
+      'which every simulation draws from its seed: the panel declares no seed, give it one, ' +
+      '`PanelSimulation(seed=...)` or the attribute `seed` of its `simulation`.'
+    served.simulate = () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ detail }), {
+          status: 422,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    const seen: { kind: string; message: string; reason: string | null }[] = []
+    const element = await mount({ endpoint: '/api-root', model: 'modelA', panel: 'panelA' })
+    element.addEventListener('sbmlsim-error', (event) => {
+      seen.push(
+        (event as CustomEvent<{ kind: string; message: string; reason: string | null }>).detail,
+      )
+    })
+    await element.activate()
+    await nextTick()
+    expect(textOf(element, '.error')).toBe(
+      'The model draws random values, and no seed is declared to draw them from.',
+    )
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.kind).toBe('seed')
+    expect(seen[0]?.message).toBe(textOf(element, '.error'))
+    // the page is given the reason whole, its fix among it
+    expect(seen[0]?.reason).toBe(detail)
+  })
+
+  it('says that nothing ran at the settings where it draws no curve, and nothing elsewhere', async () => {
+    // the grid of `knobB` over AXIS_VALUES; the panel reads its curves at the state of its knobs
+    const points = AXIS_VALUES.length
+    const failing = (failed: number[]): SimulateResponse => {
+      const answer = run()
+      const gaps = (rows: (number | null)[][] | undefined): (number | null)[][] =>
+        (rows ?? []).map((row, index) => (failed.includes(index) ? row.map(() => null) : row))
+      return {
+        ...answer,
+        curves: { curveA: gaps(answer.curves.curveA), curveB: gaps(answer.curves.curveB) },
+        status: { ok: failed.length === 0, points, failed },
+      }
+    }
+    const nowhere = 'The simulation did not run at these settings; no curve is drawn.'
+    // every point failed: no curve anywhere
+    served.simulate = () => Promise.resolve(failing(AXIS_VALUES.map((_, index) => index)))
+    const none = await started()
+    expect(textOf(none, '.error')).toBe(nowhere)
+    expect(shadow(none).querySelector('.error')?.getAttribute('role')).toBe('status')
+    // a point the state of the knobs does not reach, `knobB` at its default 1, the last point:
+    // the curves are drawn, and nothing is said
+    expect(AXIS_VALUES.indexOf(1)).toBe(points - 1)
+    served.simulate = () => Promise.resolve(failing([0]))
+    const far = await started()
+    expect(figure(far)).toContain('<svg')
+    expect(textOf(far, '.error')).toBe('')
+    // the point of the state of the knobs: its curves are gone, and the panel says so
+    served.simulate = () => Promise.resolve(failing([points - 1]))
+    expect(textOf(await started(), '.error')).toBe(nowhere)
+    served.simulate = () => Promise.resolve(failing([]))
+    expect(textOf(await started(), '.error')).toBe('')
+  })
+
   it('keeps its controls when a simulation fails, and runs again on the next release', async () => {
     // a failure is no freeze: the panel says what failed and the next move of
     // a knob is the retry, the knob its grid covered among them, since the run
@@ -4024,6 +4090,25 @@ describe('the scan of a page', () => {
     expect(second.every((one) => one.includes('stroke-dasharray'))).toBe(true)
     expect(lines.filter((one) => one.includes('--sbmlsim-ramp-1'))).toHaveLength(2)
     expect(lines.filter((one) => one.includes('--sbmlsim-ramp-6'))).toHaveLength(2)
+  })
+
+  it('says how many values of the scan drew no line', async () => {
+    const failing = (failed: number[]): SimulateResponse => {
+      const answer = scanRun([0.2, 0.6, 1])
+      return { ...answer, status: { ok: false, points: 3, failed } }
+    }
+    served.simulate = () => Promise.resolve(failing([1]))
+    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+      'One of the 3 values of the scan did not run; its line is not drawn.',
+    )
+    served.simulate = () => Promise.resolve(failing([0, 2]))
+    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+      '2 of the 3 values of the scan did not run; their lines are not drawn.',
+    )
+    served.simulate = () => Promise.resolve(failing([0, 1, 2]))
+    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+      'None of the 3 values of the scan ran; no line is drawn.',
+    )
   })
 
   it('runs again at the new value of another knob, which stays live', async () => {
