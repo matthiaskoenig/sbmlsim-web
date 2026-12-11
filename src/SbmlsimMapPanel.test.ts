@@ -131,6 +131,8 @@ let holding = false
 let missingTargets: string[] = []
 /** The flows whose map runs do not integrate. */
 let failingFlows: number[] = []
+/** The flows whose map runs the endpoint refuses, a run which does not answer. */
+let refusedFlows: number[] = []
 /** The declaration held back until a test releases it, `null` for one answered at once. */
 let heldDeclaration: (() => void) | null = null
 /** Whether the endpoint holds the declaration back. */
@@ -148,6 +150,14 @@ function answer(url: string, init: RequestInit): Promise<Response> {
     }
     simulations.push(body)
     const flow = body.values.flow ?? 1
+    if (refusedFlows.includes(flow)) {
+      return Promise.resolve(
+        new Response(JSON.stringify({ detail: 'refused' }), {
+          status: 500,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    }
     // a grid of the flow is a row of every value, as the endpoint answers a scan of the page
     const flows = body.grid?.flow
     const reply = (): Response =>
@@ -302,6 +312,7 @@ afterEach(() => {
   holding = false
   missingTargets = []
   failingFlows = []
+  refusedFlows = []
   heldDeclaration = null
   holdingDeclaration = false
   resetRenderer()
@@ -379,6 +390,19 @@ describe('the map panel', () => {
     await settled()
     expect(fills(element, 'o2')).toEqual(expectedFills('o2', 10, 1))
     expect(root(element).querySelector('.foot .error')).toBeNull()
+  })
+
+  it('says that its run did not answer rather than that its points did not integrate', async () => {
+    failingFlows = [2]
+    refusedFlows = [1]
+    const element = await part(MAP_TAG, 'lobule', JSON.stringify({ flow: 2 }))
+    expect(root(element).querySelector('.foot [role="status"]')).not.toBeNull()
+    // a run which does not answer keeps the maps of the last one, and says so alone
+    element.setAttribute('values', JSON.stringify({ flow: 1 }))
+    await settled()
+    expect(root(element).querySelector('.foot [role="alert"]')).not.toBeNull()
+    expect(root(element).querySelector('.foot [role="status"]')).toBeNull()
+    expect(root(element).querySelector('.foot .provenance')).toBeNull()
   })
 
   it('keeps the line of a failed run in the foot of a compact panel', async () => {
@@ -631,9 +655,13 @@ describe('a map of a scan of the page', () => {
     // the map of the value which ran is drawn, the one of the value which did not is not
     expect(fills(element, 'o2-0').includes(MISSING)).toBe(false)
     expect(fills(element, 'o2-1').every((one) => one === MISSING)).toBe(true)
-    expect(root(element).querySelector('.foot .error')?.textContent).toBe(
-      'One of the 2 values of the scan did not run (2 ml/min); its maps show no value.',
-    )
+    const line = 'One of the 2 values of the scan did not run (2 ml/min); its maps show no value.'
+    expect(root(element).querySelector('.foot .error')?.textContent).toBe(line)
+    // the value shown, the failed one here, picks no run and leaves the line as it is
+    element.setAttribute('scan', SCAN.replace('"shown":2', '"shown":0.5'))
+    await settled()
+    expect(simulations).toHaveLength(1)
+    expect(root(element).querySelector('.foot .error')?.textContent).toBe(line)
     failingFlows = [0.5, 2]
     element.setAttribute('values', JSON.stringify({ o2_in: 0.1 }))
     await settled()

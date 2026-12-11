@@ -18,7 +18,10 @@ export interface FailedRun {
    * order of the grid; `null` for a run of no scan.
    */
   scan: readonly string[] | null
-  /** Whether the figure shows any value of the run at the state of the knobs. */
+  /**
+   * Whether the figure shows any value of the run at the state of the knobs; a scan, which names
+   * its values which did not run, does not read it.
+   */
   drawn: boolean
 }
 

@@ -578,7 +578,7 @@ const failedPoints = computed<string>(() => {
   return failedRunLine(
     {
       failed: runs.flatMap((other, index) =>
-        other === null || other.status.failed.length > 0 ? [index] : [],
+        other !== null && other.status.failed.length > 0 ? [index] : [],
       ),
       points: runs.length,
       scan: scan.labels,

@@ -41,7 +41,7 @@
  * `--_fg: var(--sbmlsim-fg, <the value of this table>)`, which only *reads*
  * the public one, so a value from anywhere above the panel wins and the table
  * below is the fallback; the panel then re-exports the private tokens under
- * the public names inside its shadow root (`.panel` of `SbmlsimPanel.ce.vue`),
+ * the public names inside its shadow root (`.figure-svg` of `SbmlsimPanel.ce.vue`),
  * so the figure, which writes `var(--sbmlsim-ramp-1, ...)` itself, sees the
  * same values.
  *
