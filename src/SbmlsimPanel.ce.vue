@@ -1903,6 +1903,29 @@ const errorMessage = computed<string>(() => {
   return drawFailed.value ? FAILURE_MESSAGES.internal : ''
 })
 
+/**
+ * The points of the drawn run which did not integrate, as a reader reads them, empty for none: a
+ * failed point is no number in any curve, so a run whose every point failed draws no curve and
+ * would otherwise leave an empty figure without a word.
+ */
+const failedPoints = computed<string>(() => {
+  const status = grid.value?.status
+  const failed = status?.failed.length ?? 0
+  if (status === undefined || failed === 0) {
+    return ''
+  }
+  const points = status.points
+  if (points <= 1) {
+    return 'The simulation of the panel did not run at these settings; its curves are not drawn.'
+  }
+  if (failed >= points) {
+    return `None of the ${String(points)} points of the grid ran at these settings; the curves are not drawn.`
+  }
+  return failed === 1
+    ? `One of the ${String(points)} points of the grid did not run at these settings; the curves leave it out.`
+    : `${String(failed)} of the ${String(points)} points of the grid did not run at these settings; the curves leave them out.`
+})
+
 /** The provenance footer: the engine, the short hash of the run and its seconds. */
 /** The significant digits a parameter of the table is written with. */
 const PK_DIGITS = 3
@@ -3825,11 +3848,14 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
       </div>
     </div>
     <div
-      v-if="errorMessage !== '' || shownFooter !== '' || shownHeldFoot !== ''"
+      v-if="
+        errorMessage !== '' || failedPoints !== '' || shownFooter !== '' || shownHeldFoot !== ''
+      "
       part="foot"
       class="foot"
     >
       <p v-if="errorMessage !== ''" class="error" role="alert">{{ errorMessage }}</p>
+      <p v-else-if="failedPoints !== ''" class="error" role="status">{{ failedPoints }}</p>
       <!-- the parts of the line break between them and never inside one, so a narrow card
            wraps the line at a separator and not inside `sbmlsim-core 0.51.1` or `0.42 s`, and
            the separator vanishes at the break, so a line neither starts nor ends with one

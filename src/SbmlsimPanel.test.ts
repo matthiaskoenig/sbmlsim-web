@@ -1658,6 +1658,73 @@ describe('a failure never reaches the page', () => {
     }
   })
 
+  it('says that the panel declares no seed for the random values of its model, and nothing of the code', async () => {
+    // the 422 of the service and of the endpoint of sbmlsim-core for a panel whose model draws
+    // values of distrib and which declares no seed: its fix is for the author of the page
+    const detail =
+      "The panel 'panelA' runs a model which draws k__0 of distrib in its initial assignments, " +
+      'which every simulation draws from its seed: the panel declares no seed, give it one, ' +
+      '`PanelSimulation(seed=...)` or the attribute `seed` of its `simulation`.'
+    served.simulate = () =>
+      Promise.resolve(
+        new Response(JSON.stringify({ detail }), {
+          status: 422,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+    const seen: { kind: string; message: string; reason: string | null }[] = []
+    const element = await mount({ endpoint: '/api-root', model: 'modelA', panel: 'panelA' })
+    element.addEventListener('sbmlsim-error', (event) => {
+      seen.push(
+        (event as CustomEvent<{ kind: string; message: string; reason: string | null }>).detail,
+      )
+    })
+    await element.activate()
+    await nextTick()
+    expect(textOf(element, '.error')).toBe(
+      'The model draws random values, and this panel declares no seed to draw them from.',
+    )
+    expect(seen).toHaveLength(1)
+    expect(seen[0]?.kind).toBe('seed')
+    expect(seen[0]?.message).toBe(textOf(element, '.error'))
+    // the page is given the reason, as far as a reason is shown
+    expect(seen[0]?.reason).toMatch(/^The panel 'panelA' runs a model which draws k__0 of distrib/)
+  })
+
+  it('says how many points of the grid did not run, and that a run of none drew nothing', async () => {
+    const points = AXIS_VALUES.length
+    const failing = (failed: number[]): SimulateResponse => {
+      const answer = run()
+      return {
+        ...answer,
+        curves: {
+          curveA:
+            answer.curves.curveA?.map((row, index) =>
+              failed.includes(index) ? row.map(() => null) : row,
+            ) ?? [],
+          curveB:
+            answer.curves.curveB?.map((row, index) =>
+              failed.includes(index) ? row.map(() => null) : row,
+            ) ?? [],
+        },
+        status: { ok: failed.length === 0, points, failed },
+      }
+    }
+    served.simulate = () => Promise.resolve(failing([0]))
+    const one = await started()
+    expect(textOf(one, '.error')).toBe(
+      `One of the ${String(points)} points of the grid did not run at these settings; the curves leave it out.`,
+    )
+    expect(shadow(one).querySelector('.error')?.getAttribute('role')).toBe('status')
+    served.simulate = () => Promise.resolve(failing(AXIS_VALUES.map((_, index) => index)))
+    const none = await started()
+    expect(textOf(none, '.error')).toBe(
+      `None of the ${String(points)} points of the grid ran at these settings; the curves are not drawn.`,
+    )
+    served.simulate = () => Promise.resolve(failing([]))
+    expect(textOf(await started(), '.error')).toBe('')
+  })
+
   it('keeps its controls when a simulation fails, and runs again on the next release', async () => {
     // a failure is no freeze: the panel says what failed and the next move of
     // a knob is the retry, the knob its grid covered among them, since the run

@@ -279,9 +279,14 @@ The `kind` of `sbmlsim-error` is a short machine string, and the message is a fi
 | `timeout`  | the endpoint did not answer within `timeout`                             |
 | `busy`     | the endpoint shed the request every time it was sent                     |
 | `http`     | the endpoint answered a status which is no success                       |
+| `seed`     | the panel declares no seed for the random values its model draws         |
 | `contract` | the payload is of another contract version                               |
 | `body`     | the answer could not be read as the payload of its route                 |
 | `internal` | the element itself could not draw what it got                            |
+
+A `seed` is the refusal of the service and of the endpoint of sbmlsim-core of a panel whose model draws values of distrib in its initial assignments and which declares no seed to draw them from (`PanelSimulation(seed=...)` of sbmlsim). A reader is shown its line alone, `The model draws random values, and this panel declares no seed to draw them from.`, since the fix is in the code of the page; the event carries the reason, which names the draws and the fix.
+
+A run whose points did not all integrate is no failure: its answer lists them in `status.failed`, the curves leave them out, and a panel says how many of the points of its grid did not run, or that none did, below its figure.
 
 A request which was stopped (`aborted`), superseded by a newer one or stopped by `freeze()`, is no failure and dispatches nothing.
 

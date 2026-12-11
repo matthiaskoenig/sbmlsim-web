@@ -60,11 +60,13 @@ import type {
  * `aborted` is the one which is no failure: it is what a request which was
  * superseded or stopped answers with, and the element which stopped it drops
  * it instead of showing it. `busy` is a request the endpoint shed as long as
- * the client retried it (`BUSY_ATTEMPTS`). `internal` is never thrown by the
- * client; it is the kind of a failure of the renderer itself.
+ * the client retried it (`BUSY_ATTEMPTS`). `seed` is the refusal of a panel whose model draws
+ * random values of distrib and which declares no seed to draw them from (`SEED_PATTERN`), a fault
+ * of the page and not of the endpoint. `internal` is never thrown by the client; it is the kind of
+ * a failure of the renderer itself.
  */
 export type FailureKind =
-  'network' | 'timeout' | 'busy' | 'http' | 'contract' | 'body' | 'aborted' | 'internal'
+  'network' | 'timeout' | 'busy' | 'http' | 'seed' | 'contract' | 'body' | 'aborted' | 'internal'
 
 /** The one line a reader is shown per kind; none of them names a url or a host. */
 export const FAILURE_MESSAGES: Readonly<Record<FailureKind, string>> = {
@@ -72,6 +74,7 @@ export const FAILURE_MESSAGES: Readonly<Record<FailureKind, string>> = {
   timeout: 'The simulation endpoint did not answer in time.',
   busy: 'The simulation endpoint is busy; move a control to try again.',
   http: 'The simulation endpoint refused the request.',
+  seed: 'The model draws random values, and this panel declares no seed to draw them from.',
   contract: 'The simulation endpoint speaks another version of the panel contract.',
   body: 'The answer of the simulation endpoint could not be read.',
   aborted: 'The request was stopped.',
@@ -140,6 +143,10 @@ export function plainReason(detail: unknown): string | null {
  * Get the line a reader is shown about a failure: the line of its kind and, where the endpoint
  * gave one, its reason.
  *
+ * The line of a missing seed is shown alone: its reason names the code of the page which declares
+ * the panel (`PanelSimulation(seed=...)`), which its author reads from the error and the event
+ * (`failureDetail`), and a reader of the page cannot act on.
+ *
  * @param kind what went wrong
  * @param reason the reason the endpoint gave, `null` for none
  * @returns the line of the kind (`FAILURE_MESSAGES`), and with a reason the line without its
@@ -147,7 +154,7 @@ export function plainReason(detail: unknown): string | null {
  */
 export function failureText(kind: FailureKind, reason: string | null): string {
   const line = FAILURE_MESSAGES[kind]
-  if (reason === null || reason === '') {
+  if (reason === null || reason === '' || kind === 'seed') {
     return line
   }
   const ended = /[.!?\u2026]$/.test(reason) ? reason : `${reason}.`
@@ -243,17 +250,39 @@ export type EndpointFetch = (url: string, init: RequestInit) => Promise<Response
 const DEADLINE_PATTERN = /worker deadline exceeded/i
 
 /**
+ * What the refusal of a panel whose model draws random values and which declares no seed says: the
+ * service of sbmlsim and the endpoint of sbmlsim-core refuse such a run with a 422 whose `detail`
+ * names the draws `of distrib` and that the panel `declares no seed`; a live figure of the
+ * service names the draws `of distrib` of a simulation which `has no seed`. Such an answer is a
+ * `seed`. It is matched on the whole `detail`, whose line a reader is shown is cut
+ * (`REASON_LENGTH`) before it says so.
+ */
+export const SEED_PATTERN = /\bof distrib\b.*\b(?:declares|has) no seed\b/is
+
+/** The reason of an answer which is no success, and whether it is the refusal of a missing seed. */
+interface Refusal {
+  /** The reason of its `detail` (`plainReason`), `null` for a body without one. */
+  reason: string | null
+  /** Whether its `detail` is the refusal of a panel which declares no seed (`SEED_PATTERN`). */
+  seed: boolean
+}
+
+/**
  * Get the reason an answer which is no success gives, in the form a reader is shown.
  *
  * @param answer the answer of a failure, whose body is read here and nowhere else
- * @returns the reason of its `detail` (`plainReason`), `null` for a body without one
+ * @returns its reason and whether it refuses a panel without a seed
  */
-async function refusalReason(answer: Response): Promise<string | null> {
+async function refusalOf(answer: Response): Promise<Refusal> {
   try {
     const body = (await answer.json()) as { detail?: unknown } | null
-    return plainReason(body?.detail)
+    const detail = body?.detail
+    return {
+      reason: plainReason(detail),
+      seed: typeof detail === 'string' && SEED_PATTERN.test(detail),
+    }
   } catch {
-    return null
+    return { reason: null, seed: false }
   }
 }
 
@@ -1519,10 +1548,10 @@ export class PanelClient {
         return new Shed(answer.headers.get('retry-after'))
       }
       if (!answer.ok) {
-        const reason = await refusalReason(answer)
+        const { reason, seed } = await refusalOf(answer)
         // a job of a function of the page which ran past the deadline of its pool is a timeout
         const late = local !== null && reason !== null && DEADLINE_PATTERN.test(reason)
-        throw new PanelRequestError(late ? 'timeout' : 'http', undefined, reason)
+        throw new PanelRequestError(late ? 'timeout' : seed ? 'seed' : 'http', undefined, reason)
       }
       let parsed: unknown
       try {
