@@ -186,6 +186,71 @@ test.describe('the glimepiride example', () => {
     await expect(page.locator('sbmlsim-app .curve-band')).toHaveCount(0, { timeout: 60_000 })
   })
 
+  for (const width of [1280, 390]) {
+    for (const scheme of ['light', 'dark'] as const) {
+      test(`shades the band of the draws clearly in the ${scheme} scheme, at ${String(width)} px`, async ({
+        page,
+      }) => {
+        // the page follows the scheme of the system of the reader (`color-scheme: light dark`)
+        await page.emulateMedia({ colorScheme: scheme })
+        await page.setViewportSize({ width, height: 900 })
+        await page.goto(PAGE)
+        const band = page.locator('sbmlsim-app .curve-band').first()
+        await expect(band).toBeAttached({ timeout: 60_000 })
+        // the band as it is painted: its fill over the surface of the card of its panel, against
+        // that surface, and the line of its curve against that surface
+        const painted = await band.evaluate((path) => {
+          /** The channels and the alpha of a computed colour, `rgb()` or `color(srgb ...)`. */
+          const read = (colour: string): number[] => {
+            const numbers = (colour.match(/[\d.]+/g) ?? []).map(Number)
+            const [r = 0, g = 0, b = 0] = numbers
+            const alpha = numbers[3] ?? 1
+            return colour.startsWith('color(srgb')
+              ? [r * 255, g * 255, b * 255, alpha]
+              : [r, g, b, alpha]
+          }
+          let node: Node | null = path
+          let surface = [255, 255, 255, 1]
+          while (node !== null) {
+            if (node instanceof Element) {
+              const one = read(getComputedStyle(node).backgroundColor)
+              if ((one[3] ?? 0) > 0) {
+                surface = one
+                break
+              }
+            }
+            node = node.parentNode instanceof ShadowRoot ? node.parentNode.host : node.parentNode
+          }
+          const style = getComputedStyle(path)
+          return { fill: read(style.fill), opacity: Number(style.fillOpacity), surface }
+        })
+        // the alpha of the fill and its opacity, whichever of the two carries the share
+        const [r = 0, g = 0, b = 0, own = 1] = painted.fill
+        const alpha = own * painted.opacity
+        const shaded = [r, g, b].map(
+          (value, index) => value * alpha + (painted.surface[index] ?? 0) * (1 - alpha),
+        )
+        const luminance = (rgb: number[]): number => {
+          const [lr = 0, lg = 0, lb = 0] = rgb.map((value) => {
+            const share = value / 255
+            return share <= 0.03928 ? share / 12.92 : ((share + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * lr + 0.7152 * lg + 0.0722 * lb
+        }
+        const [shade, ground] = [luminance(shaded), luminance(painted.surface)]
+        const contrast = (Math.max(shade, ground) + 0.05) / (Math.min(shade, ground) + 0.05)
+        if (scheme === 'light') {
+          // the light scheme is as it was: 18 % of the colour of the curve
+          expect(alpha).toBeCloseTo(0.18, 2)
+        }
+        // the band of the first colour of the ramp stands out of the surface as much in the dark
+        // scheme as in the light one, where 18 % of it on white is 1.47:1; 18 % of the light
+        // colour of the dark ramp on the dark surface was 1.2:1, barely visible
+        expect(contrast).toBeGreaterThanOrEqual(1.45)
+      })
+    }
+  }
+
   test('takes the table away while the app shows its information', async ({ page }) => {
     await page.goto(PAGE)
     const cmax = parameter(page, 'Cmax')

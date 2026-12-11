@@ -63,6 +63,7 @@ import {
 } from './client'
 import type { FailureKind } from './client'
 import type { ColorScale, MapDeclaration, PanelAxis, SimulateResponse } from './contract'
+import { MAP_FAILED, failedRunLine } from './failed'
 import KnobControl from './KnobControl.ce.vue'
 import { iconGutter } from './icons'
 import { drawableKnob, keepControlKeys, knobLabel, ownValue, sameValue } from './knob'
@@ -549,6 +550,42 @@ const failureText = computed<string>(() => {
     return ''
   }
   return kind === 'renderer' ? NO_RENDERER : failureLine(kind, failedReason.value)
+})
+
+/**
+ * What a reader is not shown of the drawn run because its points did not integrate, empty for
+ * nothing, as a panel says it (`failedRunLine`): a scan names its values whose maps show no
+ * value, and a run of the knobs, one point, says that nothing ran at these settings.
+ */
+const failedPoints = computed<string>(() => {
+  const one = answer.value
+  if (one === null) {
+    return ''
+  }
+  const scan = runScan.value
+  if (scan === null) {
+    return failedRunLine(
+      {
+        failed: one.status.failed,
+        points: one.status.points,
+        scan: null,
+        drawn: one.status.failed.length < one.status.points,
+      },
+      MAP_FAILED,
+    )
+  }
+  const runs = scanRuns.value
+  return failedRunLine(
+    {
+      failed: runs.flatMap((other, index) =>
+        other === null || other.status.failed.length > 0 ? [index] : [],
+      ),
+      points: runs.length,
+      scan: scan.labels,
+      drawn: true,
+    },
+    MAP_FAILED,
+  )
 })
 
 /** Stop play, also the play a run on its way would start. */
@@ -1221,10 +1258,19 @@ defineExpose({ activate, freeze, reset, result })
         </section>
       </div>
     </div>
-    <!-- a compact panel has a foot for an error alone, so its card ends under its maps -->
-    <div v-if="!props.compact || failureText !== ''" part="foot" class="foot">
+    <!-- a compact panel has a foot for an error and the line of a run which did not integrate
+         alone, so its card ends under its maps -->
+    <div
+      v-if="!props.compact || failureText !== '' || failedPoints !== ''"
+      part="foot"
+      class="foot"
+    >
       <p v-if="failureText !== ''" class="error" role="alert">{{ failureText }}</p>
-      <p v-else-if="runLine.length > 0 && !props.compact" class="provenance separated">
+      <p v-else-if="failedPoints !== ''" class="error" role="status">{{ failedPoints }}</p>
+      <p
+        v-if="failureText === '' && runLine.length > 0 && !props.compact"
+        class="provenance separated"
+      >
         <span class="separated-parts"
           ><template v-for="(one, index) in runLine" :key="index"
             ><template v-if="index > 0">{{ ' ' }}</template

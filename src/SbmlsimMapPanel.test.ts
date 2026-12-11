@@ -42,14 +42,16 @@ function valueOf(k: number, row: number, flow: number): number | null {
 
 /**
  * The answer of a map run of the tests: the value of the zone `k` of a readout at `row` is
- * `valueOf(k, row, flow)`, and a target of `missing` is no number.
+ * `valueOf(k, row, flow)`, a target of `missing` is no number, and a run of a flow of
+ * `failingFlows` did not integrate, a point without a number in `status.failed`.
  */
 function mapAnswer(flow: number, missing: string[] = []): SimulateResponse {
+  const failed = failingFlows.includes(flow)
   const curves: Record<string, (number | null)[][]> = {}
   for (const readout of MAP.readouts) {
     readout.targets.forEach((target, k) => {
       curves[target] = [
-        TIMES.map((row) => (missing.includes(target) ? null : valueOf(k, row, flow))),
+        TIMES.map((row) => (failed || missing.includes(target) ? null : valueOf(k, row, flow))),
       ]
     })
   }
@@ -70,7 +72,7 @@ function mapAnswer(flow: number, missing: string[] = []): SimulateResponse {
       seconds: 0.25,
       created: '2026-12-01T00:00:00Z',
     },
-    status: { ok: true, points: 1, failed: [] },
+    status: failed ? { ok: false, points: 1, failed: [0] } : { ok: true, points: 1, failed: [] },
   }
 }
 
@@ -85,7 +87,11 @@ function gridAnswer(flows: number[]): SimulateResponse {
     curves: Object.fromEntries(
       Object.keys(first.curves).map((id) => [id, rows.map((one) => one.curves[id]?.[0] ?? [])]),
     ),
-    status: { ok: true, points: flows.length, failed: [] },
+    status: {
+      ok: !rows.some((one) => !one.status.ok),
+      points: flows.length,
+      failed: flows.flatMap((flow, index) => (failingFlows.includes(flow) ? [index] : [])),
+    },
   }
 }
 
@@ -123,6 +129,8 @@ let held: Pending[] = []
 let holding = false
 /** The targets the map runs leave without a number. */
 let missingTargets: string[] = []
+/** The flows whose map runs do not integrate. */
+let failingFlows: number[] = []
 /** The declaration held back until a test releases it, `null` for one answered at once. */
 let heldDeclaration: (() => void) | null = null
 /** Whether the endpoint holds the declaration back. */
@@ -293,6 +301,7 @@ afterEach(() => {
   held = []
   holding = false
   missingTargets = []
+  failingFlows = []
   heldDeclaration = null
   holdingDeclaration = false
   resetRenderer()
@@ -351,6 +360,34 @@ describe('the map panel', () => {
     expect(drawn[2]).toBe(MISSING)
     expect(drawn).toEqual(expectedFills('o2', 10, 1))
     expect(drawn.filter((one) => one === MISSING)).toHaveLength(1)
+  })
+
+  it('says that nothing ran at the settings of its knobs where its run did not integrate', async () => {
+    failingFlows = [2]
+    const element = await part(MAP_TAG, 'lobule', JSON.stringify({ flow: 2 }))
+    // every polygon is drawn without a value, the line says why, and the run is still named
+    expect(fills(element, 'o2').every((one) => one === MISSING)).toBe(true)
+    const line = root(element).querySelector('.foot .error')
+    expect(line?.textContent).toBe(
+      'The simulation did not run at these settings; the maps show no value.',
+    )
+    // a status and no alert, which is for a run which did not answer
+    expect(line?.getAttribute('role')).toBe('status')
+    expect(root(element).querySelector('.foot .provenance')).not.toBeNull()
+    // a setting which runs draws its maps, and the line is gone
+    element.setAttribute('values', JSON.stringify({ flow: 1 }))
+    await settled()
+    expect(fills(element, 'o2')).toEqual(expectedFills('o2', 10, 1))
+    expect(root(element).querySelector('.foot .error')).toBeNull()
+  })
+
+  it('keeps the line of a failed run in the foot of a compact panel', async () => {
+    failingFlows = [2]
+    const element = await part(MAP_TAG, 'lobule', JSON.stringify({ flow: 2 }), { compact: '' })
+    expect(root(element).querySelector('.foot .error')?.textContent).toBe(
+      'The simulation did not run at these settings; the maps show no value.',
+    )
+    expect(root(element).querySelector('.foot .provenance')).toBeNull()
   })
 
   /** Lay the figure of a map panel out as wide as given. */
@@ -586,6 +623,23 @@ describe('a map of a scan of the page', () => {
     shares: [0, 0.25, 0.5, 0.75, 1],
     labels: ['0.5 ml/min', '1 ml/min', '1.25 ml/min', '1.5 ml/min', '2 ml/min'],
     shown: 1.5,
+  })
+
+  it('names the values of the scan whose maps show no value', async () => {
+    failingFlows = [2]
+    const element = await part(MAP_TAG, 'lobule', undefined, { scan: SCAN })
+    // the map of the value which ran is drawn, the one of the value which did not is not
+    expect(fills(element, 'o2-0').includes(MISSING)).toBe(false)
+    expect(fills(element, 'o2-1').every((one) => one === MISSING)).toBe(true)
+    expect(root(element).querySelector('.foot .error')?.textContent).toBe(
+      'One of the 2 values of the scan did not run (2 ml/min); its maps show no value.',
+    )
+    failingFlows = [0.5, 2]
+    element.setAttribute('values', JSON.stringify({ o2_in: 0.1 }))
+    await settled()
+    expect(root(element).querySelector('.foot .error')?.textContent).toBe(
+      'None of the 2 values of the scan ran; no map shows a value.',
+    )
   })
 
   /** Lay the figure of a map panel out as wide as given. */
