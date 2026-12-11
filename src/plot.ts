@@ -63,6 +63,10 @@
  * - a reference band (`PlotSpec.bands`) is a range of the y axis across the
  *   plot, beneath the curves and the study data, with its label inside it and
  *   no legend entry, and the y axis always holds it,
+ * - the prediction band of a curve (`Series.prediction`) is drawn in its colour
+ *   and lighter (`--sbmlsim-prediction-fill`) beneath the band of every curve,
+ *   and a figure which draws one names both kinds of band in its legend, after
+ *   the curves (`PlotSpec.bandKey`),
  * - the label of an axis is `<label> [<unit>]`, the `name` of an `Axis`,
  * - a figure of a scan of a page (`PlotSpec.scan`) draws every curve once per
  *   value of the scan, each line in the colour of the ramp at the position of
@@ -98,6 +102,14 @@ export interface SeriesBand {
   high: number[]
 }
 
+/** The legend entries of the two ranges of a curve, see `PlotSpec.bandKey`. */
+export interface BandKey {
+  /** The entry of the band (`Series.band`). */
+  band: string
+  /** The entry of the prediction band (`Series.prediction`). */
+  prediction: string
+}
+
 /** One curve of a figure: the values of a selection over the x of its spec. */
 export interface Series {
   /** The id of the curve, which the study data of a panel names to sit under it. */
@@ -115,6 +127,13 @@ export interface Series {
    * one; the axis of the figure holds it as it holds the values.
    */
   band?: SeriesBand
+  /**
+   * The wider range drawn under `band` in the colour of the curve and lighter,
+   * beneath the band of every curve of the figure, e.g. where a new observation
+   * falls; absent for a curve without one, which is drawn as before. The axis
+   * holds it as it holds the band.
+   */
+  prediction?: SeriesBand
   /**
    * The values of the curve at every value of the scan of the figure
    * (`PlotSpec.scan`), one line each over `PlotSpec.x` in the order of the
@@ -246,6 +265,16 @@ export interface PlotSpec {
   points?: Points[]
   /** The reference bands drawn across the plot under everything else, none without. */
   bands?: ReferenceBand[]
+  /**
+   * The legend entries of the two ranges of a curve (`Series.band` and
+   * `Series.prediction`), which the legend lists after the curves, e.g.
+   * `model (5-95 %)` and `observations (5-95 %)`: two shades of every colour are
+   * told apart by their names alone. A caller gives it for a figure whose answer
+   * carries a prediction band, also at a position where that band has no value,
+   * so the legend holds still while the knobs move; absent names neither, and a
+   * figure of a scan, which draws no band, names neither either.
+   */
+  bandKey?: BandKey
   /**
    * The places the labels of the reference bands were written at when the
    * figure was drawn last, by the label of the band (`PlotFigure`), none for a
@@ -442,6 +471,7 @@ const TOKENS = {
   'curve-width': '1.8px',
   'data-width': '1px',
   'band-fill': 'color-mix(in srgb, currentColor 18%, transparent)',
+  'prediction-fill': 'color-mix(in srgb, currentColor 10%, transparent)',
   'reference-opacity': '0.08',
 } as const
 
@@ -610,6 +640,10 @@ const UNKNOWN_ADVANCE = 1139
 const COLOURBAR_BAR = 12
 /** The gap between the plot and the column right of it, in pixels. */
 const COLUMN_GAP = 12
+/** The height of the box of a range in a legend (`rangeSwatch`), in pixels. */
+const RANGE_SWATCH = 10
+/** The share of its colour the outline of the box of a range in a legend is drawn in, in %. */
+const RANGE_OUTLINE = 45
 /** The length of the line of a legend entry, in pixels. */
 const SWATCH = 18
 /** The pixels a row of a legend is taller than the size of its font. */
@@ -861,6 +895,11 @@ interface Entry {
   shape: MarkerShape | null
   /** The dash of its line, absent for a solid one; a frozen run is drawn with it. */
   dash?: string
+  /**
+   * The range its swatch shows instead of a line, absent for a line: a box of
+   * the fill of a prediction band, or of a band over it, as the figure draws it.
+   */
+  fill?: 'band' | 'prediction'
 }
 
 /**
@@ -1897,21 +1936,53 @@ function pathOf(xs: number[], values: number[], x: Axis, y: Axis): string {
 }
 
 /**
+ * Get the ends of a range at one x as the figure draws them, `null` for no point of it.
+ *
+ * A band of the draws is a point where both ends are drawable. A prediction band is the range of
+ * an observation, which reaches below the axis where its noise does (additive noise near 0, a
+ * value of 0 or below on a logarithmic axis): its low end is then the lower edge of the axis, as
+ * the low end of an error bar is, and only a low end which is no number is a gap.
+ *
+ * @param low the low end
+ * @param high the high end
+ * @param y the y axis
+ * @param floored whether a low end below the axis is drawn at its lower edge
+ * @returns the two ends, `null` for a point which is no point of the range
+ */
+function rangeEnds(
+  low: number | undefined,
+  high: number | undefined,
+  y: Axis,
+  floored: boolean,
+): { low: number; high: number } | null {
+  if (low === undefined || high === undefined || !y.drawable(high)) {
+    return null
+  }
+  if (floored && Number.isFinite(low) && (!y.drawable(low) || low < y.limits.low)) {
+    return { low: y.limits.low, high }
+  }
+  return y.drawable(low) ? { low, high } : null
+}
+
+/**
  * Write the path of the band of a curve.
  *
  * The band of a run of points is the closed polygon of its low end and its
  * high end read back, filled and not stroked. A point whose two ends are not
  * both drawable is no point of it, so a gap splits the band into one polygon
  * per run, exactly as it splits a curve into one path per run (`pathOf`); a run
- * of one point is a polygon of no area and is left out.
+ * of one point is a polygon of no area and is left out. A prediction band
+ * (`floored`) reaches down to the lower edge of the axis where its low end lies
+ * below it (`rangeEnds`).
  *
  * @param xs the x of the values
  * @param band the band
  * @param x the x axis
  * @param y the y axis
+ * @param floored whether a low end below the axis is drawn at its lower edge
  * @returns the `d` of the path, empty for a band without a run of two points
  */
-function bandOf(xs: number[], band: SeriesBand, x: Axis, y: Axis): string {
+function bandOf(xs: number[], band: SeriesBand, x: Axis, y: Axis, floored = false): string {
   const count = Math.min(xs.length, band.low.length, band.high.length)
   const parts: string[] = []
   let run: { at: number; low: number; high: number }[] = []
@@ -1930,17 +2001,12 @@ function bandOf(xs: number[], band: SeriesBand, x: Axis, y: Axis): string {
   }
   for (let index = 0; index < count; index += 1) {
     const at = xs[index]
-    const low = band.low[index]
-    const high = band.high[index]
-    const drawable =
-      at !== undefined &&
-      low !== undefined &&
-      high !== undefined &&
-      x.drawable(at) &&
-      y.drawable(low) &&
-      y.drawable(high)
-    if (drawable) {
-      run.push({ at, low, high })
+    const ends =
+      at !== undefined && x.drawable(at)
+        ? rangeEnds(band.low[index], band.high[index], y, floored)
+        : null
+    if (at !== undefined && ends !== null) {
+      run.push({ at, ...ends })
     } else {
       close()
     }
@@ -2107,6 +2173,22 @@ export function drawnExtent(spec: PlotSpec): Limits | null {
       holdLine(one.band.low)
       holdLine(one.band.high)
     }
+    // the prediction band is the range of an observation, whose low end is held as the low end
+    // of an error bar is: on an axis of a quantity which is not negative it is cut at 0
+    if (one.prediction !== undefined) {
+      holdLine(one.prediction.high)
+      for (let index = 0; index < Math.min(spec.x.length, one.prediction.low.length); index += 1) {
+        const bottom = one.prediction.low[index]
+        if (
+          bottom !== undefined &&
+          Number.isFinite(bottom) &&
+          (!spec.logY || bottom > 0) &&
+          !((spec.x[index] ?? Number.NEGATIVE_INFINITY) > end)
+        ) {
+          reach = Math.min(reach, bottom)
+        }
+      }
+    }
     // a frozen run is drawn, so the axis holds it as well: the point of freezing a run is to
     // read it against the live one, which an axis of the live one alone would cut off
     for (const run of spec.frozen ?? []) {
@@ -2166,6 +2248,9 @@ const ERROR_INK = 1
  * its fill (`band-fill`) on a light surface.
  */
 const BAND_INK = 0.18
+
+/** The ink of the prediction band of a curve per pixel of its area, as `BAND_INK` (`prediction-fill`). */
+const PREDICTION_INK = 0.1
 
 /**
  * Where the label of a reference band is written: inside the band, at the left,
@@ -2357,8 +2442,11 @@ function inkInside(spec: PlotSpec, points: Points[], x: Axis, y: Axis, box: Plot
     }
   }
   if (spec.scan === undefined) {
-    for (const one of spec.series) {
-      const band = one.band
+    const ranges = spec.series.flatMap((one) => [
+      { band: one.band, share: BAND_INK, floored: false },
+      { band: one.prediction, share: PREDICTION_INK, floored: true },
+    ])
+    for (const { band, share, floored } of ranges) {
       if (band === undefined) {
         continue
       }
@@ -2366,22 +2454,17 @@ function inkInside(spec: PlotSpec, points: Points[], x: Axis, y: Axis, box: Plot
       const count = Math.min(spec.x.length, band.low.length, band.high.length)
       for (let index = 0; index < count; index += 1) {
         const at = spec.x[index]
-        const low = band.low[index]
-        const high = band.high[index]
-        if (
-          at === undefined ||
-          low === undefined ||
-          high === undefined ||
-          !x.drawable(at) ||
-          !y.drawable(low) ||
-          !y.drawable(high)
-        ) {
+        const ends =
+          at !== undefined && x.drawable(at)
+            ? rangeEnds(band.low[index], band.high[index], y, floored)
+            : null
+        if (at === undefined || ends === null) {
           last = null
           continue
         }
-        const here = { x: x.position(at), low: y.position(low), high: y.position(high) }
+        const here = { x: x.position(at), low: y.position(ends.low), high: y.position(ends.high) }
         if (last !== null) {
-          ink += BAND_INK * bandAreaInside(last, here, box)
+          ink += share * bandAreaInside(last, here, box)
         }
         last = here
       }
@@ -2971,18 +3054,20 @@ function axisGroup(
  * @returns the group of the entry
  */
 function legendEntry(entry: Entry, x: number, y: number, lines: string[], type: Lettering): string {
-  const swatch = entry.shape
-    ? markerTag(entry.shape, entry.colour, x + SWATCH / 2, y, 'swatch')
-    : tag('line', {
-        class: 'swatch',
-        style:
-          `stroke:${entry.colour};stroke-width:${token('curve-width')}` +
-          (entry.dash === undefined ? '' : `;stroke-dasharray:${entry.dash}`),
-        x1: coord(x),
-        y1: coord(y),
-        x2: coord(x + SWATCH),
-        y2: coord(y),
-      })
+  const swatch = entry.fill
+    ? rangeSwatch(entry.fill, entry.colour, x, y)
+    : entry.shape
+      ? markerTag(entry.shape, entry.colour, x + SWATCH / 2, y, 'swatch')
+      : tag('line', {
+          class: 'swatch',
+          style:
+            `stroke:${entry.colour};stroke-width:${token('curve-width')}` +
+            (entry.dash === undefined ? '' : `;stroke-dasharray:${entry.dash}`),
+          x1: coord(x),
+          y1: coord(y),
+          x2: coord(x + SWATCH),
+          y2: coord(y),
+        })
   const written = lines
     .map((line, index) =>
       text(line, {
@@ -2993,6 +3078,48 @@ function legendEntry(entry: Entry, x: number, y: number, lines: string[], type: 
     )
     .join('')
   return tag('g', { class: 'legend-entry', 'data-series': entry.id }, `${swatch}${written}`)
+}
+
+/**
+ * Write the swatch of a range of a legend: a box of the fills of the range.
+ *
+ * The box of a band of the draws is the band over the prediction band, as the
+ * figure draws the one over the other, and the box of a prediction band the
+ * prediction band alone. A light share of a colour is barely a box on its own,
+ * so the box carries an outline of a larger share of the same colour, which the
+ * reader sees whatever the scheme while the fill tells the two shades apart.
+ *
+ * @param fill the range
+ * @param colour its colour, which the fills mix (`currentColor`)
+ * @param x the pixel the swatch starts at
+ * @param y the pixel it is centred on
+ * @returns the rectangles of the swatch
+ */
+function rangeSwatch(fill: 'band' | 'prediction', colour: string, x: number, y: number): string {
+  const box = {
+    x: coord(x + 0.5),
+    y: coord(Math.round(y - RANGE_SWATCH / 2) + 0.5),
+    width: coord(SWATCH - 1),
+    height: coord(RANGE_SWATCH - 1),
+  }
+  const layers: string[] = [token('prediction-fill')]
+  if (fill === 'band') {
+    layers.push(token('band-fill'))
+  }
+  return layers
+    .map((layer, index) =>
+      tag('rect', {
+        class: 'swatch',
+        style:
+          `color:${colour};fill:${layer};` +
+          (index === layers.length - 1
+            ? `stroke:color-mix(in srgb, currentColor ${String(RANGE_OUTLINE)}%, transparent);` +
+              'stroke-width:1px'
+            : 'stroke:none'),
+        ...box,
+      }),
+    )
+    .join('')
 }
 
 /**
@@ -4032,6 +4159,24 @@ function layoutFor(spec: PlotSpec): Layout {
       })),
     )
   }
+  // the two shades of a curve are named once for every curve, in the soft colour of the text: the
+  // colour of a shade is the one of its curve, which the legend names already, and its depth is
+  // what says which range it is. A figure without a prediction band has one shade per curve and
+  // keeps the legend it had: its caller gives no key
+  const key = spec.bandKey
+  const keyEntries: Entry[] =
+    key !== undefined && scan === undefined
+      ? [
+          { id: 'band-key', label: key.band, colour: token('fg-soft'), shape: null, fill: 'band' },
+          {
+            id: 'prediction-key',
+            label: key.prediction,
+            colour: token('fg-soft'),
+            shape: null,
+            fill: 'prediction',
+          },
+        ]
+      : []
   const pointEntries: Entry[] = declared.map((one, index) => ({
     id: one.id,
     label: one.label,
@@ -4048,7 +4193,7 @@ function layoutFor(spec: PlotSpec): Layout {
     shape: null,
     dash: frozenDash(run.rank),
   }))
-  const entries: Entry[] = [...curveEntries, ...pointEntries, ...frozenEntries]
+  const entries: Entry[] = [...curveEntries, ...keyEntries, ...pointEntries, ...frozenEntries]
 
   const barLabels = hasColourbar
     ? tickPositions(series.length).map((position) => series[position]?.label ?? '')
@@ -4065,6 +4210,7 @@ function layoutFor(spec: PlotSpec): Layout {
   // is frozen never pushes an entry past the lower edge of the figure
   const held: Entry[][] = [...(spec.declaredLegends ?? []), drawnLabels].map((labels) => [
     ...curveEntries,
+    ...keyEntries,
     ...labels.map((label) => ({ id: '', label, colour: '', shape: null })),
     ...frozenEntries,
   ])
@@ -4463,21 +4609,28 @@ export function plotFigure(spec: PlotSpec): PlotFigure {
   // the share a dark surface needs is larger than the one of a light surface,
   // and a number such as an opacity cannot follow the scheme of the page, which
   // `light-dark()` of a colour does
-  const drawnBands = series
-    .map((one, index) => {
-      const d = one.band === undefined ? '' : bandOf(spec.x, one.band, x, y)
-      return d === ''
-        ? ''
-        : tag('path', {
-            class: 'curve-band',
-            'data-series': one.id,
-            style:
-              `color:${colours[index] ?? token('fg-soft')};` +
-              `fill:${token('band-fill')};stroke:none`,
-            d,
-          })
-    })
-    .join('')
+  //
+  // the prediction band of every curve goes beneath the band of every curve, lighter
+  // (`prediction-fill`): it is the wider range, and the band of one curve is never covered by the
+  // outer shade of another
+  const rangesOf = (kind: 'band' | 'prediction'): string =>
+    series
+      .map((one, index) => {
+        const range = kind === 'band' ? one.band : one.prediction
+        const d = range === undefined ? '' : bandOf(spec.x, range, x, y, kind === 'prediction')
+        return d === ''
+          ? ''
+          : tag('path', {
+              class: kind === 'band' ? 'curve-band' : 'curve-prediction',
+              'data-series': one.id,
+              style:
+                `color:${colours[index] ?? token('fg-soft')};` +
+                `fill:${token(kind === 'band' ? 'band-fill' : 'prediction-fill')};stroke:none`,
+              d,
+            })
+      })
+      .join('')
+  const drawnBands = rangesOf('prediction') + rangesOf('band')
 
   // the frozen runs go under the live curves, so the one a reader is moving is never hidden by
   // the ones it is read against; each takes the colour of the series it was frozen from

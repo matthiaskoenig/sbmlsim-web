@@ -120,6 +120,20 @@
     color-mix(in srgb, currentColor 18%, transparent),
     color-mix(in srgb, currentColor 36%, transparent)
   );
+  /*
+   * The fill of the prediction band of a curve, where a new observation falls
+   * by the fitted noise of its observations: the wider range, drawn beneath the
+   * band of every curve in the colour of its curve. It is a little more than
+   * half of the share of the band in either scheme, so its rim beyond the band
+   * reads as a lighter shade of the same colour, while the faintest colour of
+   * the ramp still shades the surface (`theme.test.ts`). Where the two overlap
+   * the band lies over it, so the band of a curve with a prediction band is a
+   * little deeper than the band of one without.
+   */
+  --sbmlsim-prediction-fill: light-dark(
+    color-mix(in srgb, currentColor 10%, transparent),
+    color-mix(in srgb, currentColor 22%, transparent)
+  );
 
   /*
    * The colour ramp of the curves and of the colour bar: the colour map of
@@ -196,6 +210,13 @@
       color-mix(in srgb, currentColor 36%, transparent)
     )
   );
+  --_prediction-fill: var(
+    --sbmlsim-prediction-fill,
+    light-dark(
+      color-mix(in srgb, currentColor 10%, transparent),
+      color-mix(in srgb, currentColor 22%, transparent)
+    )
+  );
 
   --_ramp-1: var(--sbmlsim-ramp-1, light-dark(rgb(68 1 84), rgb(42 120 142)));
   --_ramp-2: var(--sbmlsim-ramp-2, light-dark(rgb(72 40 120), rgb(31 149 139)));
@@ -237,6 +258,7 @@
     --sbmlsim-ramp-5: rgb(38 130 142);
     --sbmlsim-ramp-6: rgb(30 156 137);
     --sbmlsim-band-fill: color-mix(in srgb, currentColor 18%, transparent);
+    --sbmlsim-prediction-fill: color-mix(in srgb, currentColor 10%, transparent);
   }
 
   :host {
@@ -261,6 +283,10 @@
     --_ramp-5: var(--sbmlsim-ramp-5, rgb(38 130 142));
     --_ramp-6: var(--sbmlsim-ramp-6, rgb(30 156 137));
     --_band-fill: var(--sbmlsim-band-fill, color-mix(in srgb, currentColor 18%, transparent));
+    --_prediction-fill: var(
+      --sbmlsim-prediction-fill,
+      color-mix(in srgb, currentColor 10%, transparent)
+    );
   }
 }
 
@@ -298,6 +324,7 @@
   --sbmlsim-ramp-6: rgb(30 156 137);
 
   --sbmlsim-band-fill: color-mix(in srgb, currentColor 18%, transparent);
+  --sbmlsim-prediction-fill: color-mix(in srgb, currentColor 10%, transparent);
 }
 
 :host([theme='dark']) {
@@ -327,4 +354,5 @@
   --sbmlsim-ramp-6: rgb(253 231 37);
 
   --sbmlsim-band-fill: color-mix(in srgb, currentColor 36%, transparent);
+  --sbmlsim-prediction-fill: color-mix(in srgb, currentColor 22%, transparent);
 }

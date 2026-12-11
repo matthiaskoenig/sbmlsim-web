@@ -3810,6 +3810,17 @@ describe('the uncertainty of a panel', () => {
     expect(simulations()).toEqual([{ values: { knobA: 25 }, grid: { knobB: 3 }, draws: 4 }])
   })
 
+  it('runs once as it starts, and not again for the draws its declaration brought', async () => {
+    // the draws of a panel are its declaration's until it has read it, which is no movement of
+    // the draws a page asks for: the first run already asks for them
+    vi.useFakeTimers()
+    served.panel = () => Promise.resolve(uncertain())
+    served.simulate = () => Promise.resolve(banded())
+    await started()
+    await vi.advanceTimersByTimeAsync(500)
+    expect(simulations()).toEqual([{ values: { knobA: 25 }, grid: { knobB: 3 }, draws: 4 }])
+  })
+
   it('asks for the number the page gives it and never for more than the sample holds', async () => {
     served.panel = () => Promise.resolve(uncertain())
     served.simulate = () => Promise.resolve(banded())
@@ -3885,6 +3896,73 @@ describe('the uncertainty of a panel', () => {
       (banded().curves.curveA?.[0] ?? []).map((value) => 0.9 * (value ?? 0)),
     )
     expect(simulations()).toHaveLength(1)
+  })
+
+  /** The answer of `banded` whose curve A carries a prediction band of a fifth around every row. */
+  function predicted(): SimulateResponse {
+    const answer = banded()
+    const uncertainty = answer.uncertainty
+    if (uncertainty === null || uncertainty === undefined) {
+      throw new Error('a banded answer carries an uncertainty')
+    }
+    const prediction = (rows: (number | null)[][]): { low: (number | null)[]; high: number[] }[] =>
+      // the first time has no member of the log noise, a value of 0 of a dose by mouth
+      rows.map((row) => ({
+        low: row.map((value, index) => (index === 0 ? null : 0.8 * (value ?? 0))),
+        high: row.map((value) => 1.2 * (value ?? 0)),
+      }))
+    return {
+      ...answer,
+      uncertainty: {
+        ...uncertainty,
+        noise: { curveA: { kind: 'log', a: 0, b: 0, s: 0.1, group: 'A', fit: 'fitA' } },
+        prediction: { curveA: prediction(answer.curves.curveA ?? []) },
+      },
+    }
+  }
+
+  it('shades the prediction band of a curve beneath every band, names both and hands it out', async () => {
+    served.panel = () => Promise.resolve(uncertain())
+    served.simulate = () => Promise.resolve(predicted())
+    const element = await started()
+    const svg = figure(element)
+    expect(svg).toContain('<path class="curve-prediction" data-series="curveA"')
+    // curve B has no fitted noise and no prediction band
+    expect(svg).not.toContain('<path class="curve-prediction" data-series="curveB"')
+    expect(svg.indexOf('class="curve-prediction"')).toBeLessThan(svg.indexOf('class="curve-band"'))
+    // the legend names the two ranges at the level of the answer
+    const legend = shadow(element).querySelectorAll('.figure-svg .legend-entry')
+    expect([...legend].map((one) => one.textContent)).toEqual([
+      'curve A [uM]',
+      'curve B [umol]',
+      'model (5-95 %)',
+      'observations (5-95 %)',
+    ])
+    const last = AXIS_VALUES.length - 1
+    const row = predicted().curves.curveA?.[last] ?? []
+    expect(element.drawn()?.predictions.curveA).toEqual({
+      low: row.map((value, index) => (index === 0 ? NaN : 0.8 * (value ?? 0))),
+      high: row.map((value) => 1.2 * (value ?? 0)),
+    })
+    expect(element.drawn()?.predictions.curveB).toBeUndefined()
+  })
+
+  it('names no range of an answer without a prediction band', async () => {
+    served.panel = () => Promise.resolve(uncertain())
+    // the endpoint answers an empty noise and prediction for a model of no fitted error model
+    served.simulate = () => {
+      const answer = banded()
+      const uncertainty = answer.uncertainty
+      return Promise.resolve(
+        uncertainty === null || uncertainty === undefined
+          ? answer
+          : { ...answer, uncertainty: { ...uncertainty, noise: {}, prediction: {} } },
+      )
+    }
+    const element = await started()
+    expect(figure(element)).not.toContain('curve-prediction')
+    expect(figure(element)).not.toContain('band-key')
+    expect(element.drawn()?.predictions).toEqual({})
   })
 
   it('draws no band for an answer which carries no uncertainty', async () => {
