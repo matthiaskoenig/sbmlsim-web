@@ -1904,29 +1904,35 @@ const errorMessage = computed<string>(() => {
 })
 
 /**
- * The points of the drawn run which did not integrate, as a reader reads them, empty for none: a
- * failed point is no number in any curve, so a run whose every point failed draws no curve and
- * would otherwise leave an empty figure without a word.
+ * What a reader is not shown of the drawn run because its points did not integrate, empty for
+ * nothing: a failed point is no number in any curve.
+ *
+ * A scan draws a line per value of its knob, so it names the values whose lines are missing. Else
+ * the curves are read at the state of the knobs between the points of the grid (`interpolate`),
+ * which a failed point leaves without a number where it is a corner of that state, so a figure
+ * without a finite value says that nothing ran at these settings, and a figure the failed points
+ * do not reach says nothing, until the knobs reach them.
  */
 const failedPoints = computed<string>(() => {
-  const status = grid.value?.status
-  const failed = status?.failed.length ?? 0
-  if (status === undefined || failed === 0) {
+  const answer = grid.value
+  const failed = answer?.status.failed.length ?? 0
+  if (answer === null || failed === 0) {
     return ''
   }
-  const points = status.points
-  if (points <= 1) {
-    return 'The simulation of the panel did not run at these settings; its curves are not drawn.'
+  if (drawnScan.value !== null) {
+    const values = answer.status.points
+    if (failed >= values) {
+      return `None of the ${String(values)} values of the scan ran; no line is drawn.`
+    }
+    return failed === 1
+      ? `One of the ${String(values)} values of the scan did not run; its line is not drawn.`
+      : `${String(failed)} of the ${String(values)} values of the scan did not run; their lines are not drawn.`
   }
-  if (failed >= points) {
-    return `None of the ${String(points)} points of the grid ran at these settings; the curves are not drawn.`
-  }
-  return failed === 1
-    ? `One of the ${String(points)} points of the grid did not run at these settings; the curves leave it out.`
-    : `${String(failed)} of the ${String(points)} points of the grid did not run at these settings; the curves leave them out.`
+  const columns = interpolate(answer, knobValues.value)
+  const drawn = Object.values(columns).some((column) => column.some(Number.isFinite))
+  return drawn ? '' : 'The simulation did not run at these settings; no curve is drawn.'
 })
 
-/** The provenance footer: the engine, the short hash of the run and its seconds. */
 /** The significant digits a parameter of the table is written with. */
 const PK_DIGITS = 3
 

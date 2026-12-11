@@ -74,7 +74,7 @@ export const FAILURE_MESSAGES: Readonly<Record<FailureKind, string>> = {
   timeout: 'The simulation endpoint did not answer in time.',
   busy: 'The simulation endpoint is busy; move a control to try again.',
   http: 'The simulation endpoint refused the request.',
-  seed: 'The model draws random values, and this panel declares no seed to draw them from.',
+  seed: 'The model draws random values, and no seed is declared to draw them from.',
   contract: 'The simulation endpoint speaks another version of the panel contract.',
   body: 'The answer of the simulation endpoint could not be read.',
   aborted: 'The request was stopped.',
@@ -100,13 +100,13 @@ const EXCEPTION_CLASS = /^(?:[A-Za-z_]\w*\.)*[A-Za-z_]\w*(?:Error|Exception|Warn
  * list of the errors of a request which fastapi refuses as invalid (422), each with its `msg`.
  * The reason is one line: the first line of a text, the last line of a traceback, which is its
  * message, and never its stack, without the class of an exception before a message
- * (`ValueError: `); its whitespace collapsed and cut to `REASON_LENGTH` characters with an
- * ellipsis.
+ * (`ValueError: `); its whitespace collapsed and cut to `length` characters with an ellipsis.
  *
  * @param detail the `detail` of the body of the answer
+ * @param length the most characters of the reason, `REASON_LENGTH` without
  * @returns the reason, `null` for a detail which is no text or list of messages, or empty
  */
-export function plainReason(detail: unknown): string | null {
+export function plainReason(detail: unknown, length = REASON_LENGTH): string | null {
   let text: string
   if (typeof detail === 'string') {
     text = detail
@@ -136,16 +136,16 @@ export function plainReason(detail: unknown): string | null {
   if (line.startsWith(TRACEBACK)) {
     return null
   }
-  return line.length > REASON_LENGTH ? `${line.slice(0, REASON_LENGTH - 1).trimEnd()}\u2026` : line
+  return line.length > length ? `${line.slice(0, length - 1).trimEnd()}\u2026` : line
 }
 
 /**
  * Get the line a reader is shown about a failure: the line of its kind and, where the endpoint
  * gave one, its reason.
  *
- * The line of a missing seed is shown alone: its reason names the code of the page which declares
- * the panel (`PanelSimulation(seed=...)`), which its author reads from the error and the event
- * (`failureDetail`), and a reader of the page cannot act on.
+ * The line of a missing seed is shown alone: its reason names the code which declares the panel
+ * (`PanelSimulation(seed=...)`), which the author of the page reads whole from the error and the
+ * event (`failureDetail`), and a reader of the page cannot act on.
  *
  * @param kind what went wrong
  * @param reason the reason the endpoint gave, `null` for none
@@ -251,17 +251,19 @@ const DEADLINE_PATTERN = /worker deadline exceeded/i
 
 /**
  * What the refusal of a panel whose model draws random values and which declares no seed says: the
- * service of sbmlsim and the endpoint of sbmlsim-core refuse such a run with a 422 whose `detail`
- * names the draws `of distrib` and that the panel `declares no seed`; a live figure of the
- * service names the draws `of distrib` of a simulation which `has no seed`. Such an answer is a
- * `seed`. It is matched on the whole `detail`, whose line a reader is shown is cut
- * (`REASON_LENGTH`) before it says so.
+ * service of sbmlsim and the endpoint of sbmlsim-core refuse such a run, of a panel, a map panel,
+ * a population panel or a live figure, with a 422 whose `detail` names the draws `of distrib` and
+ * that the panel `declares no seed`. Such an answer is a `seed`. It is matched on the whole
+ * `detail`, whose line a reader is shown is cut (`REASON_LENGTH`) before it says so.
  */
-export const SEED_PATTERN = /\bof distrib\b.*\b(?:declares|has) no seed\b/is
+export const SEED_PATTERN = /\bof distrib\b.*\bdeclares no seed\b/is
 
 /** The reason of an answer which is no success, and whether it is the refusal of a missing seed. */
 interface Refusal {
-  /** The reason of its `detail` (`plainReason`), `null` for a body without one. */
+  /**
+   * The reason of its `detail` (`plainReason`), `null` for a body without one; the reason of a
+   * missing seed whole, since it ends in its fix, which its author reads and a reader is not shown.
+   */
   reason: string | null
   /** Whether its `detail` is the refusal of a panel which declares no seed (`SEED_PATTERN`). */
   seed: boolean
@@ -277,10 +279,8 @@ async function refusalOf(answer: Response): Promise<Refusal> {
   try {
     const body = (await answer.json()) as { detail?: unknown } | null
     const detail = body?.detail
-    return {
-      reason: plainReason(detail),
-      seed: typeof detail === 'string' && SEED_PATTERN.test(detail),
-    }
+    const seed = typeof detail === 'string' && SEED_PATTERN.test(detail)
+    return { reason: plainReason(detail, seed ? Number.POSITIVE_INFINITY : REASON_LENGTH), seed }
   } catch {
     return { reason: null, seed: false }
   }

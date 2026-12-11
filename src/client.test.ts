@@ -1335,20 +1335,22 @@ describe('the reason of a refusal', () => {
     serve(() => Promise.resolve(json({ detail: panel }, 422)))
     const refused = await errorOf(client.simulate('modelA', 'panelA', {}))
     expect(refused.kind).toBe('seed')
-    expect(refused.reason).toBe(plainReason(panel))
+    // the reason whole, which ends in its fix, for the author of the page
+    expect(refused.reason).toBe(panel)
+    expect(refused.reason?.endsWith('`seed` of its `simulation`.')).toBe(true)
     expect(refused.message).toBe(FAILURE_MESSAGES.seed)
     expect(failureDetail(refused.kind, refused.reason)).toEqual({
       kind: 'seed',
       message: FAILURE_MESSAGES.seed,
-      reason: plainReason(panel),
+      reason: panel,
     })
-    // the refusal of a live figure of the service
+    // the refusal of a live figure of the endpoint of sbmlsim-core, of the panel of its simulation
     const live =
-      "The simulation 'task_decay' of the figure 'timecourse' draws a model with the draws of " +
-      "distrib ['k__0'] in its initial assignments, whose simulation has no seed: give it one, " +
-      '`Simulation(..., seed=...)`.'
-    serve(() => Promise.resolve(json({ detail: live }, 500)))
-    expect((await errorOf(client.panel('modelA', 'panelA'))).kind).toBe('seed')
+      "The panel 'timecourse/task_decay' runs a model which draws k__0 of distrib in its initial " +
+      'assignments, which every simulation draws from its seed: the panel declares no seed, give ' +
+      'it one, `PanelSimulation(seed=...)` or the attribute `seed` of its `simulation`.'
+    serve(() => Promise.resolve(json({ detail: live }, 422)))
+    expect((await errorOf(client.simulate('modelA', 'panelA', {}))).kind).toBe('seed')
     // a refusal which speaks of a seed and of no draw stays one of http
     for (const other of [
       'The seed of the run is no integer of [0, 2^64).',

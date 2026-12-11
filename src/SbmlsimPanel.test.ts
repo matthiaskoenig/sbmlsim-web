@@ -1682,45 +1682,44 @@ describe('a failure never reaches the page', () => {
     await element.activate()
     await nextTick()
     expect(textOf(element, '.error')).toBe(
-      'The model draws random values, and this panel declares no seed to draw them from.',
+      'The model draws random values, and no seed is declared to draw them from.',
     )
     expect(seen).toHaveLength(1)
     expect(seen[0]?.kind).toBe('seed')
     expect(seen[0]?.message).toBe(textOf(element, '.error'))
-    // the page is given the reason, as far as a reason is shown
-    expect(seen[0]?.reason).toMatch(/^The panel 'panelA' runs a model which draws k__0 of distrib/)
+    // the page is given the reason whole, its fix among it
+    expect(seen[0]?.reason).toBe(detail)
   })
 
-  it('says how many points of the grid did not run, and that a run of none drew nothing', async () => {
+  it('says that nothing ran at the settings where it draws no curve, and nothing elsewhere', async () => {
+    // the grid of `knobB` over AXIS_VALUES; the panel reads its curves at the state of its knobs
     const points = AXIS_VALUES.length
     const failing = (failed: number[]): SimulateResponse => {
       const answer = run()
+      const gaps = (rows: (number | null)[][] | undefined): (number | null)[][] =>
+        (rows ?? []).map((row, index) => (failed.includes(index) ? row.map(() => null) : row))
       return {
         ...answer,
-        curves: {
-          curveA:
-            answer.curves.curveA?.map((row, index) =>
-              failed.includes(index) ? row.map(() => null) : row,
-            ) ?? [],
-          curveB:
-            answer.curves.curveB?.map((row, index) =>
-              failed.includes(index) ? row.map(() => null) : row,
-            ) ?? [],
-        },
+        curves: { curveA: gaps(answer.curves.curveA), curveB: gaps(answer.curves.curveB) },
         status: { ok: failed.length === 0, points, failed },
       }
     }
-    served.simulate = () => Promise.resolve(failing([0]))
-    const one = await started()
-    expect(textOf(one, '.error')).toBe(
-      `One of the ${String(points)} points of the grid did not run at these settings; the curves leave it out.`,
-    )
-    expect(shadow(one).querySelector('.error')?.getAttribute('role')).toBe('status')
+    const nowhere = 'The simulation did not run at these settings; no curve is drawn.'
+    // every point failed: no curve anywhere
     served.simulate = () => Promise.resolve(failing(AXIS_VALUES.map((_, index) => index)))
     const none = await started()
-    expect(textOf(none, '.error')).toBe(
-      `None of the ${String(points)} points of the grid ran at these settings; the curves are not drawn.`,
-    )
+    expect(textOf(none, '.error')).toBe(nowhere)
+    expect(shadow(none).querySelector('.error')?.getAttribute('role')).toBe('status')
+    // a point the state of the knobs does not reach, `knobB` at its default 1, the last point:
+    // the curves are drawn, and nothing is said
+    expect(AXIS_VALUES.indexOf(1)).toBe(points - 1)
+    served.simulate = () => Promise.resolve(failing([0]))
+    const far = await started()
+    expect(figure(far)).toContain('<svg')
+    expect(textOf(far, '.error')).toBe('')
+    // the point of the state of the knobs: its curves are gone, and the panel says so
+    served.simulate = () => Promise.resolve(failing([points - 1]))
+    expect(textOf(await started(), '.error')).toBe(nowhere)
     served.simulate = () => Promise.resolve(failing([]))
     expect(textOf(await started(), '.error')).toBe('')
   })
@@ -4091,6 +4090,25 @@ describe('the scan of a page', () => {
     expect(second.every((one) => one.includes('stroke-dasharray'))).toBe(true)
     expect(lines.filter((one) => one.includes('--sbmlsim-ramp-1'))).toHaveLength(2)
     expect(lines.filter((one) => one.includes('--sbmlsim-ramp-6'))).toHaveLength(2)
+  })
+
+  it('says how many values of the scan drew no line', async () => {
+    const failing = (failed: number[]): SimulateResponse => {
+      const answer = scanRun([0.2, 0.6, 1])
+      return { ...answer, status: { ok: false, points: 3, failed } }
+    }
+    served.simulate = () => Promise.resolve(failing([1]))
+    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+      'One of the 3 values of the scan did not run; its line is not drawn.',
+    )
+    served.simulate = () => Promise.resolve(failing([0, 2]))
+    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+      '2 of the 3 values of the scan did not run; their lines are not drawn.',
+    )
+    served.simulate = () => Promise.resolve(failing([0, 1, 2]))
+    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+      'None of the 3 values of the scan ran; no line is drawn.',
+    )
   })
 
   it('runs again at the new value of another knob, which stays live', async () => {
