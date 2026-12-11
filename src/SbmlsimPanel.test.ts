@@ -4092,21 +4092,27 @@ describe('the scan of a page', () => {
     expect(lines.filter((one) => one.includes('--sbmlsim-ramp-6'))).toHaveLength(2)
   })
 
-  it('says how many values of the scan drew no line', async () => {
+  it('names the values of the scan which drew no line', async () => {
+    const three = JSON.stringify({
+      knob: 'knobB',
+      values: [0.2, 0.6, 1],
+      shares: [0, 0.5, 1],
+      labels: ['0.2', '0.6', '1'],
+    })
     const failing = (failed: number[]): SimulateResponse => {
       const answer = scanRun([0.2, 0.6, 1])
       return { ...answer, status: { ok: false, points: 3, failed } }
     }
     served.simulate = () => Promise.resolve(failing([1]))
-    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
-      'One of the 3 values of the scan did not run; its line is not drawn.',
+    expect(textOf(await started({ scan: three }), '.error')).toBe(
+      'One of the 3 values of the scan did not run (0.6); its line is not drawn.',
     )
     served.simulate = () => Promise.resolve(failing([0, 2]))
-    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
-      '2 of the 3 values of the scan did not run; their lines are not drawn.',
+    expect(textOf(await started({ scan: three }), '.error')).toBe(
+      '2 of the 3 values of the scan did not run (0.2, 1); their lines are not drawn.',
     )
     served.simulate = () => Promise.resolve(failing([0, 1, 2]))
-    expect(textOf(await started({ scan: SCAN }), '.error')).toBe(
+    expect(textOf(await started({ scan: three }), '.error')).toBe(
       'None of the 3 values of the scan ran; no line is drawn.',
     )
   })

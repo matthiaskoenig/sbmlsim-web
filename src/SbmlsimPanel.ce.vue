@@ -210,6 +210,7 @@ import { pkOf } from './pk'
 import { scanAttribute, scanOf } from './scan'
 import type { ScanState } from './scan'
 import type { PkParameters } from './pk'
+import { PANEL_FAILED, failedRunLine } from './failed'
 import { nextFrame } from './frame'
 import {
   drawnExtent,
@@ -1905,32 +1906,34 @@ const errorMessage = computed<string>(() => {
 
 /**
  * What a reader is not shown of the drawn run because its points did not integrate, empty for
- * nothing: a failed point is no number in any curve.
+ * nothing: a failed point is no number in any curve (`failedRunLine`).
  *
- * A scan draws a line per value of its knob, so it names the values whose lines are missing. Else
- * the curves are read at the state of the knobs between the points of the grid (`interpolate`),
- * which a failed point leaves without a number where it is a corner of that state, so a figure
- * without a finite value says that nothing ran at these settings, and a figure the failed points
- * do not reach says nothing, until the knobs reach them.
+ * A scan draws a line per value of its knob, a point of the grid each, so it names the values
+ * whose lines are missing. Else the curves are read at the state of the knobs between the points
+ * of the grid (`interpolate`), which a failed point leaves without a number where it is a corner
+ * of that state, so a figure without a finite value says that nothing ran at these settings, and
+ * a figure the failed points do not reach says nothing, until the knobs reach them.
  */
 const failedPoints = computed<string>(() => {
   const answer = grid.value
-  const failed = answer?.status.failed.length ?? 0
-  if (answer === null || failed === 0) {
+  if (answer === null || answer.status.failed.length === 0) {
     return ''
   }
-  if (drawnScan.value !== null) {
-    const values = answer.status.points
-    if (failed >= values) {
-      return `None of the ${String(values)} values of the scan ran; no line is drawn.`
-    }
-    return failed === 1
-      ? `One of the ${String(values)} values of the scan did not run; its line is not drawn.`
-      : `${String(failed)} of the ${String(values)} values of the scan did not run; their lines are not drawn.`
-  }
-  const columns = interpolate(answer, knobValues.value)
-  const drawn = Object.values(columns).some((column) => column.some(Number.isFinite))
-  return drawn ? '' : 'The simulation did not run at these settings; no curve is drawn.'
+  const scan = drawnScan.value
+  const drawn =
+    scan !== null ||
+    Object.values(interpolate(answer, knobValues.value)).some((column) =>
+      column.some(Number.isFinite),
+    )
+  return failedRunLine(
+    {
+      failed: answer.status.failed,
+      points: answer.status.points,
+      scan: scan === null ? null : scan.labels,
+      drawn,
+    },
+    PANEL_FAILED,
+  )
 })
 
 /** The significant digits a parameter of the table is written with. */
@@ -4161,6 +4164,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   --sbmlsim-axis-width: var(--_axis-width);
   --sbmlsim-curve-width: var(--_curve-width);
   --sbmlsim-data-width: var(--_data-width);
+  --sbmlsim-band-fill: var(--_band-fill);
   --sbmlsim-ramp-1: var(--_ramp-1);
   --sbmlsim-ramp-2: var(--_ramp-2);
   --sbmlsim-ramp-3: var(--_ramp-3);

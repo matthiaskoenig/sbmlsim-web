@@ -441,7 +441,7 @@ const TOKENS = {
   'axis-width': '1px',
   'curve-width': '1.8px',
   'data-width': '1px',
-  'band-opacity': '0.18',
+  'band-fill': 'color-mix(in srgb, currentColor 18%, transparent)',
   'reference-opacity': '0.08',
 } as const
 
@@ -2161,7 +2161,10 @@ const CURVE_INK = 1.8
 /** The ink of an error bar per pixel of its length: its stroke width. */
 const ERROR_INK = 1
 
-/** The ink of the band of a curve per pixel of its area: its fill opacity (`band-opacity`). */
+/**
+ * The ink of the band of a curve per pixel of its area: the share of the colour of its curve in
+ * its fill (`band-fill`) on a light surface.
+ */
 const BAND_INK = 0.18
 
 /**
@@ -4455,7 +4458,11 @@ export function plotFigure(spec: PlotSpec): PlotFigure {
 
   // every band is drawn before every curve, so a band never covers a line: two
   // curves whose bands overlap are both readable, which is the whole point of
-  // drawing them in one figure
+  // drawing them in one figure. The fill is a share of the colour of the curve,
+  // which the band carries as its `color` for the token (`band-fill`) to mix:
+  // the share a dark surface needs is larger than the one of a light surface,
+  // and a number such as an opacity cannot follow the scheme of the page, which
+  // `light-dark()` of a colour does
   const drawnBands = series
     .map((one, index) => {
       const d = one.band === undefined ? '' : bandOf(spec.x, one.band, x, y)
@@ -4465,8 +4472,8 @@ export function plotFigure(spec: PlotSpec): PlotFigure {
             class: 'curve-band',
             'data-series': one.id,
             style:
-              `fill:${colours[index] ?? token('fg-soft')};` +
-              `fill-opacity:${token('band-opacity')};stroke:none`,
+              `color:${colours[index] ?? token('fg-soft')};` +
+              `fill:${token('band-fill')};stroke:none`,
             d,
           })
     })

@@ -3166,10 +3166,14 @@ describe('the band of a curve', () => {
       svg,
     )
     expect(band).not.toBeNull()
-    // the fill is the colour of the curve, and nothing is stroked
+    // the fill is a share of the colour of the curve, its `color`, which the token of the band
+    // mixes (a larger share on a dark surface, `theme.css`), 18 % of it without one, and nothing
+    // is stroked
     const colour = /<path class="curve" data-series="curve1" style="stroke:([^;"]*)/.exec(svg)?.[1]
     expect(band?.[1]).toBe(
-      `fill:${String(colour)};fill-opacity:var(--sbmlsim-band-opacity, 0.18);stroke:none`,
+      `color:${String(colour)};` +
+        'fill:var(--sbmlsim-band-fill, color-mix(in srgb, currentColor 18%, transparent));' +
+        'stroke:none',
     )
     // the low end forward, the high end back, closed: one `M`, one `Z`, and
     // two points per x of the figure

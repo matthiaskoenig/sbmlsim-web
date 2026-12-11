@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>sbmlsim-web map panel whose run fails</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 8px 16px 32px;
+        background: light-dark(#ffffff, #0d1117);
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      The map panel of the toy lobule with a knob whose choice `singular` no run integrates
+      (`e2e/models/failing.py`): the panel draws its maps without a value and says why. The app
+      reads it from the endpoint, the origin of the page itself, and draws it with the renderer of
+      sbmlsim-core, which the page loads and registers. `?theme=dark` and `?theme=light` set the
+      scheme of the app.
+    -->
+    <script src="../dist/sbmlsim-web.iife.js"></script>
+    <script type="module">
+      import { loadPlot } from '../node_modules/sbmlsim-core/plot.mjs'
+      import { attachFigure } from '../node_modules/sbmlsim-core/figure.mjs'
+
+      sbmlsimWeb.registerRenderer(
+        loadPlot(new URL('../node_modules/sbmlsim-core/runtime/plot.wasm', import.meta.url)).then(
+          (plot) => ({ plot, attachFigure }),
+        ),
+      )
+      const theme = new URLSearchParams(location.search).get('theme')
+      if (theme !== null) {
+        document.documentElement.style.colorScheme = theme
+        document.querySelector('sbmlsim-app').setAttribute('theme', theme)
+      }
+    </script>
+    <sbmlsim-app endpoint="" model="failing">
+      <footer slot="footer"><p>A research tool, provided as is.</p></footer>
+    </sbmlsim-app>
+  </body>
+</html>

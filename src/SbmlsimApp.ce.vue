@@ -3615,7 +3615,8 @@ onBeforeUnmount(() => {
      wider than the least figure of a small panel (`FIGURES` of the panel, 136px) */
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr));
   /* the cards are compact, a head and a plot: the card of the settings says the line of the
-     run of every panel, so the foot row keeps no room for one, and it holds an error alone */
+     run of every panel, so the foot row keeps no room for one, and it holds an error or the
+     line of a run which did not integrate alone */
   grid-auto-rows: auto;
   /* the cards of a row are subgrids of its rows and as high as the highest of them, so their
      plots line up; a card which is no subgrid, a wide one, is as high as what it draws */
@@ -3626,9 +3627,9 @@ onBeforeUnmount(() => {
  * A compact card has no line of its run below its plot, so its foot row is empty, and a gap of
  * the grid between its rows would be a strip of blank above and below every plot. The rows of a
  * card are therefore laid out without a gap: its figure keeps 8px from its head and its foot, a
- * line of an error alone, 8px from its figure, by their margins. The cards of two rows of the
- * grid are 16px apart by the margin of each card under it, which a subgrid adds to its last row;
- * the grid gives back the margin of its last row of cards.
+ * line of an error or of a run which did not integrate alone, 8px from its figure, by their
+ * margins. The cards of two rows of the grid are 16px apart by the margin of each card under it,
+ * which a subgrid adds to its last row; the grid gives back the margin of its last row of cards.
  */
 .grid.small {
   row-gap: 0;

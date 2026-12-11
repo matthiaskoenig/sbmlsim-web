@@ -41,7 +41,7 @@
  * `--_fg: var(--sbmlsim-fg, <the value of this table>)`, which only *reads*
  * the public one, so a value from anywhere above the panel wins and the table
  * below is the fallback; the panel then re-exports the private tokens under
- * the public names inside its shadow root (`.panel` of `SbmlsimPanel.ce.vue`),
+ * the public names inside its shadow root (`.figure-svg` of `SbmlsimPanel.ce.vue`),
  * so the figure, which writes `var(--sbmlsim-ramp-1, ...)` itself, sees the
  * same values.
  *
@@ -105,6 +105,21 @@
   --sbmlsim-axis-width: 1px;
   --sbmlsim-curve-width: 1.8px;
   --sbmlsim-data-width: 1px;
+
+  /*
+   * The fill of the band of a curve: a share of the colour of the curve, which
+   * the band carries as its `color` (`currentColor`), over the surface. A dark
+   * curve of the light ramp shades a light surface clearly at a small share,
+   * while a light curve of the dark ramp at that share is lost in a dark
+   * surface, so the dark scheme mixes in twice the share, which gives every
+   * colour of the dark ramp at least the contrast its light counterpart has
+   * (`theme.test.ts`). It is a colour and not an opacity, since a number cannot
+   * follow the scheme of the page and a colour of `light-dark()` does.
+   */
+  --sbmlsim-band-fill: light-dark(
+    color-mix(in srgb, currentColor 18%, transparent),
+    color-mix(in srgb, currentColor 36%, transparent)
+  );
 
   /*
    * The colour ramp of the curves and of the colour bar: the colour map of
@@ -174,6 +189,13 @@
   --_axis-width: var(--sbmlsim-axis-width, 1px);
   --_curve-width: var(--sbmlsim-curve-width, 1.8px);
   --_data-width: var(--sbmlsim-data-width, 1px);
+  --_band-fill: var(
+    --sbmlsim-band-fill,
+    light-dark(
+      color-mix(in srgb, currentColor 18%, transparent),
+      color-mix(in srgb, currentColor 36%, transparent)
+    )
+  );
 
   --_ramp-1: var(--sbmlsim-ramp-1, light-dark(rgb(68 1 84), rgb(42 120 142)));
   --_ramp-2: var(--sbmlsim-ramp-2, light-dark(rgb(72 40 120), rgb(31 149 139)));
@@ -214,6 +236,7 @@
     --sbmlsim-ramp-4: rgb(49 103 142);
     --sbmlsim-ramp-5: rgb(38 130 142);
     --sbmlsim-ramp-6: rgb(30 156 137);
+    --sbmlsim-band-fill: color-mix(in srgb, currentColor 18%, transparent);
   }
 
   :host {
@@ -237,6 +260,7 @@
     --_ramp-4: var(--sbmlsim-ramp-4, rgb(49 103 142));
     --_ramp-5: var(--sbmlsim-ramp-5, rgb(38 130 142));
     --_ramp-6: var(--sbmlsim-ramp-6, rgb(30 156 137));
+    --_band-fill: var(--sbmlsim-band-fill, color-mix(in srgb, currentColor 18%, transparent));
   }
 }
 
@@ -272,6 +296,8 @@
   --sbmlsim-ramp-4: rgb(49 103 142);
   --sbmlsim-ramp-5: rgb(38 130 142);
   --sbmlsim-ramp-6: rgb(30 156 137);
+
+  --sbmlsim-band-fill: color-mix(in srgb, currentColor 18%, transparent);
 }
 
 :host([theme='dark']) {
@@ -299,4 +325,6 @@
   --sbmlsim-ramp-4: rgb(99 203 95);
   --sbmlsim-ramp-5: rgb(176 221 47);
   --sbmlsim-ramp-6: rgb(253 231 37);
+
+  --sbmlsim-band-fill: color-mix(in srgb, currentColor 36%, transparent);
 }
