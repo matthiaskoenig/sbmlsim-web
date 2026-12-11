@@ -13,3 +13,4 @@ docs/examples/*/sbmlsim-core
 docs/examples/*/pkpdutils-core
 docs/examples/*/bundle
 .superpowers
+e2e/fixtures

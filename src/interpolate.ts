@@ -7,7 +7,7 @@
  * dom - so it is the same function in a page, in a test and in a worker.
  */
 
-import type { Grid, Provenance, SimulateResponse } from './contract'
+import type { Band, Grid, Provenance, SimulateResponse } from './contract'
 
 /** One index of an axis and the weight it carries at a position. */
 interface AxisWeight {
@@ -132,9 +132,9 @@ function corners(grid: Grid, at: Record<string, number>): Corner[] {
  * where it has none, so a renderer draws it without reading anything else.
  */
 export interface DrawnBand {
-  /** The low end of the range, the low percentile of the draws. */
+  /** The low end of the range, the low quantile of the draws or of the noise over them. */
   low: number[]
-  /** The high end of the range, the high percentile of the draws. */
+  /** The high end of the range, the high quantile of the draws or of the noise over them. */
   high: number[]
 }
 
@@ -157,6 +157,13 @@ export interface DrawnFigure {
    * which asked for no draw and for an endpoint which answers none.
    */
   bands: Record<string, DrawnBand>
+  /**
+   * The prediction band of every curve which carries one, by the same id: where a new
+   * observation falls, the quantiles of the fitted noise of its observations over the draws
+   * (`Uncertainty.prediction`); empty for a run without draws and for a model whose adopted fit
+   * estimated no error model.
+   */
+  predictions: Record<string, DrawnBand>
   /** The position the curves were read at, the value of every knob of the panel. */
   values: Record<string, number>
   /** The unit of `x` and of every curve, by its id, as the grid states them. */
@@ -210,19 +217,55 @@ export function interpolateBands(
   answer: SimulateResponse,
   at: Record<string, number>,
 ): Record<string, DrawnBand> {
-  const band = answer.uncertainty?.band
-  if (band === undefined) {
+  return readBands(answer, answer.uncertainty?.band, at)
+}
+
+/**
+ * Interpolate the prediction band of every curve of an answer at a position of its knobs.
+ *
+ * The prediction band is where a new observation of a curve falls: the quantiles of the fitted
+ * noise of its observations over the draws (`Uncertainty.prediction`). It is read exactly as the
+ * band of the draws is (`interpolateBands`), so the two move with the curve together, and a time
+ * of a point which bounds the position without a member of the noise (`null`) is `NaN`, a gap
+ * of the band and no value of 0.
+ *
+ * @param answer the answer of a run, whose `uncertainty` carries the prediction bands
+ * @param at the position, as `interpolate` reads it
+ * @returns the prediction band of every curve the answer carries one of, empty for an answer
+ *   without an uncertainty or without a fitted noise
+ */
+export function interpolatePredictions(
+  answer: SimulateResponse,
+  at: Record<string, number>,
+): Record<string, DrawnBand> {
+  return readBands(answer, answer.uncertainty?.prediction, at)
+}
+
+/**
+ * Read bands of the points of a grid at a position of its knobs.
+ *
+ * @param answer the answer of a run
+ * @param bands the band of every curve by its id, one per point of the grid; absent for none
+ * @param at the position, as `interpolate` reads it
+ * @returns the band of every curve at the position
+ */
+function readBands(
+  answer: SimulateResponse,
+  bands: Record<string, Band[]> | undefined,
+  at: Record<string, number>,
+): Record<string, DrawnBand> {
+  if (bands === undefined) {
     return {}
   }
   const read = reader(answer, at)
-  const bands: Record<string, DrawnBand> = {}
-  for (const [id, points] of Object.entries(band)) {
-    bands[id] = {
+  const drawn: Record<string, DrawnBand> = {}
+  for (const [id, points] of Object.entries(bands)) {
+    drawn[id] = {
       low: read(points.map((one) => one.low)),
       high: read(points.map((one) => one.high)),
     }
   }
-  return bands
+  return drawn
 }
 
 /**

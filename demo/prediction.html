@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>sbmlsim-web panel with a prediction band</title>
+    <style>
+      body {
+        margin: 0;
+        padding: 8px 16px 32px;
+        background: light-dark(#ffffff, #0d1117);
+        font-family: system-ui, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      A panel of midazolam by mouth whose adopted fit estimated a log error model of the plasma
+      concentrations: every curve carries the band of its parameter draws and, beneath it and
+      lighter, the prediction band of its observations. The end to end test serves the declaration
+      and the answer of the service of sbmlsim to this page (`e2e/prediction.spec.ts`,
+      `e2e/fixtures/prediction/`). The panel follows the scheme of the system.
+    -->
+    <script src="../dist/sbmlsim-web.iife.js"></script>
+    <sbmlsim-panel endpoint="" model="midazolam" panel="po_plasma" auto></sbmlsim-panel>
+  </body>
+</html>

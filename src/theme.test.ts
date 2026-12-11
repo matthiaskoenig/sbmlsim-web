@@ -67,16 +67,39 @@ function flat(text: string): string {
   return text.replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')')
 }
 
-/** The share of the colour of a curve in the fill of its band, in % of the light and the dark scheme. */
-function bandShares(): [number, number] {
+/**
+ * The share of the colour of a curve in the fill of one of its ranges, in % of the light and the
+ * dark scheme: `band` of its draws and `prediction` of its observations.
+ */
+function bandShares(name: 'band' | 'prediction' = 'band'): [number, number] {
   const mix = 'color-mix\\(in srgb, currentColor (\\d+)%, transparent\\)'
   const found = new RegExp(
-    `--_band-fill: var\\(--sbmlsim-band-fill, light-dark\\(${mix}, ${mix}\\)\\);`,
+    `--_${name}-fill: var\\(--sbmlsim-${name}-fill, light-dark\\(${mix}, ${mix}\\)\\);`,
   ).exec(flat(rule(':host')))
   if (found?.[1] === undefined || found[2] === undefined) {
-    throw new Error('theme.css has no pair of --_band-fill')
+    throw new Error(`theme.css has no pair of --_${name}-fill`)
   }
   return [Number(found[1]), Number(found[2])]
+}
+
+/**
+ * The least contrast of a shade of the ramp over the surfaces of a scheme, along the whole ramp.
+ *
+ * @param scheme the scheme, 0 for light and 1 for dark
+ * @param share the share of the colour of the curve in the shade, in %
+ * @param at the position on the ramp
+ * @returns the least contrast of the shade against a surface of the scheme
+ */
+function shadeContrast(scheme: 0 | 1, share: number, at: number): number {
+  return Math.min(
+    ...SURFACES.map((one) => {
+      const surface = channels(pair(one)[scheme])
+      const shaded = rampAt(at, scheme).map(
+        (value, index) => (value * share) / 100 + ((surface[index] ?? 0) * (100 - share)) / 100,
+      )
+      return contrast(shaded, surface)
+    }),
+  )
 }
 
 /** The colour of the ramp of a scheme at a position, the `color-mix` in srgb of its anchors. */
@@ -89,7 +112,7 @@ function rampAt(at: number, scheme: 0 | 1): number[] {
   return low.map((value, index) => value * (1 - part) + (high[index] ?? 0) * part)
 }
 
-/** A figure of one curve with a band. */
+/** A figure of one curve with a band and a prediction band. */
 const BANDED: PlotSpec = {
   x: [0, 1, 2],
   xLabel: 'time [h]',
@@ -102,6 +125,7 @@ const BANDED: PlotSpec = {
       scale: 'linear',
       values: [1, 2, 3],
       band: { low: [0, 1, 2], high: [2, 3, 4] },
+      prediction: { low: [-1, 0, 1], high: [3, 4, 5] },
     },
   ],
   width: 480,
@@ -176,35 +200,48 @@ describe('the colours of the default theme', () => {
     expect(dark).toBeGreaterThan(light)
     for (let step = 0; step <= 50; step += 1) {
       const at = step / 50
-      const band = (scheme: 0 | 1, share: number): number =>
-        Math.min(
-          ...SURFACES.map((one) => {
-            const surface = channels(pair(one)[scheme])
-            const shaded = rampAt(at, scheme).map(
-              (value, index) =>
-                (value * share) / 100 + ((surface[index] ?? 0) * (100 - share)) / 100,
-            )
-            return contrast(shaded, surface)
-          }),
-        )
-      expect(band(1, dark), `ramp at ${String(at)}`).toBeGreaterThanOrEqual(band(0, light))
+      expect(shadeContrast(1, dark, at), `ramp at ${String(at)}`).toBeGreaterThanOrEqual(
+        shadeContrast(0, light, at),
+      )
     }
   })
 
-  it('write the band of a curve the same in every rule, a share of the colour of its curve', () => {
-    const mixed = (share: number): string =>
-      `color-mix(in srgb, currentColor ${String(share)}%, transparent)`
-    const [light, dark] = bandShares().map(mixed) as [string, string]
-    expect(flat(rule(':root'))).toContain(`--sbmlsim-band-fill: light-dark(${light}, ${dark});`)
-    expect(flat(rule(":host([theme='light'])"))).toContain(`--sbmlsim-band-fill: ${light};`)
-    expect(flat(rule(":host([theme='dark'])"))).toContain(`--sbmlsim-band-fill: ${dark};`)
-    const at = css.indexOf('@supports not (color: light-dark(rgb(0 0 0), rgb(255 255 255))) {')
-    const block = flat(css.slice(at, css.indexOf("\n:host([theme='light'])", at)))
-    expect(block).toContain(`--sbmlsim-band-fill: ${light};`)
-    expect(block).toContain(`--_band-fill: var(--sbmlsim-band-fill, ${light});`)
-    // the figure falls back to the light share, which a figure out of its panel is drawn with
-    expect(plotSvg(BANDED)).toContain(`fill:var(--sbmlsim-band-fill, ${light})`)
+  it('give the prediction band a lighter shade than the band, which is still seen in both schemes', () => {
+    // the prediction band lies beneath the band, which it reaches past: the rim of it is the
+    // prediction band alone and must read as a lighter shade of the same colour, never as nothing
+    const band = bandShares()
+    const prediction = bandShares('prediction')
+    for (const scheme of [0, 1] as const) {
+      expect(prediction[scheme]).toBeLessThanOrEqual(band[scheme] * 0.625)
+      expect(prediction[scheme]).toBeGreaterThanOrEqual(band[scheme] * 0.5)
+    }
+    for (let step = 0; step <= 50; step += 1) {
+      const at = step / 50
+      expect(shadeContrast(1, prediction[1], at), `ramp at ${String(at)}`).toBeGreaterThanOrEqual(
+        shadeContrast(0, prediction[0], at),
+      )
+      // the light end of the light ramp, the faintest of them, still a shade of the surface
+      expect(shadeContrast(0, prediction[0], at)).toBeGreaterThanOrEqual(1.1)
+    }
   })
+
+  for (const name of ['band', 'prediction'] as const) {
+    it(`write the ${name} fill of a curve the same in every rule, a share of its colour`, () => {
+      const mixed = (share: number): string =>
+        `color-mix(in srgb, currentColor ${String(share)}%, transparent)`
+      const [light, dark] = bandShares(name).map(mixed) as [string, string]
+      const token = `--sbmlsim-${name}-fill`
+      expect(flat(rule(':root'))).toContain(`${token}: light-dark(${light}, ${dark});`)
+      expect(flat(rule(":host([theme='light'])"))).toContain(`${token}: ${light};`)
+      expect(flat(rule(":host([theme='dark'])"))).toContain(`${token}: ${dark};`)
+      const at = css.indexOf('@supports not (color: light-dark(rgb(0 0 0), rgb(255 255 255))) {')
+      const block = flat(css.slice(at, css.indexOf("\n:host([theme='light'])", at)))
+      expect(block).toContain(`${token}: ${light};`)
+      expect(block).toContain(`--_${name}-fill: var(${token}, ${light});`)
+      // the figure falls back to the light share, which a figure out of its panel is drawn with
+      expect(plotSvg(BANDED)).toContain(`fill:var(${token}, ${light})`)
+    })
+  }
 
   it('give a figure out of its panel the light ramp as its fallback', () => {
     // a figure carries the value of its token as the fallback of `var()`, which

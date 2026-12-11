@@ -3243,6 +3243,139 @@ describe('the band of a curve', () => {
   })
 })
 
+describe('the prediction band of a curve', () => {
+  /** The key of the two bands of a curve, as a panel words it. */
+  const KEY = { band: 'model (5-95 %)', prediction: 'observations (5-95 %)' }
+
+  /** The band of the draws of `predicted`. */
+  const BAND_ONLY = { low: [0.8, 1.6, 2.4, 3.2], high: [1.2, 2.4, 3.6, 4.8] }
+
+  /** A curve with a band of its draws and a wider prediction band. */
+  function predicted(index: number, more: Partial<Series> = {}): Series {
+    const one = series(index, [1, 2, 3, 4])
+    return {
+      ...one,
+      band: BAND_ONLY,
+      prediction: { low: [0.6, 1.2, 1.8, 2.4], high: [1.4, 2.8, 4.2, 5.6] },
+      ...more,
+    }
+  }
+
+  /** The path of a class of a series: its style and its `d`. */
+  function pathOf(svg: string, kind: string, id: string): { style: string; d: string } | null {
+    const found = new RegExp(
+      `<path class="${kind}" data-series="${id}" style="([^"]*)" d="([^"]*)"`,
+    ).exec(svg)
+    return found === null ? null : { style: found[1] ?? '', d: found[2] ?? '' }
+  }
+
+  it('draws it in the colour of its curve with its own token, beneath every band of the draws', () => {
+    const svg = plotSvg(spec(0, { series: [predicted(1), predicted(2)], bandKey: KEY }))
+    const colour = /<path class="curve" data-series="curve1" style="stroke:([^;"]*)/.exec(svg)?.[1]
+    const outer = pathOf(svg, 'curve-prediction', 'curve1')
+    expect(outer?.style).toBe(
+      `color:${String(colour)};` +
+        'fill:var(--sbmlsim-prediction-fill, color-mix(in srgb, currentColor 10%, transparent));' +
+        'stroke:none',
+    )
+    // one closed polygon of four x
+    expect(outer?.d.match(/M/g)).toHaveLength(1)
+    expect(outer?.d.match(/[ML]/g)).toHaveLength(8)
+    // every prediction band before every band of the draws, which go before every curve
+    const lastPrediction = svg.lastIndexOf('class="curve-prediction"')
+    expect(lastPrediction).toBeGreaterThan(0)
+    expect(lastPrediction).toBeLessThan(svg.indexOf('class="curve-band"'))
+    expect(svg.lastIndexOf('class="curve-band"')).toBeLessThan(svg.indexOf('class="curve"'))
+  })
+
+  it('splits at a gap of the noise into one polygon per run, as the band does', () => {
+    // a time without a member of the noise (log noise at a value of 0) is `NaN`
+    const svg = plotSvg(
+      spec(0, {
+        series: [
+          predicted(1, {
+            prediction: {
+              low: [Number.NaN, 1.2, Number.NaN, 2.4, 3],
+              high: [Number.NaN, 2.8, 3, 5.6, 6],
+            },
+          }),
+        ],
+        x: [0, 1, 2, 3, 4],
+        bandKey: KEY,
+      }),
+    )
+    const d = pathOf(svg, 'curve-prediction', 'curve1')?.d ?? ''
+    // the runs are [1] and [3, 4]: the first is one point and no polygon
+    expect(d.match(/M/g)).toHaveLength(1)
+    expect(d.match(/Z/g)).toHaveLength(1)
+    expect(d.match(/[ML]/g)).toHaveLength(4)
+    // a prediction band of no drawable point is no path, whose band is drawn as before
+    const none = plotSvg(
+      spec(0, {
+        series: [predicted(1, { prediction: { low: [Number.NaN], high: [Number.NaN] } })],
+        bandKey: KEY,
+      }),
+    )
+    expect(none).not.toContain('curve-prediction')
+    expect(none).toContain('class="curve-band"')
+  })
+
+  it('draws a curve without a prediction band exactly as before', () => {
+    const banded: Series = { ...series(1, [1, 2, 3, 4]), band: BAND_ONLY }
+    const plain = plotSvg(spec(0, { series: [banded, series(2)] }))
+    expect(plotSvg(spec(0, { series: [banded, series(2)], bandKey: KEY }))).toBe(plain)
+    expect(plain).not.toContain('curve-prediction')
+    expect(legendEntries(plain)).toEqual(['Curve 1', 'Curve 2'])
+  })
+
+  it('holds the y axis open, as the band does', () => {
+    const banded: Series = { ...series(1, [1, 2, 3, 4]), band: BAND_ONLY }
+    const plain = plotGeometry(spec(0, { series: [banded] }))
+    const wide = plotGeometry(
+      spec(0, {
+        series: [{ ...banded, prediction: { low: [0.1, 0.2, 0.3, 0.4], high: [20, 21, 22, 23] } }],
+      }),
+    )
+    expect(wide.yAt(10)).toBeGreaterThan(plain.yAt(10))
+  })
+
+  it('names both bands in the legend after the curves, with swatches of their fills', () => {
+    const svg = plotSvg(
+      spec(0, {
+        series: [predicted(1), series(2)],
+        points: [{ id: 'study', label: 'Study', curve: 'curve1', x: [1], y: [2] }],
+        bandKey: KEY,
+      }),
+    )
+    expect(legendEntries(svg)).toEqual(['Curve 1', 'Curve 2', KEY.band, KEY.prediction, 'Study'])
+    const entry = (id: string): string =>
+      new RegExp(`<g class="legend-entry" data-series="${id}">([\\s\\S]*?)</g>`).exec(svg)?.[1] ??
+      ''
+    // the key is no curve: it says what the shades of every curve are, in the soft colour of the
+    // text, the band of the draws over the prediction band as the figure draws it
+    const band = entry('band-key')
+    const prediction = entry('prediction-key')
+    expect(band.match(/<rect class="swatch"/g)).toHaveLength(2)
+    expect(band).toContain('var(--sbmlsim-prediction-fill')
+    expect(band).toContain('var(--sbmlsim-band-fill')
+    expect(prediction.match(/<rect class="swatch"/g)).toHaveLength(1)
+    expect(prediction).toContain('var(--sbmlsim-prediction-fill')
+    expect(prediction).not.toContain('var(--sbmlsim-band-fill')
+    for (const one of [band, prediction]) {
+      expect(one).toContain('color:var(--sbmlsim-fg-soft')
+      // an outline of the colour, so a light shade is still a box a reader sees
+      expect(one).toMatch(/stroke:color-mix\(in srgb, currentColor \d+%, transparent\)/)
+    }
+  })
+
+  it('gives a lone curve with a prediction band the key alone', () => {
+    const svg = plotSvg(spec(0, { series: [predicted(1)], bandKey: KEY }))
+    expect(legendEntries(svg)).toEqual([KEY.band, KEY.prediction])
+    // without the words of the key there is no key, and a lone curve no legend
+    expect(legendEntries(plotSvg(spec(0, { series: [predicted(1)] })))).toEqual([])
+  })
+})
+
 describe('the scan of a page', () => {
   /** A spec of two curves drawn over a scan of three values. */
   function scanned(more: Partial<PlotSpec> = {}): PlotSpec {

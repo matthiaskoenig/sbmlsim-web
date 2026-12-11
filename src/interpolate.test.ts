@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import type { Band, Grid, GridAxis, SimulateResponse, Uncertainty } from './contract'
-import { interpolate, interpolateBands } from './interpolate'
+import { interpolate, interpolateBands, interpolatePredictions } from './interpolate'
 
 /** Build an axis of a grid from its id and its values, the rest being filler. */
 function axis(id: string, values: number[]): GridAxis {
@@ -288,5 +288,99 @@ describe('interpolateBands', () => {
       uncertaintyOf('c', [{ low: [0.5, 1], high: [1.5, 3] }]),
     )
     expect(interpolateBands(answer, {})).toEqual({ c: { low: [0.5, 1], high: [1.5, 3] } })
+  })
+})
+
+describe('interpolatePredictions', () => {
+  /** Build an answer of a grid whose curve `c` carries a band and a prediction band. */
+  function answerOf(one: Grid, prediction?: Record<string, Band[]>): SimulateResponse {
+    return {
+      contract: 'panel/2',
+      spec_hash: '0'.repeat(64),
+      ...one,
+      units: { x: 'hr' },
+      provenance: {
+        model: 'm',
+        panel: 'p',
+        model_sha256: '0'.repeat(64),
+        variant: null,
+        engine: 'core',
+        sbmlsim: '0.0.0',
+        seconds: 0.1,
+        created: '2026-12-11T00:00:00+00:00',
+      },
+      uncertainty: {
+        draws: 8,
+        fit: 'fit',
+        level: 0.9,
+        band: { c: [{ low: [1, 2], high: [3, 4] }] },
+        failed: [],
+        ...(prediction === undefined
+          ? {}
+          : {
+              noise: { c: { kind: 'log', a: 0, b: 0, s: 0.1, group: 'c', fit: 'fit' } },
+              prediction,
+            }),
+      },
+    }
+  }
+
+  it('reads the prediction band of a position as the band is read', () => {
+    const answer = answerOf(
+      grid([axis('dose', [0, 4])], {
+        c: [
+          [0, 0],
+          [10, 20],
+        ],
+      }),
+      {
+        c: [
+          { low: [0, 0], high: [0, 0] },
+          { low: [6, 12], high: [14, 28] },
+        ],
+      },
+    )
+    expect(interpolatePredictions(answer, { dose: 4 })).toEqual({
+      c: { low: [6, 12], high: [14, 28] },
+    })
+    expect(interpolatePredictions(answer, { dose: 2 })).toEqual({
+      c: { low: [3, 6], high: [7, 14] },
+    })
+  })
+
+  it('keeps a time of no member a gap, a null at a point which bounds the position', () => {
+    // log noise has no member at a value of 0, the first time of a dose by mouth
+    const answer = answerOf(
+      grid([axis('dose', [0, 4])], {
+        c: [
+          [0, 1],
+          [0, 2],
+        ],
+      }),
+      {
+        c: [
+          { low: [null, 0.75], high: [null, 1.25] },
+          { low: [null, 1.5], high: [0.5, 2.5] },
+        ],
+      },
+    )
+    expect(interpolatePredictions(answer, { dose: 0 })).toEqual({
+      c: { low: [NaN, 0.75], high: [NaN, 1.25] },
+    })
+    // a null at either corner is a gap at the position between them
+    expect(interpolatePredictions(answer, { dose: 2 })).toEqual({
+      c: { low: [NaN, 1.125], high: [NaN, 1.875] },
+    })
+  })
+
+  it('is empty for an answer of no fitted noise, whose band is read as before', () => {
+    const answer = answerOf(grid([], { c: [[1, 2]] }))
+    expect(interpolatePredictions(answer, {})).toEqual({})
+    expect(interpolateBands(answer, {})).toEqual({ c: { low: [1, 2], high: [3, 4] } })
+  })
+
+  it('is empty for an answer which carries no uncertainty', () => {
+    const answer: SimulateResponse = { ...answerOf(grid([], { c: [[1, 2]] })), uncertainty: null }
+    expect(interpolatePredictions(answer, {})).toEqual({})
   })
 })

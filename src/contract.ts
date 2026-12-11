@@ -630,6 +630,46 @@ export interface Uncertainty {
   curves?: Record<string, (number | null)[][]>
   /** The flat indices, point by draw in C order, of the draws which did not integrate. */
   failed: number[]
+  /**
+   * The fitted noise of the observations of every curve which has one, by its
+   * id; empty or absent for a model whose adopted fit estimated no error model
+   * and for an endpoint which answers none (sbmlsim 0.73 and before, sbmlsim-core
+   * before 0.82).
+   */
+  noise?: Record<string, ObservationNoise>
+  /**
+   * The prediction band of every curve which has a fitted noise, by its id, one
+   * per point of the grid in the order of `Grid.curves`: the two quantiles of
+   * `level` of the mixture of that noise over the draws, where a new
+   * observation falls. A time without a member of the mixture (no draw
+   * integrated, or a value of a draw which is not positive for `log` noise) is
+   * `null`. Absent for a curve without a fitted noise, which draws the band of
+   * the draws alone.
+   */
+  prediction?: Record<string, Band[]>
+}
+
+/**
+ * The fitted noise of the observations of a curve: the error model of the
+ * group of its observable in the adopted fit, at its fitted values.
+ *
+ * Given the value `f` of a draw, an observation is `N(f, a^2)` (`additive`),
+ * `N(f, (b f)^2)` (`proportional`), `N(f, a^2 + (b f)^2)` (`combined`) or
+ * `ln y ~ N(ln f, s^2)` (`log`).
+ */
+export interface ObservationNoise {
+  /** The error model. */
+  kind: 'additive' | 'proportional' | 'combined' | 'log'
+  /** The additive SD, in the unit of the curve; 0 where the kind has none. */
+  a: number
+  /** The proportional share; 0 where the kind has none. */
+  b: number
+  /** The SD of the logarithm; 0 where the kind has none. */
+  s: number
+  /** The error group of the fit the noise is the one of. */
+  group: string
+  /** The fit which estimated it. */
+  fit: string
 }
 
 /** The answer of a simulation of a panel, the `panel/2` payload of a run. */

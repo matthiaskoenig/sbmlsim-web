@@ -83,6 +83,7 @@ export type {
   MapReadout,
   ModelSummary,
   ModelsResponse,
+  ObservationNoise,
   PanelAxis,
   PanelBand,
   PanelChange,
@@ -148,7 +149,7 @@ export {
   rotationRate,
 } from './drawing'
 export type { DrawingBinding, DrawingEffect, Stop } from './drawing'
-export { interpolate, interpolateBands } from './interpolate'
+export { interpolate, interpolateBands, interpolatePredictions } from './interpolate'
 export { filledSpec, fittedSpec } from './live'
 export {
   MISSING,
@@ -201,6 +202,7 @@ export {
 } from './plot'
 export type {
   AxisEnds,
+  BandKey,
   BandLabelPlace,
   BandLabelPlaces,
   FrozenRun,

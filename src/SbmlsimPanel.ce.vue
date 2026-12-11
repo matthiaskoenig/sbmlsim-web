@@ -190,7 +190,7 @@ import type {
   SimulateRequest,
   SimulateResponse,
 } from './contract'
-import { interpolate, interpolateBands } from './interpolate'
+import { interpolate, interpolateBands, interpolatePredictions } from './interpolate'
 import type { DrawnFigure } from './interpolate'
 import KnobControl from './KnobControl.ce.vue'
 import { iconGutter } from './icons'
@@ -223,6 +223,7 @@ import {
 } from './plot'
 import type {
   AxisEnds,
+  BandKey,
   BandLabelPlaces,
   FontSizes,
   FrozenRun,
@@ -1594,6 +1595,23 @@ function scanLines(answer: SimulateResponse, id: string): number[][] {
 }
 
 /**
+ * Get the legend entries of the two ranges of a curve at the level of an answer.
+ *
+ * The band of the draws is the range of the model curve over the uncertainty of the parameters,
+ * and the prediction band the range a new observation falls in by the fitted noise of the
+ * observations, both at the quantiles of the level, e.g. `model (5-95 %)` and
+ * `observations (5-95 %)` of a level of 0.9, as the static figures of sbmlsim name them.
+ *
+ * @param level the share the ranges cover
+ * @returns the entries
+ */
+function bandKeyOf(level: number): BandKey {
+  const percent = (share: number): string => String(Number((100 * share).toPrecision(6)))
+  const quantiles = `${percent((1 - level) / 2)}-${percent((1 + level) / 2)} %`
+  return { band: `model (${quantiles})`, prediction: `observations (${quantiles})` }
+}
+
+/**
  * The reference bands of the panel as the figure draws them, in the order the
  * panel declares them; none for a panel which declares none.
  */
@@ -1617,8 +1635,10 @@ const drawnPlot = computed<PlotSpec | null>(() => {
   const scan = drawnScan.value
   const columns = scan === null ? interpolate(answer, knobValues.value) : {}
   const bands = scan === null ? interpolateBands(answer, knobValues.value) : {}
+  const predictions = scan === null ? interpolatePredictions(answer, knobValues.value) : {}
   const series = drawnCurves.value.map((one): Series => {
     const band = bands[one.id]
+    const prediction = predictions[one.id]
     const lines = scan === null ? undefined : scanLines(answer, one.id)
     const drawn = {
       id: one.id,
@@ -1627,6 +1647,7 @@ const drawnPlot = computed<PlotSpec | null>(() => {
       // a figure of a scan draws the lines of a curve, its values are those of the first value
       values: lines === undefined ? (columns[one.id] ?? []) : (lines[0] ?? []),
       ...(band === undefined ? {} : { band }),
+      ...(prediction === undefined ? {} : { prediction }),
       ...(lines === undefined ? {} : { lines }),
     }
     return one.unit === null || one.unit === '' ? drawn : { ...drawn, unit: one.unit }
@@ -1641,6 +1662,9 @@ const drawnPlot = computed<PlotSpec | null>(() => {
     minPlotHeight: minPlotHeight.value,
     logY: logY.value,
     ...(referenceBands.value.length === 0 ? {} : { bands: referenceBands.value }),
+    ...(answer.uncertainty?.prediction === undefined
+      ? {}
+      : { bandKey: bandKeyOf(answer.uncertainty.level) }),
     ...(yEnds.value.low === undefined && yEnds.value.high === undefined
       ? {}
       : { yEnds: yEnds.value }),
@@ -3417,14 +3441,6 @@ watch(
   { immediate: true },
 )
 
-/*
- * The draws a request asks for are part of what a run answers, so a page which
- * moves them runs the panel again: the band of a figure is the draws of the
- * number the page states now and never the ones of a number before it, and a
- * page which turns them off is a figure without a band. The declaration and the
- * study data are untouched, so it is a run and no restart, and a frozen panel
- * owes it as it owes a movement of a knob.
- */
 watch(
   () => props.log,
   () => {
@@ -3470,8 +3486,21 @@ watch(
   { immediate: true },
 )
 
-watch(requestedDraws, () => {
-  if (declaration.value === null) {
+/*
+ * The draws a request asks for are part of what a run answers, so a page which
+ * moves them runs the panel again: the band of a figure is the draws of the
+ * number the page states now and never the ones of a number before it, and a
+ * page which turns them off is a figure without a band. The declaration and the
+ * study data are untouched, so it is a run and no restart, and a frozen panel
+ * owes it as it owes a movement of a knob.
+ *
+ * A declaration which arrives brings the draws of its own along, which its
+ * first run already asks for (`load`), so it is no movement of the draws: a
+ * run of it here would supersede that first run and ask for the same answer
+ * twice.
+ */
+watch([requestedDraws, declaration], ([, declared], [, before]) => {
+  if (declared === null || declared !== before) {
     return
   }
   if (frozen.value) {
@@ -3547,6 +3576,7 @@ function drawn(): DrawnFigure | null {
     x: [...answer.x],
     curves: interpolate(answer, knobValues.value),
     bands: interpolateBands(answer, knobValues.value),
+    predictions: interpolatePredictions(answer, knobValues.value),
     values: { ...knobValues.value },
     units: { ...answer.units },
     provenance: structuredClone(toRaw(answer.provenance)),
@@ -4165,6 +4195,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
   --sbmlsim-curve-width: var(--_curve-width);
   --sbmlsim-data-width: var(--_data-width);
   --sbmlsim-band-fill: var(--_band-fill);
+  --sbmlsim-prediction-fill: var(--_prediction-fill);
   --sbmlsim-ramp-1: var(--_ramp-1);
   --sbmlsim-ramp-2: var(--_ramp-2);
   --sbmlsim-ramp-3: var(--_ramp-3);

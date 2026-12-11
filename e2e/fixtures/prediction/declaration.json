@@ -1,0 +1,82 @@
+{
+ "contract": "panel/2",
+ "panel": {
+  "id": "po_plasma",
+  "title": "Midazolam by mouth, plasma",
+  "subtitle": "",
+  "x_label": "time",
+  "y_label": "concentration",
+  "y_min": null,
+  "y_max": null,
+  "x_max": null,
+  "pk": false
+ },
+ "axes": [
+  {
+   "id": "dose",
+   "label": "dose",
+   "target": "PODOSE_mid",
+   "unit": "mg",
+   "kind": "range",
+   "min": 2.5,
+   "max": 12.5,
+   "steps": 3,
+   "choices": [],
+   "default": 7.5
+  }
+ ],
+ "curves": [
+  {
+   "id": "[Cveplasma_mid]",
+   "label": "midazolam",
+   "unit": "\u00b5M",
+   "scale": "linear",
+   "conversion": null
+  },
+  {
+   "id": "[Cveplasma_mid1oh]",
+   "label": "1-hydroxymidazolam",
+   "unit": "\u00b5M",
+   "scale": "linear",
+   "conversion": null
+  }
+ ],
+ "data": [],
+ "bands": [],
+ "simulation": {
+  "variant": null,
+  "start": 0.0,
+  "end": 480.0,
+  "points": 97,
+  "x_unit": "hr",
+  "preinit": {
+   "GU__Ka_dis_mid": 2.3191324530818127,
+   "Kpdeep_mid": 0.5663956998052243,
+   "kdeep_mid": 0.017815265546152786,
+   "Kpdeep_mid1oh": 3.482311989620254,
+   "kdeep_mid1oh": 0.01444209686113148,
+   "KI__MID1OHGLUEX_f": 2.6760975286674524,
+   "BW": 69.0
+  },
+  "derived": {},
+  "dosing": [],
+  "uncertainty": {
+   "draws": 32,
+   "max_draws": 64,
+   "level": 0.9,
+   "seed": 1234
+  },
+  "changes": [],
+  "output": "grid",
+  "times": [],
+  "steady_state": null,
+  "time_shift": 0.0
+ },
+ "limits": {
+  "end": 1000000.0,
+  "points": 2000,
+  "knobs": 16,
+  "grid": 64,
+  "curves": 16
+ }
+}
