@@ -3323,7 +3323,6 @@ describe('the prediction band of a curve', () => {
   it('draws a curve without a prediction band exactly as before', () => {
     const banded: Series = { ...series(1, [1, 2, 3, 4]), band: BAND_ONLY }
     const plain = plotSvg(spec(0, { series: [banded, series(2)] }))
-    expect(plotSvg(spec(0, { series: [banded, series(2)], bandKey: KEY }))).toBe(plain)
     expect(plain).not.toContain('curve-prediction')
     expect(legendEntries(plain)).toEqual(['Curve 1', 'Curve 2'])
   })
@@ -3337,6 +3336,35 @@ describe('the prediction band of a curve', () => {
       }),
     )
     expect(wide.yAt(10)).toBeGreaterThan(plain.yAt(10))
+  })
+
+  it('reaches down to the axis where the noise reaches below it, as an error bar does', () => {
+    // additive noise near a value of 0 puts the low end of the range below 0
+    const below = predicted(1, {
+      prediction: { low: [-0.8, -0.4, 1.8, 2.4], high: [1.4, 2.8, 4.2, 5.6] },
+    })
+    // a quantity which is not negative keeps its axis at 0, as a bar below 0 is cut there
+    const plain = plotGeometry(
+      spec(0, {
+        series: [{ ...below, prediction: { low: [0, 0, 1.8, 2.4], high: [1.4, 2.8, 4.2, 5.6] } }],
+        bandKey: KEY,
+      }),
+    )
+    const cut = plotGeometry(spec(0, { series: [below], bandKey: KEY }))
+    expect(cut.yAt(0)).toBe(plain.yAt(0))
+    const svg = plotSvg(spec(0, { series: [below], bandKey: KEY }))
+    const d = pathOf(svg, 'curve-prediction', 'curve1')?.d ?? ''
+    // one polygon of every x, whose first two low ends lie on the lower edge of the plot
+    expect(d.match(/M/g)).toHaveLength(1)
+    expect(d.match(/[ML]/g)).toHaveLength(8)
+    const lows = [...d.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((one) => Number(one[2]))
+    expect(lows[0]).toBeCloseTo(cut.yAt(0), 1)
+    expect(lows[1]).toBeCloseTo(cut.yAt(0), 1)
+    // on a logarithmic axis an end which is not positive is the bottom of the axis and no gap
+    const logged = plotSvg(spec(0, { series: [below], bandKey: KEY, logY: true }))
+    const ld = pathOf(logged, 'curve-prediction', 'curve1')?.d ?? ''
+    expect(ld.match(/M/g)).toHaveLength(1)
+    expect(ld.match(/[ML]/g)).toHaveLength(8)
   })
 
   it('names both bands in the legend after the curves, with swatches of their fills', () => {
@@ -3368,11 +3396,59 @@ describe('the prediction band of a curve', () => {
     }
   })
 
+  it('names the ranges under a colour bar and before the frozen runs', () => {
+    const many = Array.from({ length: 11 }, (_, index) => predicted(index + 1))
+    expect(legendEntries(plotSvg(spec(0, { series: many, bandKey: KEY })))).toEqual([
+      KEY.band,
+      KEY.prediction,
+    ])
+    const frozen = plotSvg(
+      spec(0, {
+        series: [predicted(1)],
+        bandKey: KEY,
+        frozen: [{ rank: 1, label: 'dose 5 mg', values: { curve1: [1, 1, 1, 1] } }],
+      }),
+    )
+    expect(legendEntries(frozen)).toEqual(['Curve 1', KEY.band, KEY.prediction, 'dose 5 mg'])
+  })
+
   it('gives a lone curve with a prediction band the key alone', () => {
     const svg = plotSvg(spec(0, { series: [predicted(1)], bandKey: KEY }))
     expect(legendEntries(svg)).toEqual([KEY.band, KEY.prediction])
     // without the words of the key there is no key, and a lone curve no legend
     expect(legendEntries(plotSvg(spec(0, { series: [predicted(1)] })))).toEqual([])
+  })
+
+  it('keeps the key and its rows while the knobs stand where the noise has no value', () => {
+    // the key is of the answer and not of the position: a position whose prediction band is
+    // all gaps names it still, so the plot box holds still as the knobs move
+    const gaps = predicted(1, {
+      prediction: { low: [NaN, NaN, NaN, NaN], high: [NaN, NaN, NaN, NaN] },
+    })
+    const full = plotGeometry(spec(0, { series: [predicted(1), series(2)], bandKey: KEY }))
+    const empty = spec(0, { series: [gaps, series(2)], bandKey: KEY })
+    expect(legendEntries(plotSvg(empty))).toEqual(['Curve 1', 'Curve 2', KEY.band, KEY.prediction])
+    expect(plotGeometry(empty).box).toEqual(full.box)
+  })
+
+  it('counts the ink of a prediction band where it places the label of a reference band', () => {
+    // a prediction band across the left of the plot moves the label of a reference band, which
+    // its band of the draws alone leaves where it was
+    const band = { low: 4, high: 6, label: 'range' }
+    const narrow: Series = {
+      ...series(1, [1, 1, 1, 1]),
+      band: { low: [0.9, 0.9, 0.9, 0.9], high: [1.1, 1.1, 1.1, 1.1] },
+    }
+    const wide: Series = {
+      ...narrow,
+      prediction: { low: [0.5, 0.5, 0.5, 0.5], high: [5.9, 5.9, 2, 2] },
+    }
+    const at = (one: Series): string | undefined =>
+      plotFigure(
+        spec(0, { series: [one], bands: [band], bandKey: KEY, yLimits: { low: 0, high: 8 } }),
+      ).bandLabelPlaces.range
+    expect(at(narrow)).toBe('left')
+    expect(at(wide)).not.toBe('left')
   })
 })
 

@@ -3949,7 +3949,16 @@ describe('the uncertainty of a panel', () => {
 
   it('names no range of an answer without a prediction band', async () => {
     served.panel = () => Promise.resolve(uncertain())
-    served.simulate = () => Promise.resolve(banded())
+    // the endpoint answers an empty noise and prediction for a model of no fitted error model
+    served.simulate = () => {
+      const answer = banded()
+      const uncertainty = answer.uncertainty
+      return Promise.resolve(
+        uncertainty === null || uncertainty === undefined
+          ? answer
+          : { ...answer, uncertainty: { ...uncertainty, noise: {}, prediction: {} } },
+      )
+    }
     const element = await started()
     expect(figure(element)).not.toContain('curve-prediction')
     expect(figure(element)).not.toContain('band-key')

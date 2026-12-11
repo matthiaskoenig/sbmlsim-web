@@ -1662,7 +1662,11 @@ const drawnPlot = computed<PlotSpec | null>(() => {
     minPlotHeight: minPlotHeight.value,
     logY: logY.value,
     ...(referenceBands.value.length === 0 ? {} : { bands: referenceBands.value }),
-    ...(answer.uncertainty?.prediction === undefined
+    // the key names the ranges of the answer, at every position of the knobs: a curve of the
+    // answer with a prediction band, which a position where it has no value still carries
+    ...(answer.uncertainty === null ||
+    answer.uncertainty === undefined ||
+    !series.some((one) => one.prediction !== undefined)
       ? {}
       : { bandKey: bandKeyOf(answer.uncertainty.level) }),
     ...(yEnds.value.low === undefined && yEnds.value.high === undefined

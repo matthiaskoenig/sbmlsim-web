@@ -162,7 +162,9 @@ for (const width of WIDTHS) {
 
 test('moves the prediction band with the knob, out of the grid of the answer', async ({ page }) => {
   const runs = await open(page, 1280, 'light')
-  await expect.poll(() => runs.length).toBe(1)
+  // a second run would follow the first within the debounce of the panel (120 ms)
+  await page.waitForTimeout(500)
+  expect(runs).toHaveLength(1)
   const outer = panel(page).locator('path.curve-prediction[data-series="[Cveplasma_mid]"]')
   const handed = (): Promise<unknown> =>
     panel(page).evaluate((element) => {
@@ -198,5 +200,6 @@ test('moves the prediction band with the knob, out of the grid of the answer', a
     })
     .toBeCloseTo(1 / 3, 2)
   await expect(outer).toHaveAttribute('d', /^M/)
+  await page.waitForTimeout(500)
   expect(runs).toHaveLength(1)
 })
