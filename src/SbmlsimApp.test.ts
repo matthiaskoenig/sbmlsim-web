@@ -19,6 +19,7 @@ import type {
 } from './contract'
 import populationFixture from './fixtures/populationpanel.json'
 import { APP_TAG, POPULATION_TAG, register } from './index'
+import { version } from '../package.json'
 import { FROZEN_RUNS } from './plot'
 import { registerRenderer, resetRenderer } from './renderer'
 import type { Plot } from './renderer'
@@ -2909,19 +2910,125 @@ describe('the settings and the information of an app', () => {
     element.append(note)
     await settled()
     const slot = part(element, 'slot[name="footer"]') as HTMLSlotElement
-    // the last item of the column of the shell, after the provenance footer, in a block which
-    // lays it out as an item of the column
+    // the last block of the column of the shell, after the provenance footer, which lays it out
+    // as an item of the column, and before the footer of the lab, which ends the column
     const block = slot.parentElement
-    expect(block?.classList.contains('footer-slot')).toBe(true)
+    expect(block?.classList.contains('page-foot')).toBe(true)
     expect(block?.parentElement?.classList.contains('shell')).toBe(true)
     expect(block?.parentElement?.lastElementChild).toBe(block)
     expect(getComputedStyle(block as Element).display).toBe('contents')
+    expect(block?.firstElementChild).toBe(slot)
+    expect(block?.lastElementChild?.classList.contains('lab')).toBe(true)
     expect(slot.assignedNodes()).toEqual([note])
     ;(part(element, '.information-tab') as HTMLButtonElement).click()
     await settled()
     expect((part(element, 'slot[name="footer"]') as HTMLSlotElement).assignedNodes()).toEqual([
       note,
     ])
+  })
+
+  it('ends in the footer of the lab, which names the release of sbmlsim-web it is built from', async () => {
+    const element = await shell()
+    const lab = part(element, '.page-foot > footer.lab')
+    expect(lab.getAttribute('part')).toBe('lab-footer')
+    expect(lab.querySelector('.lab-disclaimer')?.textContent).toBe(
+      'A research tool, provided as is.',
+    )
+    const [built, credit] = [...lab.querySelectorAll('.lab-part')].map((one) =>
+      one.textContent.replace(/\s+/g, ' ').trim(),
+    )
+    expect(built).toBe(`built with sbmlsim-web ${version}, sbmlsim · GitHub (MIT)`)
+    expect(credit).toBe('© 2026 Matthias König · livermetabolism.com')
+    const links = Object.fromEntries(
+      [...lab.querySelectorAll('a')].map((one) => [one.textContent, one.getAttribute('href')]),
+    )
+    expect(links).toEqual({
+      'sbmlsim-web': 'https://matthiaskoenig.github.io/sbmlsim-web/',
+      [version]: `https://github.com/matthiaskoenig/sbmlsim-web/releases/tag/v${version}`,
+      sbmlsim: 'https://matthiaskoenig.github.io/sbmlsim/',
+      GitHub: 'https://github.com/matthiaskoenig/sbmlsim-web',
+      'livermetabolism.com': 'https://livermetabolism.com',
+    })
+    for (const link of lab.querySelectorAll('a')) {
+      expect(link.getAttribute('target')).toBe('_blank')
+      expect(link.getAttribute('rel')).toBe('noopener')
+    }
+  })
+
+  it('takes the name, the libraries, the repository and the authors of an app into its lab line', async () => {
+    const element = await shell()
+    const slotted = (slot: string, html: string): Element => {
+      const template = document.createElement('template')
+      template.innerHTML = html
+      const node = template.content.firstElementChild
+      if (node === null) {
+        throw new Error(`no element in ${html}`)
+      }
+      node.setAttribute('slot', slot)
+      element.append(node)
+      return node
+    }
+    const name = slotted('footer-app', '<a href="https://example.org/model">Glimepiride model</a>')
+    const library = slotted(
+      'footer-libraries',
+      '<a href="https://example.org/core">sbmlsim-core</a>',
+    )
+    const repository = slotted('footer-repository', '<a href="https://example.org/repo">GitHub</a>')
+    const license = slotted('footer-license', '<span>CC BY-SA 4.0, MIT</span>')
+    const authors = slotted(
+      'footer-copyright',
+      '<span>2026 Michelle Elias &amp; Matthias König</span>',
+    )
+    await settled()
+    const assigned = (slot: string): Node[] =>
+      (part(element, `slot[name="${slot}"]`) as HTMLSlotElement).assignedNodes()
+    expect(assigned('footer-app')).toEqual([name])
+    expect(assigned('footer-libraries')).toEqual([library])
+    expect(assigned('footer-repository')).toEqual([repository])
+    expect(assigned('footer-license')).toEqual([license])
+    expect(assigned('footer-copyright')).toEqual([authors])
+    // the slots stand in the line of the lab, which keeps sbmlsim-web, its release and the lab
+    const line = part(element, '.lab-line')
+    const order = [...line.querySelectorAll('slot, a')].map(
+      (one) => one.getAttribute('name') ?? one.textContent,
+    )
+    expect(order).toEqual([
+      'footer-app',
+      'sbmlsim-web',
+      version,
+      'sbmlsim',
+      'footer-libraries',
+      'footer-repository',
+      'GitHub',
+      'footer-license',
+      'footer-copyright',
+      'livermetabolism.com',
+    ])
+    // the separators of what a page slots are the line's
+    const style = [...element.shadowRoot.querySelectorAll('style')]
+      .map((one) => one.textContent)
+      .join('\n')
+    expect(style).toMatch(/::slotted\(\[slot='footer-app'\]\)::after\s*\{\s*content: ' · ';/)
+    expect(style).toMatch(/::slotted\(\[slot='footer-libraries'\]\)::before\s*\{\s*content: ', ';/)
+  })
+
+  it('draws no provenance footer for an app which names no citation, DOI or license', async () => {
+    declared = app({ citation: '', doi: '', licenses: [] })
+    const element = await shell()
+    // its rule would stand alone over the rule of the footer of the lab
+    expect(getComputedStyle(part(element, '.footer')).display).toBe('none')
+    expect(getComputedStyle(part(element, '.lab')).display).not.toBe('none')
+  })
+
+  it('keeps the footer of the lab on the information and under a failure', async () => {
+    const element = await shell()
+    ;(part(element, '.information-tab') as HTMLButtonElement).click()
+    await settled()
+    expect(getComputedStyle(part(element, '.lab')).display).not.toBe('none')
+    declared = null
+    const failed = await shell({ endpoint: 'https://models.example.org' })
+    expect(failed.shadowRoot.querySelector('[role=alert]')).not.toBeNull()
+    expect(failed.shadowRoot.querySelector('.lab')).not.toBeNull()
   })
 
   it('keeps one width on every page, the one which draws a figure and the information', async () => {
@@ -3743,7 +3850,7 @@ describe('the footer of the page below the app', () => {
       return frames.length
     })
     const element = await shell({ variant: 'variantA' })
-    const block = part(element, '.footer-slot')
+    const block = part(element, '.page-foot')
     // the app is on its way: the footer would stand under the head of the app
     expect(block.classList.contains('veiled')).toBe(true)
     expect(getComputedStyle(block).visibility).toBe('hidden')

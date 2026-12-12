@@ -24,7 +24,8 @@
   box-sizing: border-box;
   /* a screen too narrow for the table scrolls the card and never the page */
   overflow-x: auto;
-  margin: 16px 16px 0;
+  /* an item of the column of the app, in the slot `footer` under its panels */
+  margin: 0;
   padding: 12px 16px;
   border: 1px solid var(--pk-line);
   border-radius: var(--pk-radius);

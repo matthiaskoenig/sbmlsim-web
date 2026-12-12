@@ -40,24 +40,22 @@
       }
       main {
         box-sizing: border-box;
-        /* the width of the app shell, whose own padding of 16px the footer takes as its margin */
+        /* the width of the app shell, which lays out the table and the notes of the page in its
+           column under the panels and ends in the footer of the lab */
         max-width: 1216px;
         margin: 0 auto;
-        padding: 8px 0 32px;
+        padding: 8px 0 16px;
       }
       sbmlsim-app {
         --sbmlsim-bg: var(--page-bg);
       }
-      footer {
-        margin: 16px 16px 0;
-        padding-top: 16px;
-        border-top: 1px solid var(--page-rule);
-        color: var(--page-muted);
-        font-size: 0.85rem;
-        line-height: 1.5;
+      .notes {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
       }
-      footer p {
-        margin: 0 0 8px;
+      .notes p {
+        margin: 0;
       }
       a {
         color: inherit;
@@ -66,41 +64,60 @@
   </head>
   <body>
     <main>
-      <sbmlsim-app endpoint="local:glimepiride" model="glimepiride"></sbmlsim-app>
-      <section id="pk-parameters" aria-labelledby="pk-head">
-        <div class="pk-top">
-          <div class="pk-titles">
-            <h2 class="pk-head" id="pk-head">Pharmacokinetic parameters</h2>
-            <p class="pk-lead">
-              Of the simulated plasma curves above, computed in this page by the kernel of
-              <a href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>.
-            </p>
+      <sbmlsim-app endpoint="local:glimepiride" model="glimepiride">
+        <section id="pk-parameters" slot="footer" aria-labelledby="pk-head">
+          <div class="pk-top">
+            <div class="pk-titles">
+              <h2 class="pk-head" id="pk-head">Pharmacokinetic parameters</h2>
+              <p class="pk-lead">
+                Of the simulated plasma curves above, computed in this page by the kernel of
+                <a href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>.
+              </p>
+            </div>
           </div>
+          <table></table>
+          <p class="pk-note"></p>
+        </section>
+        <div class="notes" slot="footer">
+          <p>
+            Every simulation runs in this browser, on
+            <a href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a> in a pool of
+            Web Workers; the panels are drawn by
+            <a href="https://matthiaskoenig.github.io/sbmlsim-web/">sbmlsim-web</a>. The page is
+            static files and talks to no simulation server.
+            <a href="./">How the example is built</a>.
+          </p>
+          <p>
+            A research proof-of-principle without warranty of any kind. It is not fit for any
+            clinical application and does not diagnose, treat or inform dosing decisions; always
+            consult qualified healthcare professionals.
+          </p>
+          <p class="reference">
+            <strong>Reference.</strong> Elias M, König M (2025). A Digital Twin of Glimepiride for
+            Personalized and Stratified Diabetes Treatment. Preprints 2025, 2025061264 (preprint).
+            <a href="https://doi.org/10.20944/preprints202506.1264.v1"
+              >doi:10.20944/preprints202506.1264.v1</a
+            >
+          </p>
         </div>
-        <table></table>
-        <p class="pk-note"></p>
-      </section>
-      <footer>
-        <p>
-          Every simulation runs in this browser, on
-          <a href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a> in a pool of Web
-          Workers; the panels are drawn by
-          <a href="https://matthiaskoenig.github.io/sbmlsim-web/">sbmlsim-web</a>. The page is
-          static files and talks to no simulation server. <a href="./">How the example is built</a>.
-        </p>
-        <p>
-          A research proof-of-principle, provided as is and without warranty of any kind. It is not
-          fit for any clinical application and does not diagnose, treat or inform dosing decisions;
-          always consult qualified healthcare professionals.
-        </p>
-        <p class="reference">
-          <strong>Reference.</strong> Elias M, König M (2025). A Digital Twin of Glimepiride for
-          Personalized and Stratified Diabetes Treatment. Preprints 2025, 2025061264 (preprint).
-          <a href="https://doi.org/10.20944/preprints202506.1264.v1"
-            >doi:10.20944/preprints202506.1264.v1</a
-          >
-        </p>
-      </footer>
+        <!-- the line of the lab names the model, the libraries the page adds to sbmlsim-web and
+             sbmlsim, the repository of the model and its licenses, and its authors -->
+        <a slot="footer-app" href="https://matthiaskoenig.github.io/glimepiride-model/"
+          >Glimepiride model</a
+        >
+        <a slot="footer-libraries" href="https://matthiaskoenig.github.io/sbmlsim-core/"
+          >sbmlsim-core</a
+        >
+        <a slot="footer-libraries" href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>
+        <a slot="footer-libraries" href="https://matthiaskoenig.github.io/pkdb_models/"
+          >data from pkdb_models</a
+        >
+        <a slot="footer-repository" href="https://github.com/matthiaskoenig/glimepiride-model"
+          >GitHub</a
+        >
+        <span slot="footer-license">CC BY-SA 4.0, MIT</span>
+        <span slot="footer-copyright">2025-2026 Michelle Elias &amp; Matthias König</span>
+      </sbmlsim-app>
     </main>
     <script src="../../assets/sbmlsim-web/sbmlsim-web.iife.js"></script>
     <script type="module" src="register.mjs"></script>

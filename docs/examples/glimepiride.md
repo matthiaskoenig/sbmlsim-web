@@ -10,22 +10,31 @@ hide:
 
 The whole-body PBPK model of glimepiride and its metabolites M1 and M2 as an app of interactive panels. Move a knob or load an example patient and the four curves follow, each with the band of the uncertainty of the fit of the model, and the table under them states the pharmacokinetic parameters of those very curves with the spread of the same draws. Every simulation runs in your browser, on [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) in a pool of Web Workers over the cores of your machine: this page is static files and talks to no simulation server.
 
-<sbmlsim-app endpoint="local:glimepiride" model="glimepiride" heading-level="2"></sbmlsim-app>
+<div>
+<sbmlsim-app endpoint="local:glimepiride" model="glimepiride" heading-level="2">
+  <section id="pk-parameters" slot="footer" aria-labelledby="pk-head">
+    <div class="pk-top">
+      <div class="pk-titles">
+        <h2 class="pk-head" id="pk-head">Pharmacokinetic parameters</h2>
+        <p class="pk-lead">Of the simulated plasma curves above, computed in this page by the kernel of <a href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>.</p>
+      </div>
+    </div>
+    <table></table>
+    <p class="pk-note"></p>
+  </section>
+  <a slot="footer-app" href="https://matthiaskoenig.github.io/glimepiride-model/">Glimepiride model</a>
+  <a slot="footer-libraries" href="https://matthiaskoenig.github.io/sbmlsim-core/">sbmlsim-core</a>
+  <a slot="footer-libraries" href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>
+  <a slot="footer-libraries" href="https://matthiaskoenig.github.io/pkdb_models/">data from pkdb_models</a>
+  <a slot="footer-repository" href="https://github.com/matthiaskoenig/glimepiride-model">GitHub</a>
+  <span slot="footer-license">CC BY-SA 4.0, MIT</span>
+  <span slot="footer-copyright">2025-2026 Michelle Elias &amp; Matthias König</span>
+</sbmlsim-app>
+</div>
 
 <script type="module" src="glimepiride/register.mjs"></script>
 
 <link rel="stylesheet" href="glimepiride/nca.css" />
-
-<section id="pk-parameters" aria-labelledby="pk-head">
-  <div class="pk-top">
-    <div class="pk-titles">
-      <h2 class="pk-head" id="pk-head">Pharmacokinetic parameters</h2>
-      <p class="pk-lead">Of the simulated plasma curves above, computed in this page by the kernel of <a href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>.</p>
-    </div>
-  </div>
-  <table></table>
-  <p class="pk-note"></p>
-</section>
 
 <script type="module" src="glimepiride/nca.mjs"></script>
 
