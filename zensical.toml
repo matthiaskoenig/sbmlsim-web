@@ -32,6 +32,7 @@ nav = [
     { "Examples" = "examples/index.md" },
     { "Glimepiride" = "examples/glimepiride.md" },
   ] },
+  { "Brand" = "brand.md" },
 ]
 
 # The elements of this checkout, which `scripts/docs.mjs` copies from `dist/`
