@@ -160,7 +160,21 @@
  * answers, so the line says what the page shows and not what the service
  * happens to run, and it does not grow with the moves of a knob. The footer
  * does not repeat that line: it would appear under the citation with the first
- * run and say again what the run lines and the page around the app say.
+ * run and say again what the run lines and the page around the app say. An app
+ * which declares no citation, DOI and license draws no provenance footer.
+ *
+ * ## The footer of the lab
+ *
+ * Every app ends in it, after what the page slots in below the app (`footer`),
+ * on every page, the information and a failure included: the disclaimer and one
+ * line of what the app is built with, sbmlsim-web at the release of the build
+ * (`__SBMLSIM_WEB_VERSION__`, which `vite.config.ts` reads from `package.json`)
+ * and sbmlsim, whose service and bundles write every app the element reads,
+ * with its repository and license, and of the lab which develops it. The page
+ * names its app in the slots of that line, `footer-app` before it,
+ * `footer-libraries` after the libraries of every app, `footer-repository`,
+ * `footer-license` and `footer-copyright` in place of the ones of sbmlsim-web,
+ * so the line of the lab stays whole whatever the page adds.
  *
  * ## A failure
  *
@@ -246,6 +260,20 @@ const LEAST_HEADING = 1
 const MOST_HEADING = 6
 /** The characters of the hash of a model the footer shows. */
 const HASH_LENGTH = 8
+/** The release of sbmlsim-web the element is built from, which the build writes in (`vite.config.ts`). */
+const VERSION = __SBMLSIM_WEB_VERSION__
+/** The repository of sbmlsim-web, which the footer of the lab links when the page names none. */
+const REPOSITORY_URL = 'https://github.com/matthiaskoenig/sbmlsim-web'
+/** The documentation of sbmlsim-web. */
+const DOCS_URL = 'https://matthiaskoenig.github.io/sbmlsim-web/'
+/** The notes of the release the element is built from. */
+const RELEASE_URL = `${REPOSITORY_URL}/releases/tag/v${VERSION}`
+/** The documentation of sbmlsim, whose service and bundles write every app the element reads. */
+const SBMLSIM_URL = 'https://matthiaskoenig.github.io/sbmlsim/'
+/** The website of the lab which develops sbmlsim-web. */
+const LAB_URL = 'https://livermetabolism.com'
+/** What the footer of the lab says of every app, whatever the page adds. */
+const DISCLAIMER = 'A research tool, provided as is.'
 /** The separator of the parts of a line of the card and of the information, see `separatedParts`. */
 const SEPARATOR = ' · '
 /** The digits of the seconds of the last run. */
@@ -1726,6 +1754,17 @@ const doiLink = computed<string | null>(() => {
 const doiText = computed<string>(() => app.value?.doi.trim().replace(DOI_PREFIX, '') ?? '')
 
 /**
+ * Whether the declaration names anything of its provenance, a citation, a DOI or a license: an
+ * app which names none draws no provenance footer, whose rule would stand alone over the footer
+ * of the lab.
+ */
+const provenanced = computed<boolean>(
+  () =>
+    app.value !== null &&
+    (app.value.citation !== '' || doiLink.value !== null || app.value.licenses.length > 0),
+)
+
+/**
  * The data URL of an image, the only kind of text the information figure is shown from: an image
  * runs no script and loads nothing, and a url of the network would load from it.
  */
@@ -2992,7 +3031,7 @@ onBeforeUnmount(() => {
         </section>
       </div>
       <p class="live" aria-live="polite">{{ announced }}</p>
-      <footer v-show="!information" class="footer" part="footer">
+      <footer v-show="!information && provenanced" class="footer" part="footer">
         <p v-if="app.citation !== ''" class="citation"><WrappedText :text="app.citation" /></p>
         <p class="facts">
           <template v-if="doiLink !== null">
@@ -3010,12 +3049,35 @@ onBeforeUnmount(() => {
         </p>
       </footer>
     </template>
-    <!-- what the page which hosts the element adds below the app, on every page, the
-         information view and a failure included: a note of the page on how it is built or a
-         disclaimer, which belongs to the column of the app and not to the width of the window.
-         The slot draws its content as items of the column, so an empty slot adds no gap -->
-    <div class="footer-slot" :class="{ veiled: !laidOut }">
+    <!-- the foot of the app, on every page, the information view and a failure included, in the
+         column of the app and not in the width of the window: what the page which hosts the
+         element adds below the app, a note on how it is built or a reference, which the slot
+         draws as items of the column, so an empty slot adds no gap; and the footer of the lab
+         after it, which every app built with sbmlsim-web ends in -->
+    <div class="page-foot" :class="{ veiled: !laidOut }">
       <slot name="footer"></slot>
+      <footer class="lab" part="lab-footer">
+        <p class="lab-disclaimer">{{ DISCLAIMER }}</p>
+        <p class="lab-line">
+          <span class="lab-part"
+            ><slot name="footer-app"></slot>built with
+            <a :href="DOCS_URL" target="_blank" rel="noopener">sbmlsim-web</a>{{ ' '
+            }}<a :href="RELEASE_URL" target="_blank" rel="noopener">{{ VERSION }}</a
+            >, <a :href="SBMLSIM_URL" target="_blank" rel="noopener">sbmlsim</a
+            ><slot name="footer-libraries"></slot> ·
+            <span class="nowrap"
+              ><slot name="footer-repository"
+                ><a :href="REPOSITORY_URL" target="_blank" rel="noopener">GitHub</a></slot
+              >
+              (<slot name="footer-license">MIT</slot>)</span
+            ></span
+          >{{ ' '
+          }}<span class="lab-part"
+            >&copy; <slot name="footer-copyright">2026 Matthias König</slot> ·
+            <a :href="LAB_URL" target="_blank" rel="noopener">livermetabolism.com</a></span
+          >
+        </p>
+      </footer>
     </div>
   </div>
 </template>
@@ -3929,21 +3991,96 @@ onBeforeUnmount(() => {
   color: var(--_accent);
 }
 
-/* what the page slots in below the app: the soft text of the provenance footer, as items of the
-   column; a rule of the page which sets the same wins, as on any slotted content */
-/* the block of what the page slots in below the app, laid out in the column as its content is */
-.footer-slot {
+/* the foot of the app, what the page slots in below it and the footer of the lab, laid out in
+   the column as its content is */
+.page-foot {
   display: contents;
 }
 
-.footer-slot.veiled {
+.page-foot.veiled {
   visibility: hidden;
 }
 
+/* what the page slots in below the app: the soft text of the provenance footer, as items of the
+   column; a rule of the page which sets the same wins, as on any slotted content */
 ::slotted([slot='footer']) {
   margin: 0;
   color: var(--_fg-soft);
   font-size: var(--_font-size);
+}
+
+/* the footer of the lab, the last item of the column: the disclaimer over one line of what the
+   app is built with and whose lab develops it, its two parts at the two ends of the line and
+   wrapped under each other where the column is too narrow for both, in the soft text of the
+   provenance footer, its links underlined in the colour of the rule until a pointer is on them */
+.lab {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 12px;
+  border-top: 1px solid var(--_line);
+  color: var(--_fg-soft);
+  font-size: var(--_font-size);
+}
+
+.lab p {
+  margin: 0;
+}
+
+.lab-line {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 24px;
+}
+
+.lab a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--_line);
+  text-underline-offset: 2px;
+}
+
+.lab a:hover {
+  color: var(--_accent);
+  text-decoration-color: currentColor;
+}
+
+/* a link the page slots into the line is drawn as the links of the line whatever the page sets
+   for its links, the accent of a documentation theme among them: a declaration of the page wins
+   over one of `::slotted`, unless that one is important */
+::slotted(a[slot^='footer-']) {
+  color: inherit !important;
+  text-decoration: underline !important;
+  text-decoration-color: var(--_line) !important;
+  text-underline-offset: 2px !important;
+}
+
+::slotted(a[slot^='footer-']:hover) {
+  color: var(--_accent) !important;
+  text-decoration-color: currentColor !important;
+}
+
+/* the page names the app before the libraries, one element of the slot after the other, and
+   adds libraries after the ones of every app: the separators are the line's, so a page writes
+   only its names and links. A separator is a box of its own, so the underline of a link it
+   follows or leads does not run under it. A link the page slots is drawn as the links of the
+   line; a link inside an element it slots is out of reach of the element and styled by the page,
+   so a page slots its links themselves */
+::slotted([slot='footer-app'])::after {
+  content: ' · ';
+  display: inline-block;
+  white-space: pre;
+}
+
+::slotted([slot='footer-libraries'])::before {
+  content: ', ';
+  display: inline-block;
+  white-space: pre;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 /* the block the page fills: it keeps the spacing of the view and leaves everything else to the

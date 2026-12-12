@@ -29,7 +29,8 @@ export default tseslint.config(
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: 'module',
-      globals: { ...globals.browser },
+      // the version of the package, which `vite.config.ts` writes into the build (`src/build.d.ts`)
+      globals: { ...globals.browser, __SBMLSIM_WEB_VERSION__: 'readonly' },
       parserOptions: {
         projectService: true,
         tsconfigRootDir: import.meta.dirname,

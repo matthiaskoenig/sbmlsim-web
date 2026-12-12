@@ -1,5 +1,13 @@
+import { readFileSync } from 'node:fs'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vitest/config'
+
+/** The version of the package, which the footer of the lab of an app names and links. */
+const { version } = JSON.parse(
+  readFileSync(new URL('./package.json', import.meta.url), 'utf8'),
+) as {
+  version: string
+}
 
 // The library is built three times: an ES module, which a bundler and a
 // `<script type="module">` of a page read, a UMD bundle for a `require`, and an
@@ -17,21 +25,25 @@ import { defineConfig } from 'vitest/config'
 // it throws a `ReferenceError` over, and the three feature flags of vue, which
 // it warns about when they are not defined. They are replaced in the build
 // alone, so the tests keep the development build of vue with its warnings.
+// The version of the package is written in for both, so the footer of an app
+// names the release it is built from and a test reads the one it ships.
 //
 // `test.css` is on because the styles of the element are part of what it is:
 // `*.ce.vue` puts them in the shadow root, and a test which reads them out of
 // it has to find them there.
 export default defineConfig(({ command }) => ({
   plugins: [vue()],
-  define:
-    command === 'build'
+  define: {
+    __SBMLSIM_WEB_VERSION__: JSON.stringify(version),
+    ...(command === 'build'
       ? {
           'process.env.NODE_ENV': '"production"',
           __VUE_OPTIONS_API__: 'false',
           __VUE_PROD_DEVTOOLS__: 'false',
           __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
         }
-      : {},
+      : {}),
+  },
   build: {
     target: 'es2022',
     // the browsers which resolve `light-dark()` against the scheme of the page,
