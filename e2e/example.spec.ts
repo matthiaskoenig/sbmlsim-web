@@ -250,6 +250,54 @@ test.describe('the glimepiride example', () => {
     // its light counterpart on white, and barely visible
     expect(dark.contrast).toBeGreaterThanOrEqual(light.contrast)
   })
+  test('fits the table in its card on a desktop and scrolls it inside the card on a phone', async ({
+    page,
+  }) => {
+    const widths = (): Promise<{
+      card: number
+      cardScroll: number
+      view: number
+      table: number
+      page: number
+    }> =>
+      page.evaluate(() => {
+        const card = document.querySelector<HTMLElement>('#pk-parameters')
+        const view = card?.querySelector<HTMLElement>('.pk-scroll')
+        if (card === null || view === null || view === undefined) {
+          throw new Error('the page has no table of the parameters')
+        }
+        return {
+          card: card.clientWidth,
+          cardScroll: card.scrollWidth,
+          view: view.clientWidth,
+          table: view.scrollWidth,
+          page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        }
+      })
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto(PAGE)
+    const cmax = parameter(page, 'Cmax')
+    await expect(cell(cmax, 2).locator('.pk-point')).not.toHaveText('…', { timeout: 30_000 })
+    // every column of the three analytes in view, nothing to scroll
+    const wide = await widths()
+    expect(wide.table).toBeLessThanOrEqual(wide.view)
+    expect(wide.cardScroll).toBeLessThanOrEqual(wide.card)
+
+    // a phone scrolls the table and neither the card nor the page, and keeps the name of a
+    // parameter in view while the numbers scroll under it
+    await page.setViewportSize({ width: 390, height: 844 })
+    const narrow = await widths()
+    expect(narrow.table).toBeGreaterThan(narrow.view)
+    expect(narrow.cardScroll).toBeLessThanOrEqual(narrow.card)
+    expect(narrow.page).toBe(0)
+    const name = page.locator('#pk-parameters tbody th[scope="row"]').first()
+    const before = await name.boundingBox()
+    await page.locator('#pk-parameters .pk-scroll').evaluate((view) => {
+      view.scrollLeft = 200
+    })
+    expect((await name.boundingBox())?.x).toBe(before?.x)
+  })
+
   test('takes the table away while the app shows its information', async ({ page }) => {
     await page.goto(PAGE)
     const cmax = parameter(page, 'Cmax')

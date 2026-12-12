@@ -22,8 +22,6 @@
   /* the container of the query below: the table is as wide as the column it sits in */
   container: pk-parameters / inline-size;
   box-sizing: border-box;
-  /* a screen too narrow for the table scrolls the card and never the page */
-  overflow-x: auto;
   /* an item of the column of the app, in the slot `footer` under its panels */
   margin: 0;
   padding: 12px 16px;
@@ -74,13 +72,38 @@
   display: none;
 }
 
-/* a documentation theme wraps a table in a block which shrinks to its content and scrolls
- * (`md-typeset__table`), which would leave the card half empty: the wrapper takes the width of
- * the card here and keeps the scrolling for a screen too narrow for the table */
+/* a screen too narrow for the table scrolls the table and never the card or the page: the names
+ * of the parameters stay at the start of the view, and a shadow at its end says that the table
+ * goes on, which the end of the table covers where it is scrolled to (the cover scrolls with the
+ * table, the shadow stays with the view). A reader of the keyboard scrolls it once it has the
+ * focus, and a screen reader names it by the head of the card */
+#pk-parameters .pk-scroll {
+  overflow-x: auto;
+  background:
+    linear-gradient(to left, var(--pk-bg-card) 40%, transparent) right / 24px 100% no-repeat local,
+    linear-gradient(to left, color-mix(in srgb, var(--pk-fg) 10%, transparent), transparent) right /
+      12px 100% no-repeat scroll;
+}
+
+#pk-parameters .pk-scroll tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--pk-bg-card);
+}
+
+/* a documentation theme wraps a table in a block which scrolls (`md-typeset__scrollwrap`),
+ * reaches out of its column by negative margins and pads the table back in
+ * (`md-typeset__table`): inside the card that block was wider than the card by both margins,
+ * scrolled the table by 35 px at every width and cut its last column. Both blocks are plain
+ * blocks here, and the table scrolls in `.pk-scroll` */
+#pk-parameters .md-typeset__scrollwrap,
 #pk-parameters .md-typeset__table {
   display: block;
-  width: 100%;
+  overflow: visible;
+  width: auto;
   margin: 0;
+  padding: 0;
 }
 
 /* a documentation theme lays its own hands on a table - a scrolling inline block, its own
@@ -90,7 +113,10 @@
   width: 100%;
   margin: 0;
   border: 0;
-  border-collapse: collapse;
+  /* separate, so a cell draws its own rule and the name of a parameter, which stays in view
+   * above the scrolled numbers, keeps its rules */
+  border-collapse: separate;
+  border-spacing: 0;
   border-radius: 0;
   box-shadow: none;
   background: transparent;
@@ -102,6 +128,9 @@
 
 #pk-parameters th,
 #pk-parameters td {
+  /* a documentation theme gives every head cell 5rem, 100 px at its root font, which widened
+   * the column of the units by 40 px */
+  min-width: 0;
   padding: 5px 8px;
   border: 0;
   background: transparent;
@@ -203,8 +232,12 @@
  * table is one scale and the marks of a box are rectangles and no stroke.
  */
 #pk-parameters .pk-box {
-  flex: 1 1 auto;
+  /* the box takes the room the numbers leave: from no width of its own, or the image would ask
+   * for the width of its aspect at its height, 92 px, and hold the column of every analyte to
+   * it, which made the table wider than its card in the type of a documentation theme */
+  flex: 1 1 0;
   align-self: center;
+  width: 0;
   min-width: 48px;
   max-width: 160px;
   height: 11px;
@@ -243,6 +276,12 @@
   #pk-parameters th,
   #pk-parameters td {
     padding: 5px 6px;
+  }
+
+  /* the name of a parameter, which stays in view while the numbers scroll, breaks between its
+   * words and leaves them the room */
+  #pk-parameters tbody th[scope='row'] {
+    white-space: normal;
   }
 
   /* the numbers come first on a card this narrow: the box of a cell is what a reader reads

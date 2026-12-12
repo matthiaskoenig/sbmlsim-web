@@ -19,7 +19,7 @@ The whole-body PBPK model of glimepiride and its metabolites M1 and M2 as an app
         <p class="pk-lead">Of the simulated plasma curves above, computed in this page by the kernel of <a href="https://matthiaskoenig.github.io/pkpdutils/">pkpdutils</a>.</p>
       </div>
     </div>
-    <table></table>
+    <div class="pk-scroll" role="region" aria-labelledby="pk-head" tabindex="0"><table></table></div>
     <p class="pk-note"></p>
   </section>
   <a slot="footer-app" href="https://matthiaskoenig.github.io/glimepiride-model/">Glimepiride model</a>
