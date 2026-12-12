@@ -5,9 +5,10 @@
  * and the bundle under `assets/`), since it is a page of static files which needs no endpoint:
  * `e2e/example.spec.ts` drives it where the service serves it.
  *
- * The staged directory has the layout of the repository (`demo/`, `dist/` and
- * the reveal.js distribution under `node_modules/`), so a page refers to its
- * script as it does in the repository, and it is what `python -m sbmlsim.serve
+ * The staged directory has the layout of the repository (`demo/`, `dist/`, the
+ * icons of `docs/images/brand/` and the reveal.js distribution under
+ * `node_modules/`), so a page refers to its script and its icons as it does in
+ * the repository, and it is what `python -m sbmlsim.serve
  * --static` mounts, which makes a page and the endpoint one origin and needs no
  * CORS. `demo/docs.md` is built to `docs.html` here by Zensical with the site
  * of `demo/zensical.toml`, so the page the tests drive is the one a
@@ -32,6 +33,8 @@ await rm(site, { recursive: true, force: true })
 await mkdir(join(site, 'demo'), { recursive: true })
 await cp(join(root, 'dist'), join(site, 'dist'), { recursive: true })
 await cp(join(root, 'demo'), join(site, 'demo'), { recursive: true })
+// the favicons and the app icons the demo pages and their manifest link
+await cp(join(root, 'docs/images/brand'), join(site, 'docs/images/brand'), { recursive: true })
 await cp(join(root, 'node_modules/reveal.js/dist'), join(site, 'node_modules/reveal.js/dist'), {
   recursive: true,
 })

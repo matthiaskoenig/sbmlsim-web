@@ -1,3 +1,6 @@
+![sbmlsim-web](images/brand/logo.svg#only-light){ .brand-lockup width="411" height="96" }
+![sbmlsim-web](images/brand/logo-dark.svg#only-dark){ .brand-lockup width="411" height="96" }
+
 # sbmlsim-web
 
 sbmlsim-web is the renderer of the interactive panels of an SBML model: two web components, `<sbmlsim-panel>` and `<sbmlsim-app>`, which draw a panel - its knobs, its curves and the study data under them - and the app of a model in any HTML page, a documentation site, a slide deck or a course. They are Vue 3 custom elements with a shadow root, published to npm as [`sbmlsim-web`](https://www.npmjs.com/package/sbmlsim-web), and Vue is bundled into the package, so a page loads one script and writes one tag.

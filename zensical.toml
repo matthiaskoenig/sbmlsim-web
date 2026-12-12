@@ -32,6 +32,7 @@ nav = [
     { "Examples" = "examples/index.md" },
     { "Glimepiride" = "examples/glimepiride.md" },
   ] },
+  { "Brand" = "brand.md" },
 ]
 
 # The elements of this checkout, which `scripts/docs.mjs` copies from `dist/`
@@ -39,11 +40,18 @@ nav = [
 # release instead (Getting started). The script is loaded once for every page,
 # so an example page writes its elements and nothing else.
 extra_javascript = ["assets/sbmlsim-web/sbmlsim-web.iife.js"]
-# the panels and the apps in the colours and the type of the palette
-extra_css = ["stylesheets/sbmlsim.css"]
+# the identity of sbmlsim-web (docs/brand.md), then the panels and the apps in the colours and
+# the type of the palette
+extra_css = ["stylesheets/brand.css", "stylesheets/sbmlsim.css"]
 
 [project.theme]
 language = "en"
+# the mark, its favicons and the palette `custom` of docs/stylesheets/brand.css; the fonts are
+# self-hosted there, so the theme loads none
+favicon = "images/brand/favicon.ico"
+logo = "images/brand/mark.svg"
+font = false
+custom_dir = "overrides"
 # No instant navigation: a page which is swapped in without a reload runs no
 # script of its own, and an example page registers its endpoint inside the
 # page from a module script (Endpoints).
@@ -70,16 +78,16 @@ toggle.name = "Switch to light mode"
 [[project.theme.palette]]
 media = "(prefers-color-scheme: light)"
 scheme = "default"
-primary = "indigo"
-accent = "indigo"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/sun"
 toggle.name = "Switch to dark mode"
 
 [[project.theme.palette]]
 media = "(prefers-color-scheme: dark)"
 scheme = "slate"
-primary = "indigo"
-accent = "indigo"
+primary = "custom"
+accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Switch to system preference"
 
