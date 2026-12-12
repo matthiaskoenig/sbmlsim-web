@@ -6,7 +6,8 @@
  * of either palette and sit in it without a box of their own, and the text of
  * the theme is their type. Every other token keeps the value of the design
  * (`theme.css`), whose colours meet the contrast WCAG asks of them on these
- * surfaces, which the accent of an indigo palette does not as text.
+ * surfaces; the vermilion accent of the site (`brand.css`) is a signal and no
+ * colour of text.
  */
 sbmlsim-panel,
 sbmlsim-app {

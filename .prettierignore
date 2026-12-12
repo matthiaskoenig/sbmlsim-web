@@ -14,3 +14,5 @@ docs/examples/*/pkpdutils-core
 docs/examples/*/bundle
 .superpowers
 e2e/fixtures
+# the templates of the theme of the documentation (Jinja), which prettier cannot parse
+overrides
