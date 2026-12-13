@@ -26,12 +26,12 @@ import type { FigureHandle, Plot } from './renderer'
 
 // The element on the endpoint of sbmlsim-core (`createPanelEndpoint` of `sbmlsim-core/panels`) of
 // the bundle of the population toy of sbmlsim (`src/fixtures/population-bundle`, the fixture
-// `js/test/fixtures/population-bundle` of sbmlsim-core 738b3e1), registered as `local:population`
+// `js/test/fixtures/population-bundle` of sbmlsim-core 0.87.0), registered as `local:population`
 // and simulated on worker threads; the figures are drawn by the real renderer. A gate in front of
 // the endpoint holds the answers of a test back and refuses a value of the scan where a test asks.
 
 /** The contract of the bundle of the panel endpoint the fixture is written in. */
-const BUNDLE_CONTRACT = 'panelbundle/5'
+const BUNDLE_CONTRACT = 'panelbundle/8'
 
 /** The endpoint of the page as the element names it. */
 const ENDPOINT = 'local:population'
