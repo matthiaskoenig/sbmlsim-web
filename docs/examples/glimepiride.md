@@ -103,7 +103,7 @@ The software is provided **AS IS**, without warranty of any kind, express or imp
 
 This software is a **research proof-of-principle** and not fit for any clinical application. It is not intended to diagnose, treat, or inform medication dosing decisions. Always consult with qualified healthcare professionals for medical advice and treatment planning.
 
-The model is licensed under CC BY-SA 4.0 and the source code under MIT; `engine.wasm` contains SUNDIALS and AMD of SuiteSparse (BSD-3-Clause), whose [notices](glimepiride/sbmlsim-core/THIRD_PARTY.md) ship with it.
+The model is licensed under CC BY-SA 4.0 and the source code under MIT; `engine.wasm` contains SUNDIALS and a port to Rust of AMD of SuiteSparse (BSD-3-Clause), whose [notices](glimepiride/sbmlsim-core/THIRD_PARTY.md) ship with it.
 
 ## Reference
 
