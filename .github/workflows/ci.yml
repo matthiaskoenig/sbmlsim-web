@@ -32,12 +32,11 @@ env:
   # here, in the pull request which moves the pin to that head. The pin moves to
   # the head of develop with every release of this library as well. GitHub turns
   # the schedule of a repository off after 60 days without a commit, and says so.
-  # The pin is the commit of the release 0.69.4 of sbmlsim, which vendors this library at 0.14.3
-  # and draws its figures with sbmlsim-core 0.67.1, whose linear value axis of a quantity which is
-  # not negative starts at 0 (the explorer
-  # pages, the bindings of a drawing and the demo `examples.panels.explorer`, which
-  # `e2e/explorer.spec.ts` serves). It moves to the commit of the next release of sbmlsim.
-  SBMLSIM_REF: 'bd296199a3d75830c1728f9445adba7ba2b8950c'
+  # The pin is the commit of the release 0.77.0 of sbmlsim, which vendors this library at 0.14.3
+  # and exports its bundles as `panelbundle/8`, the contract the endpoint of sbmlsim-core 0.87.0
+  # reads (`demo/population-local.html`, which `scripts/stage-demo.mjs` stages from the export of
+  # the checkout). It moves to the commit of the next release of sbmlsim.
+  SBMLSIM_REF: '3fbb5bb44a5fb4ecad2e9342f839264c076ae502'
 
 jobs:
   build:

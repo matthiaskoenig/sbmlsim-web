@@ -31,6 +31,7 @@
 // `addEventListener` (the events `message` and `error` of a Web Worker) or `on` (the events
 // `message` and `error` of a worker thread, whose `message` gives the data itself).
 
+import { stringifyJson } from "./calls.mjs";
 import { EngineError, createRuntime, validateModelBytes, MAX_MEMORY_PAGES, ENGINE_SECTION } from "./loader.mjs";
 
 const poolPlanStates = new WeakMap();
@@ -44,6 +45,18 @@ export class PreparedPoolSimulation {
   }
   get nValues() { return poolPlanStates.get(this).nValues; }
   close() { poolPlanStates.get(this).close(); }
+}
+
+/**
+ * The error of a job which ran past its deadline (`deadlineMs`, counted from its dispatch): its
+ * name is `TimeoutError`, and `deadlineMs` the deadline it ran past.
+ */
+export class DeadlineError extends Error {
+  constructor(deadlineMs) {
+    super(`worker deadline exceeded (${deadlineMs} ms)`);
+    this.name = "TimeoutError";
+    this.deadlineMs = deadlineMs;
+  }
 }
 
 /** The URL of the script of a worker, next to this module. */
@@ -116,6 +129,90 @@ function remoteError(fields) {
   const error = new Error(fields.message);
   if (fields.name) error.name = fields.name;
   return error;
+}
+
+/**
+ * A count of slots taken in the order they were asked for: `acquire(signal)` resolves to the
+ * function which gives the slot back once one is free, and rejects with the reason of `signal`
+ * when it aborts while it waits, which leaves the queue. The capacity may be lowered while
+ * slots are taken; the ones beyond it are given back without being handed on.
+ */
+export class Slots {
+  constructor(capacity) {
+    this.capacity = capacity;
+    this.taken = 0;
+    this.waiting = [];
+  }
+
+  acquire(signal) {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    if (this.taken < this.capacity && this.waiting.length === 0) {
+      this.taken += 1;
+      return Promise.resolve(this.releaser());
+    }
+    return new Promise((resolve, reject) => {
+      const waiter = { resolve, reject, signal, onAbort: null };
+      if (signal) {
+        waiter.onAbort = () => {
+          const at = this.waiting.indexOf(waiter);
+          if (at >= 0) this.waiting.splice(at, 1);
+          reject(signal.reason);
+        };
+        signal.addEventListener("abort", waiter.onAbort, { once: true });
+      }
+      this.waiting.push(waiter);
+    });
+  }
+
+  /** The function which gives one slot back, once. */
+  releaser() {
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.taken -= 1;
+      while (this.taken < this.capacity && this.waiting.length > 0) {
+        const waiter = this.waiting.shift();
+        if (waiter.signal) waiter.signal.removeEventListener("abort", waiter.onAbort);
+        this.taken += 1;
+        waiter.resolve(this.releaser());
+      }
+    };
+  }
+
+  /** Runs `task()` in a slot, which is given back when its promise settles. */
+  async run(task, signal) {
+    const release = await this.acquire(signal);
+    try {
+      return await task();
+    } finally {
+      release();
+    }
+  }
+}
+
+/**
+ * The slots of the simulations the callers of one pool hand to it at once, shared by every
+ * caller of that pool, so a pool given to several callers never gets more jobs than the smallest
+ * bound of theirs (see `MAX_QUEUED_SIMULATIONS` of `panels.mjs`).
+ */
+const poolSlots = new WeakMap();
+
+/**
+ * The slots of the simulations of a pool, at most `capacity` and at most its `maxQueuedJobs`,
+ * shared by every caller of the pool: the endpoints of panels and the fits of PEtab problems
+ * which simulate on one pool take their turns in its queue instead of overflowing it.
+ */
+export function simulationSlots(pool, capacity) {
+  const bound = Math.min(capacity, Number.isSafeInteger(pool.maxQueuedJobs) ? pool.maxQueuedJobs : capacity);
+  let slots = poolSlots.get(pool);
+  if (!slots) {
+    slots = new Slots(bound);
+    poolSlots.set(pool, slots);
+  } else if (bound < slots.capacity) {
+    slots.capacity = bound;
+  }
+  return slots;
 }
 
 /**
@@ -278,11 +375,7 @@ export async function createPool({
         try {
           slot ??= spawn();
           slot.job = job;
-          if (job.deadlineMs > 0) job.timer = setTimeout(() => {
-            const error = new Error(`worker deadline exceeded (${job.deadlineMs} ms)`);
-            error.name = "TimeoutError";
-            retire(slot, error);
-          }, job.deadlineMs);
+          if (job.deadlineMs > 0) job.timer = setTimeout(() => retire(slot, new DeadlineError(job.deadlineMs)), job.deadlineMs);
           if (!slot.models.has(job.key)) {
             if (slot.models.size >= maxWorkerModels) {
               const oldest = slot.models.values().next().value;
@@ -380,7 +473,7 @@ export async function createPool({
       if (closed) throw new Error("the pool is closed");
       if (!models.has(key)) throw new Error(`the pool has no model ${key}`);
       if (plans.size >= 32) throw new Error("prepared request limit reached (32)");
-      const text = typeof request === "string" ? request : JSON.stringify(request);
+      const text = typeof request === "string" ? request : stringifyJson(request);
       const bytes = checkTextSize(text, maxRequestBytes, "request");
       const varyingText = JSON.stringify(varying);
       const varyingBytes = checkTextSize(varyingText, maxRequestBytes, "varying");
@@ -431,7 +524,7 @@ export async function createPool({
         if (queue.size >= maxQueuedJobs) throw new Error(`pool queue limit reached (${maxQueuedJobs})`);
         signal?.throwIfAborted();
         const prepared = request?.[preparedJob];
-        const text = prepared ? "" : typeof request === "string" ? request : JSON.stringify(request, (_key, value) => {
+        const text = prepared ? "" : typeof request === "string" ? request : stringifyJson(request, (_key, value) => {
           if (typeof value === "function" || typeof value === "symbol") {
             throw new DOMException("request values could not be cloned", "DataCloneError");
           }

@@ -41,25 +41,18 @@ await cp(join(root, 'node_modules/reveal.js/dist'), join(site, 'node_modules/rev
 // the renderer of the figures of sbmlsim-core, which the pages of the map panels and of the
 // population panel register, the latter with the summaries of a sample (`summary.mjs`), and the
 // endpoint inside a page of sbmlsim-core (`panels.mjs`, its pool of workers and their engine),
-// which answers the population of `demo/population-local.html` from its bundle
+// which answers the population of `demo/population-local.html` from its bundle: every module of
+// the package, so a module which a release adds to the imports of one of them is staged with it,
+// and the modules of the runtime the pages load
+const core = join(root, 'node_modules/sbmlsim-core')
+const modules = (await readdir(core)).filter((file) => file.endsWith('.mjs'))
 for (const file of [
-  'plot.mjs',
-  'figure.mjs',
-  'summary.mjs',
-  'panels.mjs',
-  'pool.mjs',
-  'worker.mjs',
-  'loader.mjs',
-  'stepper.mjs',
+  ...modules,
   'runtime/plot.wasm',
   'runtime/engine.wasm',
   'runtime/mathlib.wasm',
 ]) {
-  await cp(
-    join(root, 'node_modules/sbmlsim-core', file),
-    join(site, 'node_modules/sbmlsim-core', file),
-    { recursive: true },
-  )
+  await cp(join(core, file), join(site, 'node_modules/sbmlsim-core', file), { recursive: true })
 }
 
 // the bundle of the population panel of the toy clearance of a dye of sbmlsim

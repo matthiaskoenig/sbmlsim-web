@@ -41,6 +41,7 @@
 // finite as the string "NaN", "inf" or "-inf" (JSON has no such numbers), which `JSON.parse`
 // keeps as a string and `JSON.stringify` writes back, and the engine reads.
 
+import { parseJson, stringifyJson } from "./calls.mjs";
 import { createStepper } from "./stepper.mjs";
 
 export { MAX_STEPPERS, Stepper } from "./stepper.mjs";
@@ -374,7 +375,7 @@ function checkModel(modelModule, mathlibModule) {
 
 /** The JSON text of a description, request or other value. */
 function jsonText(value) {
-  return typeof value === "string" ? value : JSON.stringify(value);
+  return typeof value === "string" ? value : stringifyJson(value);
 }
 
 /**
@@ -426,6 +427,10 @@ export async function createRuntime({
         }
       }
       checkModel(modelModule, mathlibModule);
+      const certificates = WebAssembly.Module.customSections(modelModule, "sbmlsim.roots");
+      const certificate = certificates.length === 1 && certificates[0].byteLength === 5
+        ? new DataView(certificates[0]) : null;
+      const certifiedAlgebraicCount = certificate?.getUint8(0) === 1 ? certificate.getUint32(1, true) : 0;
       const memory = new WebAssembly.Memory({ initial: minimum, maximum: maxMemoryPages });
       const wasi = wasiImports(engineModule, () => memory, out);
       const math = await WebAssembly.instantiate(mathlibModule, {});
@@ -447,7 +452,7 @@ export async function createRuntime({
         }
         throw error;
       }
-      const instance = new Instance(engineInstance.exports, memory, wasi.calls);
+      const instance = new Instance(engineInstance.exports, memory, wasi.calls, certifiedAlgebraicCount);
       instance.description = desc;
       if (engineInstance.exports._initialize) {
         instance.guard(() => engineInstance.exports._initialize());
@@ -479,16 +484,23 @@ export class PreparedSimulation {
 }
 
 class Instance {
-  constructor(exports, memory, calls) {
+  #certifiedAlgebraicCount;
+
+  constructor(exports, memory, calls, certifiedAlgebraicCount) {
     this.exports = exports;
     this.memory = memory;
     this.calls = calls;
+    this.#certifiedAlgebraicCount = certifiedAlgebraicCount;
     this.trapped = false;
     this.encoder = new TextEncoder();
     this.decoder = new TextDecoder();
     this.inputPtr = 0;
     this.inputCapacity = 0;
     this.plans = new Set();
+    // counts the calls of the engine: every call writes its output over the one before it
+    // and may grow the memory, which detaches every view of it, so a borrowed result is the
+    // one of the generation it was read in and of no later one, see `simulate`
+    this.generation = 0;
   }
 
   /** The number of calls of the engine into WASI since the instance was created. */
@@ -531,10 +543,21 @@ class Instance {
    * `rootGuard`, the state of the guard of the roots at the end, for a request which carried
    * `root_guard`. The result does not depend on the simulations before. An error of the engine
    * is an `EngineError`.
+   *
+   * The values are a copy of the memory of the engine by default, which a caller owns and
+   * keeps. `{ borrow: true }` hands out the view of that memory instead, without a copy, which
+   * is the values of the result until the next call of the engine and then the values of
+   * another result or, after the memory grew, of nothing: a borrowed table carries
+   * `borrowed: true`, the `generation` it was read in, `valid()` and `copy()`, which refuses a
+   * stale view, and a caller which keeps its values past the next call copies them. `{ into:
+   * target }` reads them into a `Float64Array` of the caller, which reuses it across calls
+   * (5x the speed of the copy of a result of 3 MiB, since it allocates nothing); a `target`
+   * too small for the result is refused and a larger one is filled from the start, the table
+   * holding its first `nRows * columns.length` values.
    */
-  simulate(request) {
+  simulate(request, { borrow = false, into = null } = {}) {
     const code = this.call(this.exports.engine_simulate, jsonText(request));
-    const output = this.output();
+    const output = this.output({ borrow, into });
     if (code === 0 && output.table) return output.table;
     if (code === 1 && output.error) throw output.error;
     throw new EngineError("internal", `engine_simulate returned ${code} with the output ${JSON.stringify(output.header)}`);
@@ -580,7 +603,7 @@ class Instance {
     }
     if (this.trapped) throw new EngineError("internal", "the instance trapped before and is not used again");
     if (this.plans.size >= 32) throw new EngineError("request", "prepared request limit reached (32)");
-    const code = this.call(this.exports.engine_prepare, jsonText({ request: typeof request === "string" ? JSON.parse(request) : request, varying }));
+    const code = this.call(this.exports.engine_prepare, jsonText({ request: typeof request === "string" ? parseJson(request) : request, varying }));
     const output = this.output();
     if (code !== 0) throw output.error ?? new EngineError("internal", "engine_prepare failed without an error");
     const { prepared: handle, n_values: nValues } = output.header;
@@ -623,12 +646,16 @@ class Instance {
   load(descText, id) {
     const before = this.calls();
     const code = this.call(this.exports.engine_load, descText);
-    this.loadCalls = this.calls() - before;
     if (code !== 0) {
       const { error } = this.output();
       const message = error?.kind === "load" ? error.detail : `engine_load failed: ${error?.message}`;
       throw new Error(`the engine refuses the description of model ${id}: ${message}`);
     }
+    if (this.#certifiedAlgebraicCount > 0 && typeof this.exports.engine_set_root_certificate === "function"
+        && JSON.parse(descText).n_algebraic === this.#certifiedAlgebraicCount) {
+      this.guard(() => this.exports.engine_set_root_certificate(1));
+    }
+    this.loadCalls = this.calls() - before;
   }
 
   /** Calls `engine_load` or `engine_simulate` with `text` in a buffer of the engine. */
@@ -639,6 +666,9 @@ class Instance {
     const bytes = this.encoder.encode(text);
     const ptr = this.inputBuffer(bytes.length);
     new Uint8Array(this.memory.buffer, ptr, bytes.length).set(bytes);
+    // the call writes the output of this one over the output of the last and may grow the
+    // memory: every view of it is a view of the generation before this call
+    this.generation += 1;
     const code = this.guard(() => fn(ptr, bytes.length));
     return code;
   }
@@ -664,8 +694,14 @@ class Instance {
     }
   }
 
-  /** The output of the last call: `{ header, table }` or `{ header, error }`. */
-  output() {
+  /**
+   * The output of the last call: `{ header, table }` or `{ header, error }`. `borrow` gives
+   * the values as a view of the memory and `into` reads them into an array of the caller, see
+   * `simulate`; the table then carries `borrowed`, the `generation` it was read in and
+   * `valid()`, and a borrowed one `copy()`.
+   */
+  output({ borrow = false, into = null } = {}) {
+    if (borrow && into) throw new EngineError("request", "a result is borrowed or read into an array of the caller, not both");
     const { header, error, read } = this.readOutput();
     if (error) return { header, error };
     if (header.prepared !== undefined) return { header };
@@ -677,7 +713,25 @@ class Instance {
         `the output of the engine does not hold ${nRows} rows of ${columns.length} columns`,
       );
     }
-    const table = { columns, nRows, values: read.doubles(n) };
+    const values = borrow ? read.view(n) : into ? read.into(into, n) : read.doubles(n);
+    const table = { columns, nRows, values };
+    if (borrow) {
+      // a view of the memory is the values of this result until the next call of the engine;
+      // a table of values of its own carries none of this, so it stays the table of 0.70
+      const generation = this.generation;
+      const instance = this;
+      table.borrowed = true;
+      table.generation = generation;
+      /** Whether the values are still the ones of this result. */
+      table.valid = () => instance.generation === generation;
+      /** The values as an array of the caller; throws for a view which went stale. */
+      table.copy = () => {
+        if (instance.generation !== generation) {
+          throw new EngineError("request", `the borrowed result of the generation ${generation} is stale, the engine is at ${instance.generation}; copy a result before the next call of the engine`);
+        }
+        return values.slice();
+      };
+    }
     // the state of the guard of the roots at the end, of a request which carried one
     // (`root_guard` of `simulation/1`), which the request resuming from this one carries
     if (header.root_guard !== undefined) table.rootGuard = header.root_guard;
@@ -687,9 +741,14 @@ class Instance {
   /**
    * The output of the last call, read once for every caller (`output`, `valuesOutput`): its
    * header, the `EngineError` of a header of an error, and `read`, the bytes after the header
-   * (`available`) and `doubles(n)`, the first `n` values behind the header as a new
-   * `Float64Array` (the output is aligned to 8, so they are a view of the memory, copied once,
-   * since the memory is reused by the next call; the bits are kept, NaN payloads too).
+   * (`available`) and the first `n` values behind the header, which the output being aligned to
+   * 8 makes a view of the memory, in three forms, all of them keeping the bits (NaN payloads
+   * too): `doubles(n)` a new `Float64Array` of its own (the view copied once, since the next
+   * call reuses the memory and growing it detaches every view of it), `into(target, n)` the
+   * values read into an array of the caller, which it reuses across calls (5x the speed of
+   * `doubles` for a result of 3 MiB, since it allocates nothing), and `view(n)` the view
+   * itself, which no copy at all: it is the values of the engine until the next call of it,
+   * see `simulate` and `Instance.generation`.
    */
   readOutput() {
     const ptr = this.exports.engine_output_ptr() >>> 0;
@@ -721,6 +780,21 @@ class Instance {
         if (LITTLE_ENDIAN) return new Float64Array(buffer, ptr + start, n).slice();
         const values = new Float64Array(n);
         for (let i = 0; i < n; i += 1) values[i] = view.getFloat64(start + 8 * i, true);
+        return values;
+      },
+      view(n) {
+        if (!LITTLE_ENDIAN) {
+          throw new EngineError("unsupported", "the memory of the engine is little endian, this host is not, so its values are read with a copy");
+        }
+        return new Float64Array(buffer, ptr + start, n);
+      },
+      into(target, n) {
+        if (target.length < n) {
+          throw new EngineError("request", `the array of ${target.length} values does not hold the ${n} values of the result`);
+        }
+        const values = target.length === n ? target : target.subarray(0, n);
+        if (LITTLE_ENDIAN) values.set(new Float64Array(buffer, ptr + start, n));
+        else for (let i = 0; i < n; i += 1) values[i] = view.getFloat64(start + 8 * i, true);
         return values;
       },
     };

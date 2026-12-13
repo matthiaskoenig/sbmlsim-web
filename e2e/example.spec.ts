@@ -278,6 +278,9 @@ test.describe('the glimepiride example', () => {
     await page.goto(PAGE)
     const cmax = parameter(page, 'Cmax')
     await expect(cell(cmax, 2).locator('.pk-point')).not.toHaveText('…', { timeout: 30_000 })
+    // the table is written again once the draws of the position arrive, which replaces every row:
+    // measured before, a row of the first table can be gone between two reads of it
+    await expect(cell(cmax, 2).locator('.pk-spread')).toContainText('±', { timeout: 60_000 })
     // every column of the three analytes in view, nothing to scroll
     const wide = await widths()
     expect(wide.table).toBeLessThanOrEqual(wide.view)
