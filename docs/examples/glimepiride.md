@@ -60,8 +60,8 @@ The model is the male build of the glimepiride model of [pkdb_models](https://gi
 
 The app is the same app the sbmlsim service serves (`python -m sbmlsim.serve --model glimepiride=pkdb_models.models.glimepiride:MODEL`), with the service replaced by files and a function of the page:
 
-1. **The bundle.** `python -m sbmlsim.serve --model glimepiride=... --export DIR` writes everything the service answers without simulating into `bundle/bundle.json` (the contract `panelbundle/4`): the app, the declarations of the panels and their study data, exactly as the routes answer them, and per panel the recipe of a run (the targets and unit factors of the knobs, the factors of the curves, the output times in the unit of the axis, the tolerances of the project). The formulas of the derived targets are compiled into the SBML as initial assignments over a parameter per knob, so nothing of the model is evaluated in JavaScript.
-2. **The compiled model.** [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) compiles that SBML into `model.wasm` (170 kB) with its description `model.json`; its engine `engine.wasm` (CVODE with the sparse solver KLU, 1.4 MB) runs it.
+1. **The bundle.** `python -m sbmlsim.serve --model glimepiride=... --export DIR` writes everything the service answers without simulating into `bundle/bundle.json` (the contract `panelbundle/8`): the app, the declarations of the panels and their study data, exactly as the routes answer them, and per panel the recipe of a run (the targets and unit factors of the knobs, the factors of the curves, the output times in the unit of the axis, the tolerances of the project). The formulas of the derived targets are compiled into the SBML as initial assignments over a parameter per knob, so nothing of the model is evaluated in JavaScript.
+2. **The compiled model.** [sbmlsim-core](https://matthiaskoenig.github.io/sbmlsim-core/) compiles that SBML into `model.wasm` (170 kB) with its description `model.json`; its engine `engine.wasm` (CVODE with the sparse direct solver of sbmlsim-core, 1.4 MB) runs it.
 3. **The endpoint inside the page.** `register.mjs` registers a function of the page as the endpoint `local:glimepiride` ([an endpoint inside the page](../endpoints.md#an-endpoint-inside-the-page)), and the app is one element, `<sbmlsim-app endpoint="local:glimepiride" model="glimepiride">`.
 
 The module which registers it is all the code the app needs:
@@ -103,7 +103,7 @@ The software is provided **AS IS**, without warranty of any kind, express or imp
 
 This software is a **research proof-of-principle** and not fit for any clinical application. It is not intended to diagnose, treat, or inform medication dosing decisions. Always consult with qualified healthcare professionals for medical advice and treatment planning.
 
-The model is licensed under CC BY-SA 4.0 and the source code under MIT; `engine.wasm` contains SUNDIALS (BSD-3-Clause) and KLU (LGPL-2.1-or-later), whose [notices](glimepiride/sbmlsim-core/THIRD_PARTY.md) ship with it.
+The model is licensed under CC BY-SA 4.0 and the source code under MIT; `engine.wasm` contains SUNDIALS and AMD of SuiteSparse (BSD-3-Clause), whose [notices](glimepiride/sbmlsim-core/THIRD_PARTY.md) ship with it.
 
 ## Reference
 

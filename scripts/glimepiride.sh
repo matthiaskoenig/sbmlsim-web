@@ -6,14 +6,15 @@
 #
 # The steps, each with the tool of the repository it belongs to:
 #
-# 1. sbmlsim exports the panels and the app of the model as the bundle `panelbundle/4`
+# 1. sbmlsim exports the panels and the app of the model as the bundle `panelbundle/8`
 #    (`python -m sbmlsim.serve --export`), run in the environment of pkdb_models with the
 #    checkout of sbmlsim, so the bundle carries the bodies the service answers and the SBML with
 #    the formulas of the derived targets compiled in;
 # 2. sbmlsim-core prepares every SBML of the bundle (`scripts/prepare_model.py`: SBML L3V2, the
 #    uncertainties of `distrib` stripped) and compiles it into `model.wasm` and `model.json`;
-# 3. the bundle, the compiled models, the JavaScript of sbmlsim-core (the loader, the pool of
-#    workers, the panel endpoint and the steppers the loader imports), its runtime and its notices of third parties are copied
+# 3. the bundle, the compiled models, the JavaScript of sbmlsim-core (the panel endpoint and every
+#    module it imports: the loader, the pool of workers, the steppers, the noise of the bands), its
+#    runtime and its notices of third parties are copied
 #    into `docs/examples/glimepiride/`, with `SOURCES.json` naming the commits they come from;
 # 4. the npm package `pkpdutils-core`, the kernel of pkpdutils as WebAssembly, is unpacked from
 #    the registry at the version `PKPDUTILS_CORE` names and its loader and runtime are copied
@@ -22,8 +23,9 @@
 #    the curves of the panels with it.
 #
 # The checkouts are siblings of this repository unless the variables name them:
-# SBMLSIM_REPO (sbmlsim), SBMLSIM_CORE_REPO (sbmlsim-core, with its CLI built:
-# `cargo build --release -p sbmlsim-cli`) and PKDB_MODELS_REPO (pkdb_models). The assets are
+# SBMLSIM_REPO (sbmlsim), SBMLSIM_CORE_REPO (sbmlsim-core, with its CLI built with the browser
+# modules: `cargo build --release -p sbmlsim-cli --features browser`, into `target` of the checkout
+# or the `CARGO_TARGET_DIR` cargo builds into) and PKDB_MODELS_REPO (pkdb_models). The assets are
 # committed, so the documentation builds without any of them. PKPDSIM_REPO (optional) is a checkout
 # of pkpdsim to export with, for a checkout of sbmlsim which the pkpdsim of the lock of pkdb_models
 # does not run on.
@@ -33,14 +35,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 sbmlsim="$(cd "${SBMLSIM_REPO:-$here/../sbmlsim}" && pwd)"
 core="$(cd "${SBMLSIM_CORE_REPO:-$here/../sbmlsim-core}" && pwd)"
 pkdb="$(cd "${PKDB_MODELS_REPO:-$here/../pkdb_models}" && pwd)"
-cli="$core/target/release/sbmlsim-core"
+cli="${CARGO_TARGET_DIR:-$core/target}/release/sbmlsim-core"
 out="$here/docs/examples/glimepiride"
 model="glimepiride"
 # the release of the kernel of pkpdutils the example analyses its curves with
-pkpdutils_core="${PKPDUTILS_CORE:-0.7.0}"
+pkpdutils_core="${PKPDUTILS_CORE:-0.8.0}"
 
 if [[ ! -x "$cli" ]]; then
-  echo "error: $cli does not exist, build it with 'cargo build --release -p sbmlsim-cli' in $core" >&2
+  echo "error: $cli does not exist, build it with 'cargo build --release -p sbmlsim-cli --features browser' in $core" >&2
   exit 1
 fi
 
@@ -61,7 +63,7 @@ bundle="$work/export/$model"
 for sbml in "$bundle"/models/*/model.xml; do
   dir="$(dirname "$sbml")"
   (cd "$core" && uv run --quiet scripts/prepare_model.py "$sbml" -o "$dir/prepared.xml")
-  "$cli" compile "$dir/prepared.xml" -o "$dir" >/dev/null
+  "$cli" compile --browser "$dir/prepared.xml" -o "$dir" >/dev/null
   rm "$dir/prepared.xml"
 done
 
@@ -76,7 +78,21 @@ for dir in "$bundle"/models/*/; do
   # which the export writes again
   cp "$dir/model.wasm" "$dir/model.json" "$out/bundle/models/$key/"
 done
-cp "$core"/js/{loader,pool,worker,panels,stepper}.mjs "$out/sbmlsim-core/"
+# the panel endpoint `panels.mjs` and every module it loads, followed through their relative
+# imports (`from "./calls.mjs"`) and the module of the workers (`new URL("./worker.mjs", ...)`),
+# so a module which a release of sbmlsim-core adds to the endpoint is staged with it
+modules=(panels.mjs)
+i=0
+while ((i < ${#modules[@]})); do
+  while read -r dep; do
+    [[ " ${modules[*]} " == *" $dep "* ]] || modules+=("$dep")
+  done < <(grep -v '^[[:space:]]*//' "$core/js/${modules[$i]}" |
+    grep -oE '(from|import\(|URL\()[[:space:]]*"\./[A-Za-z0-9_-]+\.mjs"' | grep -oE '[A-Za-z0-9_-]+\.mjs' || true)
+  i=$((i + 1))
+done
+for module in "${modules[@]}"; do
+  cp "$core/js/$module" "$out/sbmlsim-core/"
+done
 cp "$work/runtime"/{engine.wasm,mathlib.wasm} "$out/sbmlsim-core/runtime/"
 cp "$work/runtime/THIRD_PARTY.md" "$out/sbmlsim-core/THIRD_PARTY.md"
 cp "$core/LICENSE" "$out/sbmlsim-core/LICENSE"
