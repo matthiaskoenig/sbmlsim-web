@@ -289,11 +289,11 @@ A map panel, a live figure and a population panel are drawn by the renderer of s
 
 ```html
 <script type="module">
-  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.87.0/plot.mjs'
-  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.87.0/figure.mjs'
-  import { boxStats, histogram } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.87.0/summary.mjs'
+  import { loadPlot } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.88.0/plot.mjs'
+  import { attachFigure } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.88.0/figure.mjs'
+  import { boxStats, histogram } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.88.0/summary.mjs'
   sbmlsimWeb.registerRenderer(
-    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.87.0/runtime/plot.wasm')).then(
+    loadPlot(new URL('https://cdn.jsdelivr.net/npm/sbmlsim-core@0.88.0/runtime/plot.wasm')).then(
       (plot) => ({ plot, attachFigure, boxStats, histogram }),
     ),
   )

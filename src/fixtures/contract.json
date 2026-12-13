@@ -697,7 +697,7 @@
   },
   "run": {
     "contract": "panel/2",
-    "spec_hash": "6b2b37a4feb714a8b738a852369dc4de8eb1dd46c2232d23084a90bc3af967e7",
+    "spec_hash": "263761138e1a4bb312b55d9c72ca4da4d014ebd6515dae6c488ac72128f0cccd",
     "x": [
       0,
       28.8,
@@ -1026,7 +1026,7 @@
   },
   "populationRun": {
     "contract": "populationresult/1",
-    "spec_hash": "5afd053711ea4cfdea7df886a58db7899f1fce0ca78e49451d233de94d81cbb6",
+    "spec_hash": "d9cf8ac065c81dab34a6872e5698abb5709e2f6771ef90c71bd9bee5863e6976",
     "scan": 0.1,
     "scalars": {
       "R15": [

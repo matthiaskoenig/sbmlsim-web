@@ -2,7 +2,7 @@
  "contract": "panelbundle/8",
  "model": "glimepiride",
  "title": "Glimepiride PBPK model",
- "sbmlsim": "0.77.0",
+ "sbmlsim": "0.79.2",
  "variant": "male",
  "answers": {
   "male": {
@@ -148729,5 +148729,5 @@
    }
   }
  },
- "created": "2026-12-13T09:00:10Z"
+ "created": "2026-12-13T21:03:30Z"
 }
