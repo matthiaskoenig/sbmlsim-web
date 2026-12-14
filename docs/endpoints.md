@@ -56,7 +56,7 @@ type EndpointFetch = (url: string, init: RequestInit) => Promise<Response>
 <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.15.0/dist/sbmlsim-web.iife.js"></script>
 <sbmlsim-app endpoint="local:glimepiride" model="glimepiride"></sbmlsim-app>
 <script type="module">
-  import { createPanelEndpoint } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.88.0/panels.mjs'
+  import { createPanelEndpoint } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.91.0/panels.mjs'
 
   sbmlsimWeb.registerEndpoint(
     'local:glimepiride',
