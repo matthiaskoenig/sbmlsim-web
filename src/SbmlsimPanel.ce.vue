@@ -3745,6 +3745,7 @@ defineExpose({ activate, freeze, reset, result, drawn, setLog, keep, drop, clear
             <label class="toggle">
               <input
                 type="checkbox"
+                name="logarithmic"
                 :checked="logY"
                 :disabled="frozen || declaration === null"
                 @change="onLog($event)"

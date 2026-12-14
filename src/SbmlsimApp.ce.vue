@@ -2839,6 +2839,7 @@ onBeforeUnmount(() => {
           <label v-if="!figuresOnly" class="setting" part="settings-log">
             <input
               type="checkbox"
+              name="logarithmic"
               :checked="logState === 'all'"
               :indeterminate.prop="logState === 'mixed'"
               @change="onLogAll($event)"
