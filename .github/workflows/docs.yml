@@ -52,16 +52,46 @@ jobs:
     # only main publishes; a pull request builds the site and deploys nothing
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 40
     permissions:
+      contents: read # check out scripts/verify-pages.sh
       pages: write # deploy to GitHub Pages
       id-token: write # verify the deployment originates from this workflow
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
+      # A deployment which succeeds can still serve files of the site as empty files, as it
+      # did with the assets of the glimepiride example: every file is compared with the
+      # artifact, and a site which differs is deployed once more and checked again.
+      - name: Download the site as built
+        uses: actions/download-artifact@v8
+        with:
+          name: github-pages
+          path: ${{ runner.temp }}/pages
+      - name: Extract the site
+        run: mkdir "$RUNNER_TEMP/site" && tar -xf "$RUNNER_TEMP/pages/artifact.tar" -C "$RUNNER_TEMP/site"
+      - name: Check the published site
+        id: check
+        continue-on-error: true
+        run: scripts/verify-pages.sh "$RUNNER_TEMP/site" "$PAGE_URL"
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+      - name: Deploy to GitHub Pages once more
+        id: redeployment
+        if: steps.check.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+      - name: Check the published site again
+        if: steps.check.outcome == 'failure'
+        run: scripts/verify-pages.sh "$RUNNER_TEMP/site" "$PAGE_URL"
+        env:
+          PAGE_URL: ${{ steps.redeployment.outputs.page_url }}
