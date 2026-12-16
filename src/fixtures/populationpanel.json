@@ -271,7 +271,7 @@
   "answers": [
     {
       "contract": "populationresult/1",
-      "spec_hash": "d9cf8ac065c81dab34a6872e5698abb5709e2f6771ef90c71bd9bee5863e6976",
+      "spec_hash": "4acfc336b8536c3a7a239da0904dc263a47221d94e4eca5def168c6e3ec68dff",
       "scan": 0.1,
       "scalars": {
         "R15": [
@@ -445,7 +445,7 @@
     },
     {
       "contract": "populationresult/1",
-      "spec_hash": "a95359d6b63a42f389c0dcfe32ad8497ac24ee235d5176ee89093520f9e60ca1",
+      "spec_hash": "6489f89449f6e4ad794ab47427d24cfbb5135ba8bfa8ef71d3308fcee1d6bfbf",
       "scan": 0.5,
       "scalars": {
         "R15": [
@@ -619,7 +619,7 @@
     },
     {
       "contract": "populationresult/1",
-      "spec_hash": "00a65400082800ee37f720660a3ce76eb306d276ecf3f82bac871f5380028fc8",
+      "spec_hash": "2dc943f5b2a8e4c329f2f86cc2ebb024c06fd064e267291f72244c297ecb4ebb",
       "scan": 0.9,
       "scalars": {
         "R15": [
