@@ -71,6 +71,14 @@
  * The event is for the reader's switch, not for the attribute being set from
  * outside, which the page which set it knows.
  *
+ * An app with the attribute `address` does that itself (`address.ts`): it opens
+ * on the page the query of the address of its document names (`?page=<id>`),
+ * which wins over the attribute `page`, and keeps the value of `page` there
+ * whenever it changes, rewriting the address in place (`history.replaceState`)
+ * and so adding no entry to the history. An unknown id opens the first page, as
+ * an unknown `page` does, and an app in an iframe rewrites the address of its
+ * frame alone, so a page which embeds one app twice opens each on its own page.
+ *
  * ## The knobs a page shares
  *
  * A knob id which more than one panel of the page declares is one knob of the
@@ -198,6 +206,7 @@ import {
 } from 'vue'
 import type { PropType } from 'vue'
 
+import { keepPageInAddress, pageOfAddress } from './address'
 import {
   DEFAULT_TIMEOUT,
   PanelClient,
@@ -324,6 +333,11 @@ const props = defineProps({
   model: { type: String, default: '' },
   /** The id of the page which is shown, the first page of the app without. */
   page: { type: String, default: '' },
+  /**
+   * Whether the page is in the address of the document: the app opens on the page the query
+   * names (`?page=<id>`) and keeps the page shown there, without an entry of the history.
+   */
+  address: { type: Boolean, default: false },
   /**
    * The ids of the panels of the page which are shown, comma separated; absent for the panels
    * the page declares as shown. The shell writes it when a reader clicks the figure and the
@@ -2455,7 +2469,22 @@ function isWide(id: string): boolean {
  */
 const ordered = computed<string[]>(() => rowOrder(placed.value, isWide, gridColumns.value))
 
+// the page of an app which keeps it in its address is the value of `page`, wherever it comes from:
+// a reader's switch, the page around the app or the address it opened at
+watch(
+  () => props.page,
+  (page) => {
+    if (props.address) {
+      keepPageInAddress(page)
+    }
+  },
+)
+
 onMounted(() => {
+  const addressed = props.address ? pageOfAddress(window.location.search) : null
+  if (addressed !== null) {
+    host?.setAttribute('page', addressed)
+  }
   void load()
 })
 

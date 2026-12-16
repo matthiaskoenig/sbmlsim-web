@@ -104,6 +104,8 @@ The editor of Moodle cleans what an author writes (HTMLPurifier): it removes a `
 ></iframe>
 ```
 
+A page of an app whose `<sbmlsim-app>` carries `address` is embedded on one of its pages by the query of the `src`, `src="https://models.example.org/app.html?page=dose"`, and one deck may embed it twice, each frame on its own page ([The page in the address](components.md#the-page-in-the-address)).
+
 The IIFE bundle is a `.js` file, which a naive static server (a course platform, a file share) serves as a script, where it serves the `.cjs` of the UMD bundle as a download a browser refuses to run.
 
 ## Theming

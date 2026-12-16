@@ -861,6 +861,67 @@ describe('the shell of an app', () => {
     expect(heard).toEqual([{ page: 'pageB' }, { page: 'pageA' }])
   })
 
+  describe('with the page in the address', () => {
+    afterEach(() => {
+      window.history.replaceState(null, '', '/')
+    })
+
+    it('opens on the page the query names, which wins over the attribute', async () => {
+      window.history.replaceState(null, '', '/model_app.html?page=pageB')
+      const element = await shell({ address: '' })
+      expect(panels(element)).toEqual(['panelB', 'panelC'])
+      expect(element.getAttribute('page')).toBe('pageB')
+      document.body.innerHTML = ''
+      expect(panels(await shell({ address: '', page: 'pageA' }))).toEqual(['panelB', 'panelC'])
+      document.body.innerHTML = ''
+      window.history.replaceState(null, '', '/model_app.html?page=information')
+      expect(
+        tabs(await shell({ address: '' }))
+          .at(-1)
+          ?.getAttribute('aria-current'),
+      ).toBe('page')
+    })
+
+    it('opens on the first page for an unknown id and at the attribute for none', async () => {
+      window.history.replaceState(null, '', '/model_app.html?page=nowhere')
+      expect(panels(await shell({ address: '' }))).toEqual(['panelA'])
+      document.body.innerHTML = ''
+      window.history.replaceState(null, '', '/model_app.html')
+      expect(panels(await shell({ address: '', page: 'pageB' }))).toEqual(['panelB', 'panelC'])
+      // the address changes with the page and not before: the page an app opens at is its own
+      expect(window.location.search).toBe('')
+    })
+
+    it('keeps the page a reader switches to in the address, without an entry of the history', async () => {
+      window.history.replaceState(null, '', '/model_app.html?theme=dark#top')
+      const element = await shell({ address: '' })
+      const entries = window.history.length
+      expect(window.location.search).toBe('?theme=dark')
+      tabs(element)[1]?.click()
+      await settled()
+      expect(window.location.search).toBe('?theme=dark&page=pageB')
+      expect(window.location.hash).toBe('#top')
+      tabs(element).at(-1)?.click()
+      await settled()
+      expect(window.location.search).toBe('?theme=dark&page=information')
+      tabs(element)[0]?.click()
+      await settled()
+      expect(window.location.search).toBe('?theme=dark&page=pageA')
+      expect(window.history.length).toBe(entries)
+    })
+
+    it('reads and writes no address without the attribute', async () => {
+      window.history.replaceState(null, '', '/model_app.html?page=pageB')
+      const element = await shell()
+      expect(panels(element)).toEqual(['panelA'])
+      tabs(element)[1]?.click()
+      await settled()
+      tabs(element)[0]?.click()
+      await settled()
+      expect(window.location.search).toBe('?page=pageB')
+    })
+  })
+
   it('keeps one answer per panel for the versions however many simulations ran', async () => {
     const element = await shell()
     const panel = part(element, 'sbmlsim-panel')
