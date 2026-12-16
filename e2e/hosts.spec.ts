@@ -947,6 +947,64 @@ test.describe('the app shell', () => {
     expect(apps.urls()).toHaveLength(1)
   })
 
+  test('opens on the page its address names and keeps the page a reader switches to there', async ({
+    page,
+  }) => {
+    await page.goto('/demo/app.html?page=dose')
+    const app = page.locator('sbmlsim-app')
+    await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText('Dose')
+    await expect(app.locator('sbmlsim-panel .title')).toHaveText([
+      'Plasma concentration over the dose',
+      'Urinary excretion over the dose',
+    ])
+    await expect(app.locator('sbmlsim-panel svg path').first()).toBeVisible()
+    const entries = await page.evaluate(() => history.length)
+    await app.locator('.tab', { hasText: 'Patient' }).click()
+    await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText('Patient')
+    await expect(page).toHaveURL(/\/demo\/app\.html\?page=patient$/)
+    // in place: the back button of the reader leaves the app and does not step through its pages
+    expect(await page.evaluate(() => history.length)).toBe(entries)
+    // a reload opens the page the reader left the app on
+    await page.reload()
+    await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText('Patient')
+    // an unknown id opens the first page, as an unknown attribute does
+    await page.goto('/demo/app.html?page=nowhere')
+    await expect(app.locator('.nav .tab[aria-current=page]')).toHaveText('Renal impairment')
+    await expect(app.locator('sbmlsim-panel svg path').first()).toBeVisible()
+  })
+
+  test('opens one app on two pages in two iframes of one page, each on its own', async ({
+    page,
+  }) => {
+    // a deck which embeds the app on its first slide and on the slide of one of its pages
+    await page.route('**/demo/frames.html', (route) =>
+      route.fulfill({
+        contentType: 'text/html',
+        body:
+          '<!doctype html><html><body>' +
+          '<iframe id="first" src="app.html" width="1280" height="900"></iframe>' +
+          '<iframe id="dose" src="app.html?page=dose" width="1280" height="900"></iframe>' +
+          '</body></html>',
+      }),
+    )
+    await page.goto('/demo/frames.html')
+    const first = page.frameLocator('#first').locator('sbmlsim-app')
+    const dose = page.frameLocator('#dose').locator('sbmlsim-app')
+    await expect(first.locator('.nav .tab[aria-current=page]')).toHaveText('Renal impairment')
+    await expect(dose.locator('.nav .tab[aria-current=page]')).toHaveText('Dose')
+    // a switch in one frame rewrites the address of that frame alone
+    await first.locator('.tab', { hasText: 'Dosing protocol' }).click()
+    await expect(first.locator('.nav .tab[aria-current=page]')).toHaveText('Dosing protocol')
+    const addresses = await page.evaluate(() =>
+      [...document.querySelectorAll('iframe')].map(
+        (frame) => frame.contentWindow?.location.search ?? '',
+      ),
+    )
+    expect(addresses).toEqual(['?page=dosing', '?page=dose'])
+    await expect(page).toHaveURL(/\/demo\/frames\.html$/)
+    await expect(dose.locator('.nav .tab[aria-current=page]')).toHaveText('Dose')
+  })
+
   test('draws one control of a knob the panels of a page share, which moves both plots', async ({
     page,
   }) => {

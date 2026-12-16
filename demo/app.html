@@ -19,9 +19,10 @@
       The element reads the app of the model from the endpoint, which here is
       the origin of the page itself, and draws its navigation, its panels and
       its footer; the app is the configuration of the model and not code of this
-      page.
+      page. With `address` the page shown is in the address of the page
+      (`app.html?page=dose`), so a link or an iframe opens the app on a page.
     -->
     <script src="../dist/sbmlsim-web.iife.js"></script>
-    <sbmlsim-app endpoint="" model="hctz"></sbmlsim-app>
+    <sbmlsim-app endpoint="" model="hctz" address></sbmlsim-app>
   </body>
 </html>

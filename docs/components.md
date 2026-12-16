@@ -91,16 +91,17 @@ The panel exposes three parts for `::part()`: `panel` (the whole panel, whose he
 
 ### Attributes
 
-| attribute       | default | what it is                                                                                                                                                                                                                          |
-| --------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `endpoint`      | empty   | the endpoint the app and its panels talk to; empty is the origin of the page, `local:<name>` a function of the page                                                                                                                 |
-| `model`         | empty   | the id of the model, as the endpoint serves it                                                                                                                                                                                      |
-| `page`          | empty   | the id of the page which is shown, or `information` for the information view, the first page without or for an unknown id; the shell sets it when a reader switches the page                                                        |
-| `selection`     | absent  | the ids of the panels of the page which are shown, comma separated, on a page which shows the figure of the model; absent is the panels the page declares as shown, empty none; the shell writes it when a reader clicks the figure |
-| `theme`         | `auto`  | `auto` (the colour scheme of the page), `light` or `dark`, passed to every panel                                                                                                                                                    |
-| `timeout`       | `8000`  | the milliseconds one request is given, passed to every panel                                                                                                                                                                        |
-| `draws`         | absent  | the draws of the uncertainty every panel of the page asks for, absent for the number each of them declares; one control of a page moves the bands of its figures together, and every panel runs again on a change of it             |
-| `heading-level` | `1`     | the level the title of the app is drawn at; its panels are drawn one level below it                                                                                                                                                 |
+| attribute       | default | what it is                                                                                                                                                                                                                                                                                                                                                                       |
+| --------------- | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoint`      | empty   | the endpoint the app and its panels talk to; empty is the origin of the page, `local:<name>` a function of the page                                                                                                                                                                                                                                                              |
+| `model`         | empty   | the id of the model, as the endpoint serves it                                                                                                                                                                                                                                                                                                                                   |
+| `page`          | empty   | the id of the page which is shown, or `information` for the information view, the first page without or for an unknown id; the shell sets it when a reader switches the page                                                                                                                                                                                                     |
+| `address`       | absent  | the page is in the address of the document: the app opens on the page its query names (`?page=<id>`, which wins over `page`, an unknown id the first page) and keeps the value of `page` there whenever it changes, in place (`history.replaceState`), so a link, a reload and an iframe open the app on a page and the back button leaves it without stepping through its pages |
+| `selection`     | absent  | the ids of the panels of the page which are shown, comma separated, on a page which shows the figure of the model; absent is the panels the page declares as shown, empty none; the shell writes it when a reader clicks the figure                                                                                                                                              |
+| `theme`         | `auto`  | `auto` (the colour scheme of the page), `light` or `dark`, passed to every panel                                                                                                                                                                                                                                                                                                 |
+| `timeout`       | `8000`  | the milliseconds one request is given, passed to every panel                                                                                                                                                                                                                                                                                                                     |
+| `draws`         | absent  | the draws of the uncertainty every panel of the page asks for, absent for the number each of them declares; one control of a page moves the bands of its figures together, and every panel runs again on a change of it                                                                                                                                                          |
+| `heading-level` | `1`     | the level the title of the app is drawn at; its panels are drawn one level below it                                                                                                                                                                                                                                                                                              |
 
 The shell has no methods: it starts itself when it is connected and is driven by its attributes alone.
 
@@ -112,7 +113,19 @@ The shell has no methods: it starts itself when it is connected and is driven by
 | `sbmlsim-selection` | `{ panels }`                | a reader clicked the figure: the ids of the panels now shown, in the order of the page, or a page change reset it to the new page's panels; not when the page sets the attribute itself |
 | `sbmlsim-error`     | `{ kind, message, reason }` | the app could not be read (an endpoint which is down, a model without an app, a payload of another version), `reason` the reason the endpoint gave, `null` for none                     |
 
-The events of its panels (`sbmlsim-result`, `sbmlsim-error`) bubble out of the shell as well. `sbmlsim-page` lets a deployment give its pages addresses and answer the back button by setting `page` again:
+The events of its panels (`sbmlsim-result`, `sbmlsim-error`) bubble out of the shell as well.
+
+### The page in the address
+
+An app with `address` is linked to a page of it with the query of its address, and keeps the page a reader switches to there:
+
+```html
+<sbmlsim-app endpoint="https://models.example.org" model="hctz" address></sbmlsim-app>
+```
+
+`app.html?page=dose` opens the app on the page `dose` (the `id` of an `AppPage`), `app.html?page=information` on its information view, and `app.html` and `app.html?page=nowhere` on its first page. A switch of the page rewrites the address in place (`app.html?page=renal`), keeping the rest of the query and the fragment, so a reload and a copied link open the page the reader is on; it adds no entry to the history, so the back button leaves the app as it does without `address`. The address of an app in an iframe is the one of its frame, so a deck which embeds one app twice opens each frame on the page its `src` names, and a switch in one frame changes neither the other frame nor the address of the deck. The page an app opens at is not written into the address until it changes, and a document whose address cannot be rewritten (an `about:srcdoc` frame, an opaque sandbox) shows the page all the same. Without `address` the app neither reads nor writes the address.
+
+A deployment which wants entries in the history instead, one per switch, leaves `address` out and gives its pages addresses with `sbmlsim-page`, answering the back button by setting `page` again:
 
 ```js
 const app = document.querySelector('sbmlsim-app')
