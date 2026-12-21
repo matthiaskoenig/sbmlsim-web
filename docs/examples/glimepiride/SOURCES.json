@@ -1,6 +1,6 @@
 {
-  "sbmlsim": "f9bacce904d62922a6a684c48ebf1bff474cbbfe",
-  "sbmlsim-core": "88c1dee95bba361169a7e9fd2b289507d03e941d",
-  "pkdb_models": "2302502652d6fba284bc6106fb152ec7bcfe797e",
+  "sbmlsim": "2036ed1c24f4ed655b978c08c2dca68fa6bff340",
+  "sbmlsim-core": "ca3a8928d49e05ae3aeedf1b0d2d287310533cdc",
+  "pkdb_models": "a420252d1fb04352da88fb0e3ca9ffd23a31d886",
   "pkpdutils-core": "0.8.0"
 }
