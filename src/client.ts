@@ -299,7 +299,10 @@ const waiting = new Map<string, Set<(fetcher: EndpointFetch) => void>>()
  * @returns the endpoint the routes are joined to
  */
 function trimmed(endpoint: string): string {
-  return endpoint.replace(/\/+$/, '')
+  // a scan from the end, linear in the length: /\/+$/ retries at every run of slashes
+  let end = endpoint.length
+  while (end > 0 && endpoint[end - 1] === '/') end -= 1
+  return endpoint.slice(0, end)
 }
 
 /**
