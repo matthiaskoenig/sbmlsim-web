@@ -62,7 +62,7 @@ export const MAX_MEMORY_PAGES = 65536;
 export const ENGINE_SECTION = "sbmlsim.engine";
 
 /** The version of the output of `engine.wasm` this loader reads (`ENGINE_OUTPUT_FORMAT`). */
-export const ENGINE_OUTPUT_FORMAT = 2;
+export const ENGINE_OUTPUT_FORMAT = 3;
 
 const WASI = "wasi_snapshot_preview1";
 
@@ -359,7 +359,17 @@ export function validateModelBytes(source) {
  * for a model without them: a fingerprint of 0, which no factorization has, so the engine never
  * calls the other two. A model exports the three together or none.
  */
-function withLuStubs(exports) {
+function withModelStubs(exports, desc) {
+  if (typeof exports.model_jac_p !== "function") {
+    if (desc.jacobian_p != null) throw new Error("model.wasm lacks the model_jac_p of its description");
+    exports = { ...exports, model_jac_p() { throw new Error("model.wasm has no parameter Jacobian"); } };
+  }
+  // the kinetic law of one reaction, without which the engine evaluates the kinetic laws of a
+  // stochastic simulation as selections
+  if (typeof exports.model_propensity !== "function") {
+    if (desc.stochastic?.propensity) throw new Error("model.wasm lacks the model_propensity of its description");
+    exports = { ...exports, model_propensity() { throw new Error("model.wasm has no kinetic law of a reaction"); } };
+  }
   const names = ["model_lu_fingerprint", "model_lu_refactor", "model_lu_solve"];
   const present = names.filter((name) => typeof exports[name] === "function").length;
   if (present === names.length) return exports;
@@ -461,7 +471,7 @@ export async function createRuntime({
       try {
         engineInstance = await WebAssembly.instantiate(engineModule, {
           env: { memory },
-          model: withLuStubs(model.exports),
+          model: withModelStubs(model.exports, desc),
           [WASI]: wasi.imports,
         });
       } catch (error) {
@@ -561,7 +571,9 @@ class Instance {
    * `{ columns, nRows, values }`, the values a `Float64Array` of the rows, row major, and
    * `rootGuard`, the state of the guard of the roots at the end, for a request which carried
    * `root_guard`. The result does not depend on the simulations before. An error of the engine
-   * is an `EngineError`.
+   * is an `EngineError`. Requests with sensitivity targets also return `sensitivities`,
+   * whose `parameters` are the target ids and whose `values` are an owned Float64Array
+   * in row, column, target order, even when the main table is borrowed.
    *
    * The values are a copy of the memory of the engine by default, which a caller owns and
    * keeps. `{ borrow: true }` hands out the view of that memory instead, without a copy, which
@@ -632,8 +644,18 @@ class Instance {
     return plan;
   }
 
-  simulatePrepared(plan, values = []) {
+  /**
+   * Runs a prepared request. `point` is the point of a batch: its draws of distrib, its order
+   * of simultaneous events and the firings of a stochastic simulation come from the child
+   * seed `point` of the seed of the request (the seed itself for the point 0), so the points
+   * of a batch are independent replicates.
+   */
+  simulatePrepared(plan, values = [], point = 0) {
     const state = preparedStates.get(plan);
+    if (!Number.isSafeInteger(point) || point < 0) throw new EngineError("request", `the point ${point} of a prepared request is no index`);
+    if (point !== 0 && typeof this.exports.engine_simulate_prepared_at !== "function") {
+      throw new UnsupportedError("this engine does not support the points of a prepared request");
+    }
     if (!state || state.instance !== this || state.closed) throw new EngineError("request", "foreign or closed prepared request");
     if (this.trapped) throw new EngineError("internal", "the instance trapped before and is not used again");
     if ((!Array.isArray(values) && !(values instanceof Float64Array)) || values.length !== state.nValues || values.findIndex((value) => !Number.isFinite(value)) >= 0) {
@@ -642,7 +664,11 @@ class Instance {
     const ptr = this.inputBuffer(values.length * 8);
     const view = new DataView(this.memory.buffer, ptr, values.length * 8);
     for (let i = 0; i < values.length; i++) view.setFloat64(i * 8, values[i], true);
-    const code = this.guard(() => this.exports.engine_simulate_prepared(state.handle, ptr, values.length));
+    const code = this.guard(() =>
+      point === 0
+        ? this.exports.engine_simulate_prepared(state.handle, ptr, values.length)
+        : this.exports.engine_simulate_prepared_at(state.handle, BigInt(point), ptr, values.length),
+    );
     const output = this.output();
     if (code === 0 && output.table) return output.table;
     if (output.error) throw output.error;
@@ -726,7 +752,9 @@ class Instance {
     if (header.prepared !== undefined) return { header };
     const { columns, n_rows: nRows } = header;
     const n = nRows * columns.length;
-    if (8 * n !== read.available) {
+    const targets = header.sensitivities ?? [];
+    const size = n * (1 + targets.length);
+    if (!Array.isArray(targets) || !Number.isSafeInteger(size) || 8 * size !== read.available) {
       throw new EngineError(
         "internal",
         `the output of the engine does not hold ${nRows} rows of ${columns.length} columns`,
@@ -734,6 +762,9 @@ class Instance {
     }
     const values = borrow ? read.view(n) : into ? read.into(into, n) : read.doubles(n);
     const table = { columns, nRows, values };
+    if (targets.length) {
+      table.sensitivities = { parameters: targets, values: read.doubles(size - n, n) };
+    }
     if (borrow) {
       // a view of the memory is the values of this result until the next call of the engine;
       // a table of values of its own carries none of this, so it stays the table of 0.70
@@ -795,10 +826,10 @@ class Instance {
     const start = Math.min((4 + headerLength + 7) & ~7, len);
     const read = {
       available: len - start,
-      doubles(n) {
-        if (LITTLE_ENDIAN) return new Float64Array(buffer, ptr + start, n).slice();
+      doubles(n, offset = 0) {
+        if (LITTLE_ENDIAN) return new Float64Array(buffer, ptr + start + 8 * offset, n).slice();
         const values = new Float64Array(n);
-        for (let i = 0; i < n; i += 1) values[i] = view.getFloat64(start + 8 * i, true);
+        for (let i = 0; i < n; i += 1) values[i] = view.getFloat64(start + 8 * (i + offset), true);
         return values;
       },
       view(n) {
