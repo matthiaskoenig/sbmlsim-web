@@ -232,7 +232,7 @@ An `endpoint` which starts with `local:` is no server: it is answered by a funct
 <script src="https://cdn.jsdelivr.net/npm/sbmlsim-web@0.16.2/dist/sbmlsim-web.iife.js"></script>
 <sbmlsim-app endpoint="local:glimepiride" model="glimepiride"></sbmlsim-app>
 <script type="module">
-  import { createPanelEndpoint } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.100.0/panels.mjs'
+  import { createPanelEndpoint } from 'https://cdn.jsdelivr.net/npm/sbmlsim-core@0.110.0/panels.mjs'
   sbmlsimWeb.registerEndpoint(
     'local:glimepiride',
     createPanelEndpoint({ bundle: new URL('./bundle/glimepiride/bundle.json', location.href) }),

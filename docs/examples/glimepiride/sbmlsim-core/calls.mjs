@@ -208,8 +208,9 @@ export function double(value) {
 
 /** A seed of 53 bits of `crypto.getRandomValues`, which a double holds exactly. */
 export function drawSeed() {
-  const [high, low] = globalThis.crypto.getRandomValues(new Uint32Array(2));
-  return (high & 0x1fffff) * 2 ** 32 + low;
+  // the upper 53 of 64 random bits: one shift of one word, no arithmetic on random numbers
+  const [word] = globalThis.crypto.getRandomValues(new BigUint64Array(1));
+  return Number(word >> 11n);
 }
 
 /**
@@ -546,6 +547,10 @@ export function encodeResults(simulated) {
       return result.kind === undefined ? { error: String(result.error) } : { error: String(result.error), kind: result.kind };
     }
     tables.push(result.values);
+    if (result.sensitivities) {
+      tables.push(result.sensitivities.values);
+      return { columns: result.columns, n_rows: result.nRows, sensitivities: result.sensitivities.parameters };
+    }
     return { columns: result.columns, n_rows: result.nRows };
   });
   return { results, bytes: bytesOf(tables) };
@@ -668,7 +673,9 @@ export function answerNumber(value) {
  * `simulate(simulations, models)` resolves to their results (`models` the request whose models
  * simulate them, `"cost"` or `"evaluation"` where the answer names it), told by `<prefix>_tell`,
  * or for the observables of the host, which `observe(question, models)` answers, told by
- * `<prefix>_observed`; `stop()` true stops it at its next step (`<prefix>_stop`). With
+ * `<prefix>_observed`; `stop()` true stops it at its next step (`<prefix>_stop`), and
+ * `asked(answer)` is called with every ask which is not the last (the `progress` of a sampling
+ * is a field of it). With
  * `runFails`, an exception of `simulate` or `observe` fails the run which asked
  * (`<prefix>_fail`, its error as `name: message`), as a run of a native fit whose host fails,
  * and the computation goes on with the next run; without, it is thrown.
@@ -676,15 +683,16 @@ export function answerNumber(value) {
  * @param {{exports: object}} compiler an instance of `compiler.wasm`
  * @param {string} prefix the prefix of the exports
  * @param {number} handle the handle of the computation
- * @param {{simulate: Function, observe?: Function, stop?: () => boolean,
- *   fail: (json: object) => Error, noObserve: () => Error, runFails?: boolean}} host the host
+ * @param {{simulate: Function, observe?: Function, stop?: () => boolean, asked?: (answer:
+ *   object) => void, fail: (json: object) => Error, noObserve: () => Error, runFails?:
+ *   boolean}} host the host
  * @returns {Promise<object>} the `done` of the last ask
  */
 export async function askTell(
   compiler,
   prefix,
   handle,
-  { simulate, observe, stop, fail, noObserve, runFails = false },
+  { simulate, observe, stop, asked, fail, noObserve, runFails = false },
 ) {
   const failRun = (error) => {
     if (!runFails) throw error;
@@ -695,6 +703,7 @@ export async function askTell(
     if (stop?.()) compiler.exports[`${prefix}_stop`]?.(handle);
     const { json: answer, bytes } = callHandle(compiler, `${prefix}_ask`, [handle], [], fail);
     if (answer.done !== undefined) return answer.done;
+    asked?.(answer);
     if (answer.observe !== undefined) {
       if (typeof observe !== "function") throw noObserve();
       let answered;
