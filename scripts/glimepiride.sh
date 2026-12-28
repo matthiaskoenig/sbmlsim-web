@@ -39,7 +39,7 @@ cli="${CARGO_TARGET_DIR:-$core/target}/release/sbmlsim-core"
 out="$here/docs/examples/glimepiride"
 model="glimepiride"
 # the release of the kernel of pkpdutils the example analyses its curves with
-pkpdutils_core="${PKPDUTILS_CORE:-0.8.0}"
+pkpdutils_core="${PKPDUTILS_CORE:-0.9.1}"
 
 if [[ ! -x "$cli" ]]; then
   echo "error: $cli does not exist, build it with 'cargo build --release -p sbmlsim-cli --features browser' in $core" >&2
